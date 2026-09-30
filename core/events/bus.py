@@ -1,0 +1,173 @@
+"""Event Bus async — pub/sub parallèle, non-bloquant."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import defaultdict
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
+from enum import StrEnum
+from itertools import count
+from typing import Any, Awaitable, TypeVar
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T", bound=BaseModel | dict[str, Any] | None)
+
+
+class EventType(StrEnum):
+    """Événements versionnés du système TESS."""
+
+    MISSION_CREATED = "MISSION_CREATED"
+    MISSION_UPDATED = "MISSION_UPDATED"
+    MISSION_COMPLETED = "MISSION_COMPLETED"
+    MISSION_FAILED = "MISSION_FAILED"
+    MISSION_DELETED = "MISSION_DELETED"
+    TASK_CREATED = "TASK_CREATED"
+    TASK_ASSIGNED = "TASK_ASSIGNED"
+    TASK_COMPLETED = "TASK_COMPLETED"
+    TASK_FAILED = "TASK_FAILED"
+    AGENT_TASK = "AGENT_TASK"
+    AGENT_RESULT = "AGENT_RESULT"
+    AGENT_UNAVAILABLE = "AGENT_UNAVAILABLE"
+    FIRE_DETECTED = "FIRE_DETECTED"
+    EMERGENCY_CREATED = "EMERGENCY_CREATED"
+    EMERGENCY_UPDATED = "EMERGENCY_UPDATED"
+    INTENT_CLASSIFIED = "INTENT_CLASSIFIED"
+    POLICY_EVALUATED = "POLICY_EVALUATED"
+    ORCHESTRATOR_PHASE = "ORCHESTRATOR_PHASE"
+    USER_CREATED = "USER_CREATED"
+    LOCATION_UPDATED = "LOCATION_UPDATED"
+    PAYMENT_REQUESTED = "PAYMENT_REQUESTED"
+    CALL_STARTED = "CALL_STARTED"
+    CALL_ENDED = "CALL_ENDED"
+    SUPERVISOR_DECISION = "SUPERVISOR_DECISION"
+    AUDIT_LOGGED = "AUDIT_LOGGED"
+    MONITORING_ALERT = "MONITORING_ALERT"
+    REMINDER_DUE = "REMINDER_DUE"
+    LEARNING_FEEDBACK_SUBMITTED = "LEARNING_FEEDBACK_SUBMITTED"
+    LEARNING_FEEDBACK_REVIEWED = "LEARNING_FEEDBACK_REVIEWED"
+    LEARNING_KNOWLEDGE_PROMOTED = "LEARNING_KNOWLEDGE_PROMOTED"
+    AGENT_HEALTH_UPDATE = "AGENT_HEALTH_UPDATE"
+    SYSTEM_HEALTH_UPDATE = "SYSTEM_HEALTH_UPDATE"
+
+
+class EventEnvelope(BaseModel):
+    """Contrat d'événement versionné."""
+
+    event_id: str
+    event_type: str
+    version: int = 1
+    timestamp: str
+    producer: str
+    correlation_id: str
+    causation_id: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+EventHandler = Callable[[EventEnvelope], Awaitable[None] | None]
+
+_event_counter = count(1)
+
+
+def create_event_envelope(
+    event_type: str | EventType,
+    producer: str,
+    correlation_id: str,
+    payload: dict[str, Any] | None = None,
+    causation_id: str | None = None,
+    version: int = 1,
+) -> EventEnvelope:
+    """Crée un événement conforme au contrat TESS."""
+    return EventEnvelope(
+        event_id=f"evt_{uuid4().hex[:12]}",
+        event_type=str(event_type),
+        version=version,
+        timestamp=datetime.now(timezone.utc).isoformat(),
+        producer=producer,
+        correlation_id=correlation_id,
+        causation_id=causation_id,
+        payload=payload or {},
+    )
+
+
+class AsyncEventBus:
+    """
+    Bus d'événements async — pattern observer avec exécution parallèle.
+
+    Les handlers sont exécutés via asyncio.gather sans bloquer le publisher.
+    Les erreurs individuelles sont loguées sans interrompre les autres subscribers.
+    """
+
+    def __init__(
+        self,
+        *,
+        outbox_writer: Callable[[EventEnvelope], Awaitable[None]] | None = None,
+        max_history: int = 10000,
+    ) -> None:
+        self._handlers: dict[str, set[EventHandler]] = defaultdict(set)
+        self._history: list[EventEnvelope] = []
+        self._lock = asyncio.Lock()
+        self._outbox_writer = outbox_writer
+        self._max_history = max(1, max_history)
+
+    def set_outbox_writer(
+        self, writer: Callable[[EventEnvelope], Awaitable[None]] | None
+    ) -> None:
+        """Configure la persistance avant publication (bootstrap uniquement)."""
+        self._outbox_writer = writer
+
+    async def publish(self, event: EventEnvelope, *, persist: bool = True) -> None:
+        """Publie un événement à tous les subscribers concernés en parallèle."""
+        if persist and self._outbox_writer is not None:
+            # L'outbox est écrit avant les effets de bord des subscribers.
+            # Une panne DB bloque la livraison plutôt que de perdre l'événement.
+            await self._outbox_writer(event)
+        async with self._lock:
+            self._history.append(event)
+            if len(self._history) > self._max_history:
+                del self._history[:-self._max_history]
+
+        handlers = list(self._handlers.get(event.event_type, set()))
+        handlers.extend(self._handlers.get("*", set()))
+
+        if not handlers:
+            return
+
+        async def _safe_call(handler: EventHandler) -> None:
+            try:
+                result = handler(event)
+                if asyncio.iscoroutine(result):
+                    await result
+            except Exception:
+                logger.exception(
+                    "Event handler failed for %s (event_id=%s)",
+                    event.event_type,
+                    event.event_id,
+                )
+
+        await asyncio.gather(*(_safe_call(h) for h in handlers))
+
+    def subscribe(self, event_type: str | EventType, handler: EventHandler) -> Callable[[], None]:
+        """Enregistre un handler non-bloquant. Retourne une fonction de désabonnement."""
+        key = str(event_type)
+        self._handlers[key].add(handler)
+
+        def unsubscribe() -> None:
+            self._handlers[key].discard(handler)
+
+        return unsubscribe
+
+    def get_history(self, correlation_id: str | None = None) -> list[EventEnvelope]:
+        """Retourne l'historique, optionnellement filtré par correlation_id."""
+        if correlation_id is None:
+            return list(self._history)
+        return [e for e in self._history if e.correlation_id == correlation_id]
+
+    def clear_history(self) -> None:
+        """Efface l'historique (tests uniquement)."""
+        self._history.clear()

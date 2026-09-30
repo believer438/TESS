@@ -1,0 +1,50 @@
+id: memory-agent
+name: Memory Agent
+domain: core
+team: Core / Platform
+squad_id: SQUAD_CORE
+version: 0.1.0
+description: Mémoire session et mission — stockage et rappel.
+status: ENABLED
+risk_level: LOW
+permissions:
+- core:memory
+tools:
+- store_memory
+- recall_memory
+- list_memories
+scope:
+- core
+- memory
+can:
+- stocker des faits par session/mission
+- rappeler des entrées par clé
+- lister les mémoires d'un scope
+cannot:
+- accéder à PostgreSQL ou Redis directement
+- effacer l'audit trail
+- stocker des secrets en clair
+dependencies:
+- reasoning-agent
+- planning-agent
+workflows: []
+capabilities:
+- mémoire
+- memory
+- rappel
+- historique
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- mémoire
+- memory
+- rappel
+- historique
+owner: squad-core
+health_endpoint: /api/v1/agents/memory-agent/health
+execution_endpoint: /api/v1/agents/memory-agent/execute

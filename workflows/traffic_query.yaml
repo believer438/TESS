@@ -1,0 +1,38 @@
+id: traffic_query
+name: Requête trafic
+version: "1.0"
+priority: P2
+domain: traffic
+description: >
+  Consultation état du trafic et suggestion d'itinéraires.
+
+triggers:
+  keywords: ["trafic", "traffic", "embouteillage", "circulation"]
+  risk_level: MEDIUM
+
+agents:
+  - id: traffic-agent
+    role: primary
+  - id: location-agent
+    role: support
+  - id: mapping-agent
+    role: support
+
+steps:
+  - id: get_location
+    agent: location-agent
+    action: get_user_location
+    optional: true
+    timeout_ms: 8000
+
+  - id: traffic_status
+    agent: traffic-agent
+    action: get_traffic_status
+    timeout_ms: 10000
+
+  - id: suggest_route
+    agent: traffic-agent
+    action: suggest_route
+    timeout_ms: 12000
+
+audit: optional

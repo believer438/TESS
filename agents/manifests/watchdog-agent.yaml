@@ -1,0 +1,48 @@
+id: watchdog-agent
+name: WatchdogAgent
+domain: surveillance
+team: Security / Infra (SRE)
+squad_id: SQUAD_INFRA
+version: 0.1.0
+description: Surveille tous les agents et composants TESS, détecte anomalies et publie
+  alertes CRITICAL sur l'Event Bus.
+status: ENABLED
+risk_level: HIGH
+permissions:
+- surveillance:*
+- monitoring:alert
+tools:
+- run_patrol
+- list_alerts
+- check_anomalies
+scope:
+- surveillance
+can:
+- orchestrer une patrouille complète de surveillance
+- détecter agents offline, surchargés, missions bloquées
+- publier MONITORING_ALERT CRITICAL sur l'Event Bus
+- consulter SupervisorAgent pour décisions d'escalade
+cannot:
+- modifier directement l'état des agents sans SupervisorAgent
+- désactiver la sécurité ou les audits
+dependencies:
+- surveillance-orchestrator
+workflows: []
+capabilities:
+- watchdog
+- surveillance
+- anomalie
+- alerte
+- patrol
+priority_handling:
+- P0
+has_mini_orchestrator: false
+keywords:
+- watchdog
+- surveillance
+- anomalie
+- alerte
+- patrol
+owner: squad-surveillance
+health_endpoint: /api/v1/agents/watchdog-agent/health
+execution_endpoint: /api/v1/agents/watchdog-agent/execute

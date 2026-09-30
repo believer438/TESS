@@ -1,0 +1,48 @@
+id: security-agent
+name: Security Agent
+domain: core
+team: Core / Platform
+squad_id: SQUAD_CORE
+version: 0.2.0
+description: Évaluation des risques, authentification et contrôle d'accès.
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- core:security
+tools:
+- assess_risk
+- verify_identity
+- check_permissions
+scope:
+- core
+- security
+can:
+- évaluer le niveau de risque d'une action
+- vérifier les permissions requises
+- exiger confirmation ou escalade humaine
+cannot:
+- accorder des permissions permanentes
+- contourner l'audit
+- exécuter des actions sensibles sans policy
+dependencies: []
+workflows: []
+capabilities:
+- sécurité
+- security
+- accès
+- permission
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- sécurité
+- security
+- accès
+- permission
+owner: squad-core
+health_endpoint: /api/v1/agents/security-agent/health
+execution_endpoint: /api/v1/agents/security-agent/execute

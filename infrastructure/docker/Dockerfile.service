@@ -1,0 +1,15 @@
+FROM node:20-bookworm-slim
+
+WORKDIR /app
+ENV NODE_ENV=production
+ENV TESS_ENV=development
+
+# The concrete service build is supplied by the owning package in a later phase.
+# This image intentionally exposes only the health contract in Phase 0.
+COPY health-server.mjs /app/health-server.mjs
+
+USER node
+EXPOSE 4000
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+CMD ["node", "health-server.mjs"]

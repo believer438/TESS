@@ -1,0 +1,56 @@
+id: mobile-agent
+name: MobileAgent
+domain: mobile
+team: Mobile
+squad_id: SQUAD_MOBILE
+version: 0.1.0
+description: Coordonne TessSheet, routage chat mobile et actions UI déclenchées par
+  l'orchestrateur.
+status: ENABLED
+risk_level: LOW
+permissions:
+- mobile:read
+- mobile:ui
+tools:
+- sheet_control
+- chat_route
+scope:
+- mobile
+can:
+- consulter les données du domaine mobile
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- mobile
+- sheet
+- tess
+- interface
+- écran
+- panel
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- mobile
+- sheet
+- tess
+- interface
+- écran
+- panel
+owner: squad-mobile
+health_endpoint: /api/v1/agents/mobile-agent/health
+execution_endpoint: /api/v1/agents/mobile-agent/execute

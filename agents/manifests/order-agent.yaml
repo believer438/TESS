@@ -1,0 +1,63 @@
+id: order-agent
+name: OrderAgent
+domain: commerce
+team: Commerce
+squad_id: SQUAD_COMMERCE
+version: 0.1.0
+description: Préparation, validation et suivi de commandes (sans paiement réel).
+status: ENABLED
+risk_level: HIGH
+permissions:
+- commerce:read
+- commerce:order
+tools:
+- prepare_order
+- order_status
+- cancel_order_request
+- order_history
+scope:
+- commerce
+- orders
+can:
+- consulter les données du domaine commerce
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- commerce-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- commande
+- order
+- panier
+- cart
+- achat
+- annuler commande
+- statut commande
+- checkout
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- commande
+- order
+- panier
+- cart
+- achat
+- annuler commande
+- statut commande
+- checkout
+owner: squad-commerce
+health_endpoint: /api/v1/agents/order-agent/health
+execution_endpoint: /api/v1/agents/order-agent/execute

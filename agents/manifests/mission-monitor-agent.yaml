@@ -1,0 +1,49 @@
+id: mission-monitor-agent
+name: MissionMonitorAgent
+domain: surveillance
+team: Security / Infra (SRE)
+squad_id: SQUAD_INFRA
+version: 0.1.0
+description: Détecte missions bloquées, timeouts imminents et escalades en attente.
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- surveillance:read
+- monitoring:missions
+tools:
+- list_blocked_missions
+- check_timeouts
+- mission_snapshot
+scope:
+- surveillance
+- missions
+can:
+- suivre l'état des missions actives
+- détecter blocages WAITING_APPROVAL / WAITING_EXTERNAL
+- signaler risque de timeout
+cannot:
+- annuler ou modifier des missions directement
+- contourner PolicyEngine pour approbations
+dependencies:
+- surveillance-orchestrator
+workflows: []
+capabilities:
+- mission
+- bloquée
+- timeout
+- escalade
+- stuck
+priority_handling:
+- P0
+- P1
+- P2
+has_mini_orchestrator: false
+keywords:
+- mission
+- bloquée
+- timeout
+- escalade
+- stuck
+owner: squad-surveillance
+health_endpoint: /api/v1/agents/mission-monitor-agent/health
+execution_endpoint: /api/v1/agents/mission-monitor-agent/execute

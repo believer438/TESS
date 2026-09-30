@@ -1,0 +1,10 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: tess-contract-services
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - api-gateway:4000
+          - core:4000

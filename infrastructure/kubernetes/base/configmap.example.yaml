@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tess-environment
+data:
+  TESS_ENV: staging
+  TESS_EXTERNAL_MODE: SANDBOX
+  TESS_LOG_LEVEL: info

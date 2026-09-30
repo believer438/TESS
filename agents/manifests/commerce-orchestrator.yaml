@@ -1,0 +1,68 @@
+id: commerce-orchestrator
+name: CommerceOrchestrator
+domain: commerce
+team: Commerce
+squad_id: SQUAD_COMMERCE
+version: 0.1.0
+description: Coordonne MarketplaceAgent, ProductSearchAgent, OrderAgent et DeliveryAgent.
+status: ENABLED
+risk_level: HIGH
+permissions:
+- commerce:read
+- commerce:coordinate
+tools:
+- capability_routing
+- domain_delegation
+scope:
+- commerce
+can:
+- router une intention vers le sous-agent approprié
+- déléguer handle() au spécialiste domaine
+- agréger le résultat pour l'orchestrateur Core
+cannot:
+- contourner les permissions des sous-agents
+- exécuter des tools directement sans délégation
+- modifier le registre Core global
+dependencies:
+- marketplace-agent
+- product-search-agent
+- order-agent
+- delivery-agent
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: domain_capability_routing
+  steps:
+  - intent_match
+  - sub_agent_selection
+  - delegation
+  - result_aggregation
+capabilities:
+- commerce
+- acheter
+- commande
+- livraison
+- produit
+- marketplace
+- boutique
+- shop
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: true
+keywords:
+- commerce
+- acheter
+- commande
+- livraison
+- produit
+- marketplace
+- boutique
+- shop
+owner: squad-commerce
+health_endpoint: /api/v1/agents/commerce-orchestrator/health
+execution_endpoint: /api/v1/agents/commerce-orchestrator/execute

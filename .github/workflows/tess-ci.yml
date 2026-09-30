@@ -1,0 +1,36 @@
+name: tess-platform-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Compile Python
+        run: python -m compileall -q core agents services workers packages
+      - name: Python tests
+        run: pytest -q
+      - name: TypeScript contracts
+        run: npm run typecheck
+      - name: Architecture and structure
+        run: |
+          node tools/validate-architecture.mjs
+          node tools/validate-structure.mjs
+      - name: Contract tests
+        run: node --test tests/contract/architecture.test.mjs
+      - name: Tool certification smoke test
+        run: python tools/certify_tool.py tools/examples/demo-tool.yaml

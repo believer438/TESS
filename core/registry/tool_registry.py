@@ -1,0 +1,482 @@
+"""Registre dynamique des tools — wrappers connecteurs via ConnectService.
+
+Architecture : Agent → Tool → ConnectService → Connector
+Les agents n'appellent jamais directement les connecteurs.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+from core.integrations.connect import ConnectService, get_connect_service
+from core.types.common import RiskLevel, ToolDefinition
+from core.security.input_safety import redact_secrets
+
+_CONNECTORS_REGISTRY_PATH = (
+    Path(__file__).resolve().parents[2] / "connectors" / "registry.json"
+)
+
+# tool_id → (connector_id, operation) — alias ou collision explicite
+_TOOL_BINDINGS: dict[str, tuple[str, str]] = {
+    "get_balance": ("banking", "read_balance"),
+    "get_transactions": ("banking", "read_transactions"),
+    "search_place": ("maps", "search_places"),
+    "send_emergency_alert": ("emergency", "report_incident"),
+    "send_notification": ("telecom", "push_notification"),
+    "search_university": ("university", "search_institutions"),
+    "university_get_contact": ("university", "get_contact"),
+    "government_search_institutions": ("government", "search_institutions"),
+}
+
+# Opérations partagées entre connecteurs — tool_id préfixé obligatoire
+_COLLISION_OPERATIONS = frozenset({"get_contact", "search_institutions"})
+
+# Agents autorisés par connecteur (Phase 0)
+_CONNECTOR_AGENT_IDS: dict[str, list[str]] = {
+    "maps": ["location-agent", "mapping-agent", "traffic-agent"],
+    "banking": ["banking-agent", "payment-agent"],
+    "hospital": ["medical-agent", "emergency-agent"],
+    "university": ["university-agent", "school-agent", "academic-agent"],
+    "ecommerce": ["bmarket-assistant-agent", "product-search-agent", "order-agent", "marketplace-agent"],
+    "telecom": ["call-agent", "notification-agent", "communication-agent"],
+    "messaging": ["messaging-agent", "communication-agent"],
+    "smart_home": ["home-agent", "device-agent", "iot-agent"],
+    "emergency": ["emergency-agent", "fire-agent", "medical-agent"],
+    "government": ["legal-agent", "complaint-agent"],
+}
+
+# Permissions et risque par opération (surcharge)
+_OPERATION_META: dict[str, dict[str, Any]] = {
+    "read_balance": {
+        "permissions": ["banking:read"],
+        "risk_level": RiskLevel.HIGH,
+        "confirmation_required": False,
+    },
+    "read_transactions": {
+        "permissions": ["banking:read"],
+        "risk_level": RiskLevel.HIGH,
+        "confirmation_required": False,
+    },
+    "payment_status": {
+        "permissions": ["banking:read"],
+        "risk_level": RiskLevel.CRITICAL,
+        "confirmation_required": False,
+    },
+    "create_payment_request": {
+        "permissions": ["payment:request"],
+        "risk_level": RiskLevel.CRITICAL,
+        "confirmation_required": True,
+    },
+    "search_hospitals": {
+        "permissions": ["location", "health:read"],
+        "risk_level": RiskLevel.HIGH,
+        "confirmation_required": False,
+    },
+    "request_callback": {
+        "permissions": ["health:contact"],
+        "risk_level": RiskLevel.HIGH,
+        "confirmation_required": True,
+    },
+    "search_places": {
+        "permissions": ["geo:read", "location"],
+        "risk_level": RiskLevel.LOW,
+        "confirmation_required": False,
+    },
+    "route": {
+        "permissions": ["geo:read"],
+        "risk_level": RiskLevel.MEDIUM,
+        "confirmation_required": False,
+    },
+    "report_incident": {
+        "permissions": ["emergency:report"],
+        "risk_level": RiskLevel.CRITICAL,
+        "confirmation_required": True,
+    },
+    "dispatch": {
+        "permissions": ["emergency:dispatch"],
+        "risk_level": RiskLevel.CRITICAL,
+        "confirmation_required": True,
+    },
+    "send_sms": {
+        "permissions": ["communication:send"],
+        "risk_level": RiskLevel.HIGH,
+        "confirmation_required": True,
+    },
+    "initiate_call": {
+        "permissions": ["communication:call"],
+        "risk_level": RiskLevel.HIGH,
+        "confirmation_required": True,
+    },
+    "push_notification": {
+        "permissions": ["communication:notify"],
+        "risk_level": RiskLevel.MEDIUM,
+        "confirmation_required": False,
+    },
+    "set_device_state": {
+        "permissions": ["home:control"],
+        "risk_level": RiskLevel.MEDIUM,
+        "confirmation_required": True,
+    },
+    "run_scene": {
+        "permissions": ["home:control"],
+        "risk_level": RiskLevel.MEDIUM,
+        "confirmation_required": True,
+    },
+    "add_to_cart": {
+        "permissions": ["commerce:cart"],
+        "risk_level": RiskLevel.HIGH,
+        "confirmation_required": True,
+    },
+    "prepare_order": {
+        "permissions": ["commerce:order"],
+        "risk_level": RiskLevel.HIGH,
+        "confirmation_required": True,
+    },
+    "submit_request": {
+        "permissions": ["government:submit"],
+        "risk_level": RiskLevel.HIGH,
+        "confirmation_required": True,
+    },
+}
+
+
+@dataclass(frozen=True)
+class ConnectorToolBinding:
+    """Liaison tool → connecteur (via TESS Connect)."""
+
+    connector_id: str
+    operation: str
+
+
+@dataclass
+class RegisteredTool:
+    definition: ToolDefinition
+    binding: ConnectorToolBinding | None = None
+
+
+class ToolRegistry(Protocol):
+    def register(self, tool: ToolDefinition, binding: ConnectorToolBinding | None = None) -> None: ...
+    def unregister(self, tool_id: str) -> bool: ...
+    def get(self, tool_id: str) -> ToolDefinition | None: ...
+    def get_binding(self, tool_id: str) -> ConnectorToolBinding | None: ...
+    def list(self) -> list[ToolDefinition]: ...
+    def list_for_agent(self, agent_id: str) -> list[ToolDefinition]: ...
+    def execute(
+        self,
+        tool_id: str,
+        user_id: str,
+        params: dict[str, Any] | None = None,
+        *,
+        connect_service: ConnectService | None = None,
+        agent_id: str | None = None,
+        permissions: list[str] | None = None,
+        confirmed: bool = False,
+    ) -> dict[str, Any]: ...
+
+
+class InMemoryToolRegistry:
+    """Registre in-memory — définitions + exécution via ConnectService."""
+
+    def __init__(self) -> None:
+        self._tools: dict[str, RegisteredTool] = {}
+
+    def register(
+        self,
+        tool: ToolDefinition,
+        binding: ConnectorToolBinding | None = None,
+    ) -> None:
+        tool_id = tool.tool_id
+        if tool_id in self._tools:
+            raise ValueError(f"Tool already registered: {tool_id}")
+        self._tools[tool_id] = RegisteredTool(definition=tool, binding=binding)
+
+    def unregister(self, tool_id: str) -> bool:
+        return self._tools.pop(tool_id, None) is not None
+
+    def get(self, tool_id: str) -> ToolDefinition | None:
+        registered = self._tools.get(tool_id)
+        return registered.definition if registered else None
+
+    def get_binding(self, tool_id: str) -> ConnectorToolBinding | None:
+        registered = self._tools.get(tool_id)
+        return registered.binding if registered else None
+
+    def list(self) -> list[ToolDefinition]:
+        return [entry.definition for entry in self._tools.values()]
+
+    def list_for_agent(self, agent_id: str) -> list[ToolDefinition]:
+        return [
+            entry.definition
+            for entry in self._tools.values()
+            if agent_id in entry.definition.agent_ids
+        ]
+
+    def list_connector_tools(self) -> list[RegisteredTool]:
+        return [entry for entry in self._tools.values() if entry.binding is not None]
+
+    def execute(
+        self,
+        tool_id: str,
+        user_id: str,
+        params: dict[str, Any] | None = None,
+        *,
+        connect_service: ConnectService | None = None,
+        agent_id: str | None = None,
+        permissions: list[str] | None = None,
+        confirmed: bool = False,
+    ) -> dict[str, Any]:
+        registered = self._tools.get(tool_id)
+        if registered is None:
+            raise KeyError(f"Tool inconnu : {tool_id}")
+        if registered.binding is None:
+            raise ValueError(f"Tool {tool_id} n'est pas lié à un connecteur")
+        definition = registered.definition
+        if agent_id is not None and agent_id not in definition.agent_ids:
+            raise PermissionError(f"Agent non autorisé pour l'outil {tool_id}")
+        if permissions is not None:
+            granted = set(permissions)
+            if "*" not in granted and not all(
+                permission in granted
+                or f"{permission.split(':')[0]}:*" in granted
+                or "admin:*" in granted
+                for permission in definition.permissions
+            ):
+                raise PermissionError(f"Permissions insuffisantes pour l'outil {tool_id}")
+            if definition.confirmation_required and not confirmed:
+                raise PermissionError(f"Confirmation explicite requise pour l'outil {tool_id}")
+
+        service = connect_service or get_connect_service()
+        result = service.execute_via_connector(
+            user_id,
+            registered.binding.connector_id,
+            registered.binding.operation,
+            params,
+        )
+        return redact_secrets(result.to_dict())  # type: ignore[return-value]
+
+    def register_if_absent(
+        self,
+        tool: ToolDefinition,
+        binding: ConnectorToolBinding | None = None,
+    ) -> None:
+        if self.get(tool.tool_id) is None:
+            self.register(tool, binding)
+
+
+def _load_connectors_manifest() -> dict[str, list[str]]:
+    if not _CONNECTORS_REGISTRY_PATH.exists():
+        return {}
+    data = json.loads(_CONNECTORS_REGISTRY_PATH.read_text(encoding="utf-8"))
+    manifest: dict[str, list[str]] = {}
+    for connector in data.get("connectors", []):
+        manifest[connector["id"]] = list(connector.get("operations", []))
+    return manifest
+
+
+def _tool_id_for(connector_id: str, operation: str) -> str:
+    for tool_id, (cid, op) in _TOOL_BINDINGS.items():
+        if cid == connector_id and op == operation:
+            return tool_id
+    if operation in _COLLISION_OPERATIONS:
+        if connector_id == "hospital" and operation == "get_contact":
+            return "get_contact"
+        return f"{connector_id}_{operation}"
+    return operation
+
+
+def _human_name(tool_id: str, operation: str) -> str:
+    return tool_id.replace("_", " ").title()
+
+
+def _build_tool_definition(
+    tool_id: str,
+    connector_id: str,
+    operation: str,
+) -> ToolDefinition:
+    meta = _OPERATION_META.get(operation, {})
+    agent_ids = _CONNECTOR_AGENT_IDS.get(connector_id, [])
+    return ToolDefinition(
+        tool_id=tool_id,
+        name=_human_name(tool_id, operation),
+        description=(
+            f"Exécute {operation} via connecteur {connector_id} "
+            f"(TESS Connect — Phase 0 MOCK)"
+        ),
+        agent_ids=agent_ids,
+        permissions=meta.get("permissions", [f"{connector_id}:read"]),
+        risk_level=meta.get("risk_level", RiskLevel.LOW),
+        confirmation_required=meta.get("confirmation_required", False),
+        input_schema={"type": "object", "additionalProperties": True},
+        output_schema={"type": "object", "additionalProperties": True},
+        required_inputs=list(meta.get("required_inputs", [])),
+    )
+
+
+def _expected_bindings_from_manifest() -> dict[str, ConnectorToolBinding]:
+    manifest = _load_connectors_manifest()
+    bindings: dict[str, ConnectorToolBinding] = {}
+
+    for connector_id, operations in manifest.items():
+        for operation in operations:
+            tool_id = _tool_id_for(connector_id, operation)
+            bindings[tool_id] = ConnectorToolBinding(
+                connector_id=connector_id,
+                operation=operation,
+            )
+
+    for tool_id, (connector_id, operation) in _TOOL_BINDINGS.items():
+        bindings[tool_id] = ConnectorToolBinding(
+            connector_id=connector_id,
+            operation=operation,
+        )
+
+    return bindings
+
+
+def validate_connector_tool_coverage(
+    registry: InMemoryToolRegistry | None = None,
+) -> list[str]:
+    """Retourne les opérations registry.json sans tool enregistré."""
+    reg = registry or get_tool_registry()
+    manifest = _load_connectors_manifest()
+    missing: list[str] = []
+
+    for connector_id, operations in manifest.items():
+        for operation in operations:
+            tool_id = _tool_id_for(connector_id, operation)
+            if reg.get(tool_id) is None:
+                missing.append(f"{connector_id}.{operation} → {tool_id}")
+
+    return missing
+
+
+def register_connector_tools(registry: InMemoryToolRegistry) -> int:
+    """Enregistre les tools wrapper des connecteurs (idempotent)."""
+    bindings = _expected_bindings_from_manifest()
+    registered = 0
+
+    for tool_id, binding in sorted(bindings.items()):
+        if registry.get(tool_id) is not None:
+            continue
+        tool = _build_tool_definition(tool_id, binding.connector_id, binding.operation)
+        registry.register(tool, binding)
+        registered += 1
+
+    return registered
+
+
+def _bootstrap_default_tools(registry: InMemoryToolRegistry) -> None:
+    register_connector_tools(registry)
+
+
+_TOOL_REGISTRY: InMemoryToolRegistry | None = None
+
+
+def get_tool_registry() -> InMemoryToolRegistry:
+    global _TOOL_REGISTRY
+    if _TOOL_REGISTRY is None:
+        _TOOL_REGISTRY = InMemoryToolRegistry()
+        _bootstrap_default_tools(_TOOL_REGISTRY)
+    return _TOOL_REGISTRY
+
+
+# 15 tools agents/index.py → connecteurs (Agent → Tool → Connector)
+_DOMAIN_TOOL_BINDINGS: dict[str, tuple[str, str]] = {
+    "get_traffic_status": ("maps", "route"),
+    "geocode": ("maps", "geocode"),
+    "search_product": ("ecommerce", "search_products"),
+    "analyze_query": ("ecommerce", "analyze_query"),
+    "get_recommendations": ("ecommerce", "get_recommendations"),
+    "get_product": ("ecommerce", "get_product"),
+    "get_product_offers": ("ecommerce", "get_product_offers"),
+    "get_buy_box": ("ecommerce", "get_buy_box"),
+    "list_categories": ("ecommerce", "list_categories"),
+    "list_brands": ("ecommerce", "list_brands"),
+    "get_cart": ("ecommerce", "get_cart"),
+    "preview_price": ("ecommerce", "preview_price"),
+    "validate_coupon": ("ecommerce", "validate_coupon"),
+    "get_product_rating": ("ecommerce", "get_product_rating"),
+    "get_product_reviews": ("ecommerce", "get_product_reviews"),
+    "prepare_order": ("ecommerce", "prepare_order"),
+    "check_balance": ("banking", "read_balance"),
+    "create_payment_request": ("banking", "create_payment_request"),
+    "control_device": ("smart_home", "set_device_state"),
+    "device_registry_lookup": ("smart_home", "get_device_state"),
+    "legal_guidance": ("government", "get_service_info"),
+    "report_abuse": ("government", "submit_request"),
+    "make_call": ("telecom", "initiate_call"),
+    "send_sms": ("telecom", "send_sms"),
+    "push_notification": ("telecom", "push_notification"),
+}
+
+# Actions workflow YAML → tool_id (si différent du nom d'action)
+WORKFLOW_ACTION_TOOL_ALIASES: dict[str, str] = {
+    "suggest_route": "get_traffic_status",
+    "search_products": "search_product",
+    "transfer_funds": "create_payment_request",
+    "report_abuse": "report_abuse",
+    "geocode": "geocode",
+    "control_device": "control_device",
+    "check_balance": "check_balance",
+    "get_traffic_status": "get_traffic_status",
+    "make_call": "make_call",
+    "send_sms": "send_sms",
+    "push_notification": "push_notification",
+    "prepare_order": "prepare_order",
+    "legal_guidance": "legal_guidance",
+    "device_registry_lookup": "device_registry_lookup",
+}
+
+
+def _domain_tool_to_core(tool) -> ToolDefinition:
+    """Convertit agents.index.ToolDefinition → core.types.ToolDefinition."""
+    risk = tool.risk_level
+    if isinstance(risk, str):
+        risk = RiskLevel(risk)
+    return ToolDefinition(
+        tool_id=tool.tool_id,
+        name=tool.name,
+        description=tool.description,
+        agent_ids=list(tool.agent_ids),
+        permissions=list(tool.permissions),
+        risk_level=risk,
+        confirmation_required=tool.confirmation_required,
+        input_schema=dict(tool.input_schema),
+        output_schema=dict(tool.output_schema),
+        required_inputs=list(tool.input_schema.get("required", [])),
+    )
+
+
+def register_domain_agent_tools(registry: InMemoryToolRegistry) -> int:
+    """Enregistre les 15 DEFAULT_TOOLS avec liaisons connecteur (idempotent)."""
+    from agents.index import DEFAULT_TOOLS
+
+    registered = 0
+    for domain_tool in DEFAULT_TOOLS:
+        if registry.get(domain_tool.tool_id) is not None:
+            continue
+        binding = None
+        connector_binding = _DOMAIN_TOOL_BINDINGS.get(domain_tool.tool_id)
+        if connector_binding:
+            binding = ConnectorToolBinding(
+                connector_id=connector_binding[0],
+                operation=connector_binding[1],
+            )
+        registry.register(_domain_tool_to_core(domain_tool), binding)
+        registered += 1
+    return registered
+
+
+def register_all_agent_tools(registry: InMemoryToolRegistry) -> int:
+    """Tools connecteurs + 15 tools domaine — bootstrap complet."""
+    connector_count = register_connector_tools(registry)
+    domain_count = register_domain_agent_tools(registry)
+    return connector_count + domain_count
+
+
+def resolve_workflow_tool_id(action: str) -> str:
+    """Résout une action YAML vers un tool_id enregistré."""
+    return WORKFLOW_ACTION_TOOL_ALIASES.get(action, action)

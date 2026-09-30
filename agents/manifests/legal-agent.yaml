@@ -1,0 +1,65 @@
+id: legal-agent
+name: LegalAgent
+domain: juridique
+team: Juridique
+squad_id: SQUAD_LEGAL
+version: 0.1.0
+description: Orientation juridique, information légale et recherche de textes (RDC).
+  Ne se substitue pas à un avocat.
+status: ENABLED
+risk_level: HIGH
+permissions:
+- legal:read
+tools:
+- legal_guidance
+- legal_search
+- find_lawyer
+- jurisdiction_check
+scope:
+- juridique
+- legal
+can:
+- consulter les données du domaine juridique
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- juridique-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- juridique
+- legal
+- loi
+- droit
+- avocat
+- constitution
+- procédure
+- tribunal
+- rdc
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- juridique
+- legal
+- loi
+- droit
+- avocat
+- constitution
+- procédure
+- tribunal
+- rdc
+owner: squad-juridique
+health_endpoint: /api/v1/agents/legal-agent/health
+execution_endpoint: /api/v1/agents/legal-agent/execute

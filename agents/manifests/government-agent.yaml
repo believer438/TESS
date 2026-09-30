@@ -1,0 +1,74 @@
+id: government-agent
+name: GovernmentAgent
+domain: government
+team: Domain Experts
+squad_id: SQUAD_DOMAIN
+version: 0.1.0
+description: Orientation vers services publics, démarches administratives et signalements
+  civiques (Phase 0 — sans décision institutionnelle).
+status: ENABLED
+risk_level: HIGH
+permissions:
+- government:read
+- government:report
+tools:
+- find_public_service
+- procedure_lookup
+- civic_report
+- institution_directory
+scope:
+- government
+- civic
+- administration
+can:
+- expliquer des procédures administratives générales
+- identifier le service public compétent
+- préparer un signalement civique documenté
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+- prendre une décision administrative à la place d'une institution
+dependencies:
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: civic_report
+  steps:
+  - triage
+  - collect_facts
+  - service_match
+  - prepare_report
+capabilities:
+- gouvernement
+- administration
+- mairie
+- service public
+- démarche
+- document
+- institution
+- signalement
+- civil
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- gouvernement
+- administration
+- mairie
+- service public
+- démarche
+- document
+- institution
+- signalement
+- civil
+owner: squad-government
+health_endpoint: /api/v1/agents/government-agent/health
+execution_endpoint: /api/v1/agents/government-agent/execute
+spec_source: agents/specs/government-agent.yaml

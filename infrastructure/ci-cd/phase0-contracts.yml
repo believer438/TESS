@@ -1,0 +1,33 @@
+name: tess-contracts
+
+on:
+  pull_request:
+    paths:
+      - "packages/contracts/**"
+      - "packages/sdk-*/**"
+      - "tools/**"
+      - "tests/contract/**"
+      - "tests/python/**"
+  push:
+    branches: [main, develop]
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install contract dependencies
+        run: python -m pip install -r requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - name: Validate contracts
+        run: |
+          python tools/certify_tool.py tools/examples/demo-tool.yaml --pretty
+          node tools/validate-architecture.mjs
+          node --test tests/contract/architecture.test.mjs
+          npm run typecheck

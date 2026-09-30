@@ -1,0 +1,62 @@
+id: messaging-agent
+name: MessagingAgent
+domain: communication
+team: Voice / Communication
+squad_id: SQUAD_VOICE
+version: 0.1.0
+description: SMS, chat in-app et messagerie multicanal.
+status: ENABLED
+risk_level: HIGH
+permissions:
+- communication:send
+tools:
+- send_sms
+- send_message
+- message_status
+- conversation_history
+scope:
+- communication
+- messaging
+can:
+- consulter les données du domaine communication
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- communication-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- sms
+- message
+- messagerie
+- chat
+- whatsapp
+- envoyer message
+- texto
+- conversation
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- sms
+- message
+- messagerie
+- chat
+- whatsapp
+- envoyer message
+- texto
+- conversation
+owner: squad-communication
+health_endpoint: /api/v1/agents/messaging-agent/health
+execution_endpoint: /api/v1/agents/messaging-agent/execute

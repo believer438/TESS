@@ -1,0 +1,68 @@
+id: analytics-agent
+name: AnalyticsAgent
+domain: analytics
+team: QA / Evaluation
+squad_id: SQUAD_QA
+version: 0.1.0
+description: Agrégation de métriques missions, trafic, urgences et services (Phase
+  0 — séparé du système opérationnel, lecture seule).
+status: ENABLED
+risk_level: LOW
+permissions:
+- analytics:read
+- analytics:aggregate
+tools:
+- mission_metrics
+- traffic_analytics
+- emergency_analytics
+- service_health_dashboard
+scope:
+- analytics
+- city
+- operations
+can:
+- agréger des métriques anonymisées
+- produire des tendances et rapports lecture seule
+- alimenter les tableaux de bord opérationnels
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+- modifier des données opérationnelles en temps réel
+dependencies:
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: dashboard_refresh
+  steps:
+  - collect_metrics
+  - aggregate
+  - publish_readonly
+capabilities:
+- analytics
+- statistiques
+- métriques
+- tendances
+- dashboard
+- rapport
+- analyse
+- indicateurs
+priority_handling:
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- analytics
+- statistiques
+- métriques
+- tendances
+- dashboard
+- rapport
+- analyse
+- indicateurs
+owner: squad-analytics
+health_endpoint: /api/v1/agents/analytics-agent/health
+execution_endpoint: /api/v1/agents/analytics-agent/execute
+spec_source: agents/specs/analytics-agent.yaml

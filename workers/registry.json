@@ -1,0 +1,15 @@
+{
+  "registry_version": 1,
+  "status": "PHASE_0_SKELETON",
+  "workers": [
+    {"worker_id":"outbox","name":"OutboxWorker","queue":"core.outbox_events","job_schema":"contracts://event-envelope/v1","retry_policy":"5 attempts, exponential backoff","dead_letter_queue":"core.dead_letter_jobs","visibility_timeout_ms":30000,"idempotency":"required","health_endpoint":"/health","status":"READY"},
+    {"worker_id":"notification","name":"NotificationWorker","queue":"notifications.v1","job_schema":"contracts://notification-job/v1","retry_policy":"3 attempts, exponential backoff","dead_letter_queue":"notifications.dlq","visibility_timeout_ms":30000,"idempotency":"required","health_endpoint":"/health","status":"PLANNED"},
+    {"worker_id":"email","name":"EmailWorker","queue":"email.v1","job_schema":"contracts://email-job/v1","retry_policy":"3 attempts, exponential backoff","dead_letter_queue":"email.dlq","visibility_timeout_ms":30000,"idempotency":"required","health_endpoint":"/health","status":"PLANNED"},
+    {"worker_id":"sms","name":"SMSWorker","queue":"sms.v1","job_schema":"contracts://sms-job/v1","retry_policy":"2 attempts, exponential backoff","dead_letter_queue":"sms.dlq","visibility_timeout_ms":30000,"idempotency":"required","health_endpoint":"/health","status":"PLANNED"},
+    {"worker_id":"ocr","name":"OCRWorker","queue":"ocr.v1","job_schema":"contracts://ocr-job/v1","retry_policy":"3 attempts, exponential backoff","dead_letter_queue":"ocr.dlq","visibility_timeout_ms":120000,"idempotency":"required","health_endpoint":"/health","status":"PLANNED"},
+    {"worker_id":"embedding","name":"EmbeddingWorker","queue":"embedding.v1","job_schema":"contracts://embedding-job/v1","retry_policy":"3 attempts, exponential backoff","dead_letter_queue":"embedding.dlq","visibility_timeout_ms":120000,"idempotency":"required","health_endpoint":"/health","status":"PLANNED"},
+    {"worker_id":"synchronization","name":"SynchronizationWorker","queue":"sync.v1","job_schema":"contracts://sync-job/v1","retry_policy":"bounded, no retry on conflict","dead_letter_queue":"sync.dlq","visibility_timeout_ms":60000,"idempotency":"required","health_endpoint":"/health","status":"PLANNED"},
+    {"worker_id":"audit","name":"AuditWorker","queue":"audit.v1","job_schema":"contracts://audit-job/v1","retry_policy":"durable retry","dead_letter_queue":"audit.dlq","visibility_timeout_ms":60000,"idempotency":"required","health_endpoint":"/health","status":"PLANNED"},
+    {"worker_id":"cleanup","name":"CleanupWorker","queue":"cleanup.v1","job_schema":"contracts://cleanup-job/v1","retry_policy":"bounded","dead_letter_queue":"cleanup.dlq","visibility_timeout_ms":60000,"idempotency":"required","health_endpoint":"/health","status":"PLANNED"}
+  ]
+}

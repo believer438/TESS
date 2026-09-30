@@ -1,0 +1,63 @@
+id: traffic-agent
+name: TrafficAgent
+domain: ville
+team: Geo / Ville
+squad_id: SQUAD_GEO
+version: 0.1.0
+description: Trafic routier, embouteillages, incidents et itinéraires alternatifs.
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- traffic:read
+- traffic:report
+tools:
+- get_traffic_status
+- report_incident
+- suggest_route
+scope:
+- ville
+- traffic
+- navigation
+can:
+- consulter les données du domaine ville
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- ville-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- trafic
+- traffic
+- embouteillage
+- circulation
+- route
+- bouchon
+- accident routier
+- ralentissement
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- trafic
+- traffic
+- embouteillage
+- circulation
+- route
+- bouchon
+- accident routier
+- ralentissement
+owner: squad-ville
+health_endpoint: /api/v1/agents/traffic-agent/health
+execution_endpoint: /api/v1/agents/traffic-agent/execute

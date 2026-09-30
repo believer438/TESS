@@ -1,0 +1,62 @@
+id: call-agent
+name: CallAgent
+domain: communication
+team: Voice / Communication
+squad_id: SQUAD_VOICE
+version: 0.1.0
+description: Préparation appels vocaux via Communication Service (PolicyEngine).
+status: ENABLED
+risk_level: HIGH
+permissions:
+- communication:call
+tools:
+- make_call
+- call_status
+- schedule_call
+- call_history
+scope:
+- communication
+- voice
+can:
+- consulter les données du domaine communication
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- communication-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- appeler
+- call
+- téléphone
+- appel
+- vocaux
+- composer
+- rappeler
+- conférence
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- appeler
+- call
+- téléphone
+- appel
+- vocaux
+- composer
+- rappeler
+- conférence
+owner: squad-communication
+health_endpoint: /api/v1/agents/call-agent/health
+execution_endpoint: /api/v1/agents/call-agent/execute

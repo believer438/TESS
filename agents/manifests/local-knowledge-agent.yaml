@@ -1,0 +1,66 @@
+id: local-knowledge-agent
+name: LocalKnowledgeAgent
+domain: ville
+team: Geo / Ville
+squad_id: SQUAD_GEO
+version: 0.1.0
+description: 'Connaissance locale : alias de lieux, noms populaires, quartiers et
+  repères de Goma.'
+status: ENABLED
+risk_level: LOW
+permissions:
+- local:read
+tools:
+- search_local_place
+- resolve_alias
+- get_neighborhood_info
+- local_name_lookup
+scope:
+- ville
+- local_knowledge
+- geo
+can:
+- consulter les données du domaine ville
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- ville-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- goma
+- quartier
+- chez
+- alias
+- repère
+- connaissance locale
+- nom local
+- ruelle
+- marché
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- goma
+- quartier
+- chez
+- alias
+- repère
+- connaissance locale
+- nom local
+- ruelle
+- marché
+owner: squad-ville
+health_endpoint: /api/v1/agents/local-knowledge-agent/health
+execution_endpoint: /api/v1/agents/local-knowledge-agent/execute

@@ -1,0 +1,44 @@
+id: navigation
+name: Navigation
+version: "1.0"
+priority: P3
+domain: mapping
+description: >
+  Calcul d'itinéraire et guidance navigation.
+
+triggers:
+  keywords: ["navigation", "naviguer", "itinéraire", "route", "où"]
+  risk_level: LOW
+
+agents:
+  - id: location-agent
+    role: primary
+  - id: mapping-agent
+    role: support
+  - id: traffic-agent
+    role: optional
+
+steps:
+  - id: geocode_destination
+    agent: mapping-agent
+    action: geocode
+    timeout_ms: 8000
+
+  - id: get_origin
+    agent: location-agent
+    action: get_user_location
+    requires_permission: location:read
+    timeout_ms: 8000
+
+  - id: calculate_route
+    agent: location-agent
+    action: calculate_route
+    timeout_ms: 12000
+
+  - id: traffic_check
+    agent: traffic-agent
+    action: get_traffic_status
+    optional: true
+    timeout_ms: 10000
+
+audit: optional

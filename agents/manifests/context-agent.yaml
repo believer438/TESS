@@ -1,0 +1,47 @@
+id: context-agent
+name: Context Agent
+domain: core
+team: Core / Platform
+squad_id: SQUAD_CORE
+version: 0.1.0
+description: Gestion du contexte utilisateur, session et conversation.
+status: ENABLED
+risk_level: LOW
+permissions:
+- core:context
+tools:
+- merge_context
+- get_session_context
+scope:
+- core
+- context
+can:
+- fusionner le contexte entrant avec la session
+- enrichir avec domaine et risque
+- exposer un snapshot de contexte
+cannot:
+- lire des bases externes
+- modifier les permissions utilisateur
+- persister au-delà de la session in-memory
+dependencies:
+- reasoning-agent
+- planning-agent
+workflows: []
+capabilities:
+- contexte
+- session
+- context
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- contexte
+- session
+- context
+owner: squad-core
+health_endpoint: /api/v1/agents/context-agent/health
+execution_endpoint: /api/v1/agents/context-agent/execute

@@ -1,0 +1,69 @@
+id: detail-agent
+name: DetailAgent
+domain: platform
+team: Core / Platform
+squad_id: SQUAD_CORE
+version: 0.1.0
+description: Enrichit et détaille les spécifications YAML des agents TESS pour accélérer
+  l'implémentation Phase 1+.
+status: ENABLED
+risk_level: LOW
+permissions:
+- platform:read
+- platform:spec
+- agents:read
+tools:
+- load_spec
+- enrich_spec
+- list_specs
+- validate_spec
+scope:
+- platform
+- architecture
+- agents
+can:
+- charger une spec YAML depuis agents/specs/
+- enrichir une spec avec workflows, escalade et exigences data
+- lister les specs disponibles et signaler les champs manquants
+- proposer un gabarit de spec pour un nouvel agent
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+- modifier le registre Core ou activer un agent en production
+dependencies: []
+workflows:
+- id: enrich_spec
+  steps:
+  - load_yaml
+  - validate
+  - enrich
+  - return
+capabilities:
+- spec
+- specification
+- détail
+- enrichir
+- manifest
+- agent spec
+- yaml
+- architecture
+- développement
+priority_handling:
+- P4
+has_mini_orchestrator: false
+keywords:
+- spec
+- specification
+- détail
+- enrichir
+- manifest
+- agent spec
+- yaml
+- architecture
+- développement
+owner: squad-platform
+health_endpoint: /api/v1/agents/detail-agent/health
+execution_endpoint: /api/v1/agents/detail-agent/execute
+spec_source: agents/specs/detail-agent.yaml

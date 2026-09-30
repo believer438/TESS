@@ -1,0 +1,119 @@
+"""Routes /tools — registre des outils (Tool Registry)."""
+
+from fastapi import APIRouter, HTTPException, Request
+
+from core.api.dependencies import UserDep
+from core.api.schemas import ToolDefinitionSchema, ToolInvokeRequest, ToolRegistrationRequest
+from core.api.services.mappers import tool_definition_to_schema
+from core.types.common import ToolDefinition
+
+router = APIRouter()
+
+
+def _load_tools_from_request(request: Request) -> list[ToolDefinitionSchema]:
+    tess = request.app.state.tess
+    registry = getattr(tess, "tool_registry", None)
+    if registry is None:
+        from core.registry.tool_registry import get_tool_registry
+
+        registry = get_tool_registry()
+    return [tool_definition_to_schema(t) for t in registry.list()]
+
+
+@router.get("", response_model=list[ToolDefinitionSchema])
+async def list_tools(request: Request, _user: UserDep) -> list[ToolDefinitionSchema]:
+    return _load_tools_from_request(request)
+
+
+@router.post("/register", response_model=ToolDefinitionSchema, status_code=201)
+async def register_tool(
+    body: ToolRegistrationRequest,
+    request: Request,
+    user: UserDep,
+) -> ToolDefinitionSchema:
+    """Enregistre un contrat local; aucun appel externe n'est déclenché."""
+    if "*" not in user.permissions and "tools:register" not in user.permissions and "admin:*" not in user.permissions:
+        raise HTTPException(status_code=403, detail="Permission tools:register requise")
+
+    registry = getattr(request.app.state.tess, "tool_registry", None)
+    if registry is None:
+        raise HTTPException(status_code=503, detail="Tool Registry indisponible")
+    try:
+        registry.register(
+            ToolDefinition(
+                tool_id=body.tool_id,
+                name=body.name,
+                description=body.description,
+                agent_ids=body.agent_ids,
+                permissions=body.permissions,
+                risk_level=body.risk_level,
+                confirmation_required=body.confirmation_required,
+                input_schema=body.input_schema,
+                output_schema=body.output_schema,
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return tool_definition_to_schema(registry.get(body.tool_id))
+
+
+@router.post("/{tool_id}/invoke")
+async def invoke_tool(
+    tool_id: str,
+    body: ToolInvokeRequest,
+    request: Request,
+    user: UserDep,
+) -> dict:
+    """Exécute un tool via TESS Connect, avec les permissions de l'appelant."""
+    registry = getattr(request.app.state.tess, "tool_registry", None)
+    if registry is None:
+        raise HTTPException(status_code=503, detail="Tool Registry indisponible")
+    def execute() -> dict:
+        return registry.execute(
+            tool_id,
+            user.user_id,
+            body.params,
+            agent_id=body.agent_id,
+            permissions=user.permissions,
+            confirmed=body.confirmed,
+        )
+
+    idempotency_key = request.headers.get("X-Idempotency-Key", "").strip()
+    if len(idempotency_key) > 255:
+        raise HTTPException(status_code=400, detail="X-Idempotency-Key trop longue")
+
+    try:
+        if idempotency_key:
+            runtime = request.app.state.tool_invocation_runtime
+
+            async def run_once() -> dict:
+                return execute()
+
+            record = await runtime.run(
+                f"tool:{tool_id}",
+                f"{user.user_id}:{tool_id}:{idempotency_key}",
+                run_once,
+            )
+            if record.result is None:
+                raise RuntimeError(record.error or "Échec d'exécution du tool")
+            result = record.result
+        else:
+            result = execute()
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"tool_id": tool_id, "result": result, "idempotent": bool(idempotency_key)}
+
+
+@router.get("/{tool_id}", response_model=ToolDefinitionSchema)
+async def get_tool(tool_id: str, request: Request, _user: UserDep) -> ToolDefinitionSchema:
+    tools = _load_tools_from_request(request)
+    tool = next((t for t in tools if t.tool_id == tool_id), None)
+    if tool is None:
+        raise HTTPException(status_code=404, detail="Outil introuvable")
+    return tool

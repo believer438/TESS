@@ -1,0 +1,172 @@
+"""Tests Memory, Context, Intent et Workflow engines."""
+
+from __future__ import annotations
+
+import pytest
+
+from core.agents.stubs import register_demo_agents
+from core.context.engine import ContextEngine
+from core.intent.engine import IntentEngine
+from core.memory import MemorySystem
+from core.orchestrator.orchestrator import ProcessMessageInput, create_tess_core
+from core.registry.agent_registry import AgentRegistry
+from core.types.common import RiskLevel, TraceContext
+from core.types.context_models import IntentSeverity
+from workflows.engine import WorkflowEngine, StepStatus
+
+
+class TestMemorySystem:
+    def test_user_bank_separation(self) -> None:
+        mem = MemorySystem()
+        mem.user.set_preference("u1", "locale", "fr-CD")
+        with pytest.raises(PermissionError):
+            mem.user.set_preference("u1", "account_balance", 100)
+
+    def test_institutional_isolation(self) -> None:
+        mem = MemorySystem()
+        mem.institutional.bank.set("bank_001", "balance", 5000)
+        mem.institutional.university.set("univ_001", "grades", {"math": 15})
+        mem.institutional.city.set("goma", "services", ["fire"])
+        assert mem.institutional.bank.get("bank_001", "balance") == 5000
+        assert mem.institutional.university.get("univ_001", "grades")["math"] == 15
+        assert mem.institutional.city.get("goma", "services") == ["fire"]
+
+
+class TestContextEngine:
+    def test_resolve_la_bas(self) -> None:
+        mem = MemorySystem()
+        engine = ContextEngine(mem)
+        engine.create_default("s1", "u1")
+        engine.update_screen(
+            "s1",
+            displayed_destination={"label": "Hôpital Heal Africa", "lat": -1.68, "lon": 29.23},
+        )
+        enriched, refs = engine.resolve_references("s1", "Emmène-moi là-bas")
+        assert "Heal Africa" in enriched
+        assert len(refs) == 1
+        assert refs[0].resolved_to == "displayed_destination"
+
+    def test_resolve_appelle_le(self) -> None:
+        mem = MemorySystem()
+        engine = ContextEngine(mem)
+        engine.create_default("s1", "u1")
+        engine.record_turn(
+            "s1",
+            "assistant",
+            "Voici le responsable.",
+            entities={"person": {"name": "M. Kabila", "phone": "+243700000"}},
+        )
+        _, refs = engine.resolve_references("s1", "Appelle-le")
+        assert refs
+        assert refs[0].value["name"] == "M. Kabila"
+
+    def test_assemble_context(self) -> None:
+        mem = MemorySystem()
+        engine = ContextEngine(mem)
+        engine.create_default("s1", "u1", permissions=["location:read"])
+        ctx = engine.assemble("s1")
+        assert ctx is not None
+        assert ctx.permissions == ["location:read"]
+        assert ctx.geo is not None
+
+
+class TestIntentEngine:
+    def test_fire_incident(self) -> None:
+        engine = IntentEngine()
+        result = engine.classify("Il y a un incendie dans une maison")
+        assert result.intent_type == "report_emergency"
+        assert result.risk_level == RiskLevel.CRITICAL
+        assert result.severity == IntentSeverity.EMERGENCY
+        assert result.suggested_workflow == "fire_incident"
+        assert "fire-agent" in result.required_agents
+
+    def test_banking_query(self) -> None:
+        engine = IntentEngine()
+        result = engine.classify("Quel est mon solde bancaire ?")
+        assert result.classified_domain == "banking"
+        assert result.requires_confirmation is True
+
+
+class TestWorkflowEngine:
+    def test_all_workflows_loaded(self) -> None:
+        engine = WorkflowEngine()
+        assert set(engine.list_workflows()) == {
+            "fire_incident",
+            "medical_emergency",
+            "traffic_query",
+            "abuse_report",
+            "navigation",
+            "home_automation",
+            "banking_query",
+        }
+
+    def test_parallel_levels_fire(self) -> None:
+        engine = WorkflowEngine()
+        wf = engine.get_workflow("fire_incident")
+        assert wf is not None
+        levels = engine.build_task_graph(wf)
+        assert len(levels) >= 1
+        assert levels[0][0] == "classify"
+
+    def test_execute_fire_incident(self) -> None:
+        engine = WorkflowEngine()
+        result = engine.execute_sync(
+            "fire_incident",
+            {"permissions": ["location:read"]},
+            auto_confirm=True,
+        )
+        assert result.status == "COMPLETED"
+        assert result.step_results["classify"].status == StepStatus.SUCCESS
+        assert result.step_results["alert"].status == StepStatus.SUCCESS
+
+    @pytest.mark.asyncio
+    async def test_medical_conditional_step(self) -> None:
+        engine = WorkflowEngine()
+        result = await engine.execute(
+            "medical_emergency",
+            {"permissions": ["location:read"], "symptoms": ["chest_pain"]},
+            auto_confirm=True,
+        )
+        assert result.status == "COMPLETED"
+        assert "request_ambulance" in result.step_results
+
+
+class TestOrchestratorPipeline:
+    @pytest.fixture
+    def registry(self) -> AgentRegistry:
+        reg = AgentRegistry()
+        register_demo_agents(reg)
+        return reg
+
+    @pytest.mark.asyncio
+    async def test_fire_workflow_pipeline(self, registry: AgentRegistry) -> None:
+        orchestrator = create_tess_core(registry)
+        trace = TraceContext(request_id="req_pipe", correlation_id="corr_pipe")
+        result = await orchestrator.process_message(
+            ProcessMessageInput(
+                text="Il y a un incendie dans une maison à Goma",
+                session_id="sess_pipe",
+                user_id="user_pipe",
+                trace=trace,
+                context={
+                    "permissions": ["location:read", "notification:send"],
+                    "roles": ["user", "emergency_operator"],
+                },
+            )
+        )
+
+        assert result.intent.risk_level == RiskLevel.CRITICAL
+        assert result.report.get("workflow_id") == "fire_incident"
+        assert result.report.get("workflow_status") == "COMPLETED"
+
+        mission_state = orchestrator.memory.mission.get_mission_state(result.mission_id)
+        assert mission_state.get("workflow_id") == "fire_incident"
+        assert orchestrator.memory.mission.get_step_result(result.mission_id, "classify")
+
+    def test_geo_memory_hydrated(self) -> None:
+        mem = MemorySystem()
+        count = mem.geo.hydrate_from_local_graph()
+        assert count >= 6
+        goma = mem.geo.lookup("Goma")
+        assert goma is not None
+        assert goma.get("name") == "Goma"

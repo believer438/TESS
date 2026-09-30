@@ -1,0 +1,71 @@
+{
+  "version": "1.1",
+  "phase": "PHASE_0_MOCK_ONLY",
+  "pattern": "TESS orchestre — ne remplace pas les services externes",
+  "connectors": [
+    {
+      "id": "maps",
+      "mode": "MOCK",
+      "description": "Cartographie — TESS Local Map (primary) + OpenStreetMap (fallback)",
+      "providers": ["tess_local_map", "openstreetmap"],
+      "operations": ["geocode", "reverse_geocode", "search_places", "route"]
+    },
+    {
+      "id": "banking",
+      "mode": "MOCK",
+      "sandbox_ready": true,
+      "description": "Services bancaires — MOCK → structure SANDBOX",
+      "providers": ["banking_mock", "banking_sandbox"],
+      "operations": ["read_balance", "read_transactions", "payment_status", "create_payment_request"]
+    },
+    {
+      "id": "hospital",
+      "mode": "MOCK",
+      "description": "Hôpitaux et ambulances — Goma",
+      "operations": ["search_hospitals", "get_contact", "request_callback"]
+    },
+    {
+      "id": "university",
+      "mode": "MOCK",
+      "description": "Universités et écoles",
+      "operations": ["search_institutions", "get_schedules", "get_contact"]
+    },
+    {
+      "id": "ecommerce",
+      "mode": "MOCK",
+      "description": "Commerce en ligne",
+        "operations": ["search_products", "analyze_query", "get_recommendations", "get_product", "get_product_offers", "get_buy_box", "list_categories", "list_brands", "get_cart", "preview_price", "validate_coupon", "get_product_rating", "get_product_reviews", "add_to_cart", "prepare_order"]
+    },
+    {
+      "id": "telecom",
+      "mode": "MOCK",
+      "description": "SMS, appels, notifications",
+      "operations": ["send_sms", "initiate_call", "push_notification"]
+    },
+    {
+      "id": "messaging",
+      "mode": "MOCK",
+      "description": "Messagerie multi-canal",
+      "operations": ["send_message", "list_conversations", "get_thread"]
+    },
+    {
+      "id": "smart_home",
+      "mode": "MOCK",
+      "description": "Domotique et IoT",
+      "operations": ["list_devices", "get_device_state", "set_device_state", "run_scene"]
+    },
+    {
+      "id": "emergency",
+      "mode": "MOCK",
+      "description": "Services d'urgence locaux",
+      "providers": ["emergency_mock", "emergency_local_cache"],
+      "operations": ["list_services", "report_incident", "get_incident_status", "dispatch"]
+    },
+    {
+      "id": "government",
+      "mode": "MOCK",
+      "description": "Services gouvernementaux et institutionnels",
+      "operations": ["search_institutions", "get_service_info", "submit_request"]
+    }
+  ]
+}

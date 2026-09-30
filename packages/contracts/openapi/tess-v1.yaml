@@ -1,0 +1,319 @@
+openapi: 3.0.3
+info:
+  title: TESS Platform API
+  version: 1.0.0
+  description: API versionnée T.E.S.S. pour chat, découverte et déclaration de tools.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+  - apiKeyAuth: []
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      security: []
+      responses:
+        "200":
+          description: Service health
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthResponse" }
+  /chat:
+    post:
+      operationId: createChatMessage
+      summary: Envoyer un message à l'orchestrateur
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatRequest" }
+      responses:
+        "200":
+          description: Réponse structurée de TESS
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /chat/message:
+    post:
+      operationId: sendChatMessageLegacy
+      summary: Alias rétrocompatible du endpoint chat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatMessageRequest" }
+      responses:
+        "200":
+          description: Réponse structurée de TESS
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatResponse" }
+  /tools:
+    get:
+      operationId: listTools
+      summary: Découvrir les tools accessibles
+      responses:
+        "200":
+          description: Catalogue des tools
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Tool" }
+  /tools/register:
+    post:
+      operationId: registerTool
+      summary: Déclarer un contrat de tool
+      description: En Phase 0, l'enregistrement reste local et ne déclenche aucun fournisseur externe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ToolRegistrationRequest" }
+      responses:
+        "201":
+          description: Tool enregistré
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tool" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /tools/{tool_id}/invoke:
+    post:
+      operationId: invokeTool
+      summary: Exécuter un tool via TESS Connect
+      parameters:
+        - name: tool_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: X-Idempotency-Key
+          in: header
+          required: false
+          schema: { type: string, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ToolInvokeRequest" }
+      responses:
+        "200":
+          description: Résultat du tool
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ToolInvokeResponse" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /connect/{service_id}/oauth/start:
+    post:
+      operationId: startOAuthConnection
+      summary: Démarrer une connexion OAuth avec PKCE
+      parameters:
+        - name: service_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OAuthConnectRequest" }
+      responses:
+        "200":
+          description: URL d'autorisation et état à usage unique
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthConnectResponse" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /connect/{service_id}/oauth/callback:
+    get:
+      operationId: completeOAuthConnection
+      summary: Finaliser une connexion OAuth mock/sandbox
+      parameters:
+        - name: service_id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: state
+          in: query
+          required: true
+          schema: { type: string }
+        - name: code
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Connexion créée
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConnectedService" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /webhooks/{provider}:
+    post:
+      operationId: receiveProviderWebhook
+      security: []
+      summary: Recevoir un webhook signé et idempotent
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string }
+        - name: X-TESS-Webhook-Id
+          in: header
+          required: true
+          schema: { type: string }
+        - name: X-TESS-Webhook-Timestamp
+          in: header
+          required: true
+          schema: { type: string }
+        - name: X-TESS-Webhook-Signature
+          in: header
+          required: true
+          schema: { type: string, example: v1=hex_digest }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, additionalProperties: true } }
+      responses:
+        "202":
+          description: Webhook accepté ou déjà traité
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted, duplicate, event_id]
+                properties:
+                  accepted: { type: boolean }
+                  duplicate: { type: boolean }
+                  event_id: { type: string }
+                  bus_event_id: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { description: Signature non configurée ou Event Bus indisponible }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  responses:
+    BadRequest:
+      description: Requête invalide
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+    Unauthorized:
+      description: Authentification requise
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+    Forbidden:
+      description: Permission insuffisante
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+    Conflict:
+      description: Contrat déjà enregistré
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+    NotFound:
+      description: Ressource introuvable
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+    ValidationError:
+      description: Validation échouée
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } }
+  schemas:
+    HealthResponse:
+      type: object
+      required: [service, status, version]
+      properties:
+        service: { type: string }
+        status: { type: string, enum: [ONLINE, DEGRADED, OFFLINE] }
+        version: { type: string }
+    ChatRequest:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 8000 }
+        session_id: { type: string }
+    ChatMessageRequest:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 8000 }
+        session_id: { type: string }
+    ChatResponse:
+      type: object
+      required: [request_id, session_id, reply]
+      properties:
+        request_id: { type: string }
+        session_id: { type: string }
+        reply: { type: string }
+        intent_domain: { type: string, nullable: true }
+        mission_id: { type: string, nullable: true }
+        requires_confirmation: { type: boolean }
+        requires_user_input: { type: boolean }
+        data: { type: object, additionalProperties: true }
+    ToolRegistrationRequest:
+      type: object
+      required: [tool_id, name]
+      properties:
+        tool_id: { type: string, pattern: "^[a-zA-Z0-9_.:-]+$" }
+        name: { type: string }
+        description: { type: string }
+        agent_ids: { type: array, items: { type: string } }
+        permissions: { type: array, items: { type: string } }
+        risk_level: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        confirmation_required: { type: boolean }
+        input_schema: { type: object, additionalProperties: true }
+        output_schema: { type: object, additionalProperties: true }
+    Tool:
+      allOf:
+        - $ref: "#/components/schemas/ToolRegistrationRequest"
+        - type: object
+          required: [tool_id, name, description, permissions, risk_level, confirmation_required, agent_ids]
+    ToolInvokeRequest:
+      type: object
+      properties:
+        params: { type: object, additionalProperties: true }
+        agent_id: { type: string }
+        confirmed: { type: boolean, default: false }
+    ToolInvokeResponse:
+      type: object
+      required: [tool_id, result]
+      properties:
+        tool_id: { type: string }
+        result: { type: object, additionalProperties: true }
+    OAuthConnectRequest:
+      type: object
+      required: [provider, redirect_uri, code_challenge]
+      properties:
+        provider: { type: string }
+        redirect_uri: { type: string, format: uri }
+        code_challenge: { type: string, minLength: 43, maxLength: 128 }
+        scopes: { type: array, items: { type: string } }
+    OAuthConnectResponse:
+      type: object
+      required: [authorization_url, state, expires_in]
+      properties:
+        authorization_url: { type: string, format: uri }
+        state: { type: string }
+        expires_in: { type: integer, example: 300 }
+    ConnectedService:
+      type: object
+      required: [service_id, label, connector_id, status, mode, scopes]
+      properties:
+        service_id: { type: string }
+        label: { type: string }
+        connector_id: { type: string }
+        status: { type: string }
+        mode: { type: string, enum: [MOCK, SANDBOX, PRODUCTION] }
+        scopes: { type: array, items: { type: string } }
+    ErrorResponse:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        request_id: { type: string }

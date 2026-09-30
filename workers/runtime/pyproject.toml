@@ -1,0 +1,5 @@
+[project]
+name = "tess-worker-runtime"
+version = "0.1.0"
+description = "TESS worker lifecycle contract"
+requires-python = ">=3.11"

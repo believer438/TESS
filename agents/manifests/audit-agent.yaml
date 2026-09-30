@@ -1,0 +1,47 @@
+id: audit-agent
+name: Audit Agent
+domain: core
+team: Core / Platform
+squad_id: SQUAD_CORE
+version: 0.1.0
+description: Traçabilité, journalisation et conformité des opérations.
+status: ENABLED
+risk_level: LOW
+permissions:
+- core:audit
+tools:
+- log_action
+- generate_audit_report
+scope:
+- core
+- audit
+can:
+- enregistrer chaque action sensible
+- publier des événements d'audit
+- générer un rapport par mission
+cannot:
+- supprimer des entrées d'audit
+- masquer des actions refusées par la policy
+- accéder aux systèmes externes
+dependencies: []
+workflows: []
+capabilities:
+- audit
+- historique
+- trace
+- log
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- audit
+- historique
+- trace
+- log
+owner: squad-core
+health_endpoint: /api/v1/agents/audit-agent/health
+execution_endpoint: /api/v1/agents/audit-agent/execute

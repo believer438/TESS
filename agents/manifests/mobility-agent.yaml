@@ -1,0 +1,67 @@
+id: mobility-agent
+name: MobilityAgent
+domain: ville
+team: Geo / Ville
+squad_id: SQUAD_GEO
+version: 0.1.0
+description: 'Mobilité urbaine : transport public, vélo-partage, parking et multimodalité.'
+status: ENABLED
+risk_level: LOW
+permissions:
+- mobility:read
+tools:
+- get_transit_options
+- bike_share_status
+- parking_availability
+- multimodal_route
+scope:
+- ville
+- mobility
+- transport
+can:
+- consulter les données du domaine ville
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- ville-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- bus
+- métro
+- transport
+- mobilité
+- mobility
+- vélo
+- parking
+- stationnement
+- taxi
+- moto
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- bus
+- métro
+- transport
+- mobilité
+- mobility
+- vélo
+- parking
+- stationnement
+- taxi
+- moto
+owner: squad-ville
+health_endpoint: /api/v1/agents/mobility-agent/health
+execution_endpoint: /api/v1/agents/mobility-agent/execute

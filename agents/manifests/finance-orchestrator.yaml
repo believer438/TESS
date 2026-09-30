@@ -1,0 +1,70 @@
+id: finance-orchestrator
+name: FinanceOrchestrator
+domain: finance
+team: Integrations / Finance
+squad_id: SQUAD_INTEGRATIONS
+version: 0.1.0
+description: Coordonne BankingAgent, PaymentAgent et FraudDetectionAgent.
+status: ENABLED
+risk_level: CRITICAL
+permissions:
+- finance:read
+- finance:coordinate
+- banking:read
+tools:
+- capability_routing
+- domain_delegation
+scope:
+- finance
+- banking
+- payment
+can:
+- router une intention vers le sous-agent approprié
+- déléguer handle() au spécialiste domaine
+- agréger le résultat pour l'orchestrateur Core
+cannot:
+- contourner les permissions des sous-agents
+- exécuter des tools directement sans délégation
+- modifier le registre Core global
+dependencies:
+- banking-agent
+- payment-agent
+- fraud-detection-agent
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: domain_capability_routing
+  steps:
+  - intent_match
+  - sub_agent_selection
+  - delegation
+  - result_aggregation
+capabilities:
+- finance
+- banque
+- paiement
+- fraude
+- virement
+- compte
+- argent
+- mobile money
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: true
+keywords:
+- finance
+- banque
+- paiement
+- fraude
+- virement
+- compte
+- argent
+- mobile money
+owner: squad-finance
+health_endpoint: /api/v1/agents/finance-orchestrator/health
+execution_endpoint: /api/v1/agents/finance-orchestrator/execute

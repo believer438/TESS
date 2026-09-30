@@ -1,0 +1,60 @@
+id: emergency-agent
+name: Emergency Agent
+domain: emergency
+team: Urgence & Sécurité
+squad_id: SQUAD_EMERGENCY
+version: 0.1.0
+description: Orchestrateur domaine urgence — coordination secours et alertes P0.
+status: ENABLED
+risk_level: CRITICAL
+permissions:
+- emergency:*
+tools:
+- alert_services
+- locate_incident
+- dispatch_unit
+- run_workflow
+scope:
+- emergency
+can:
+- détecter le type d'urgence
+- lancer fire_incident ou medical_emergency
+- déléguer aux agents spécialisés
+- publier des événements de workflow
+cannot:
+- contacter directement les services externes
+- contourner confirmation pour actions P0
+- opérer sans audit final
+dependencies:
+- fire-agent
+- medical-agent
+- location-agent
+- communication-agent
+- crisis-communication-agent
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: fire_incident
+  file: agents/emergency/workflows/fire_incident.py
+- id: medical_emergency
+  file: agents/emergency/workflows/medical_emergency.py
+capabilities:
+- urgence
+- emergency
+- secours
+- danger
+- accident
+priority_handling:
+- P0
+- P1
+has_mini_orchestrator: true
+keywords:
+- urgence
+- emergency
+- secours
+- danger
+- accident
+owner: squad-emergency
+health_endpoint: /api/v1/agents/emergency-agent/health
+execution_endpoint: /api/v1/agents/emergency-agent/execute

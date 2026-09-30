@@ -1,0 +1,14 @@
+{
+  "registry_version": 1,
+  "status": "PHASE_0_MOCK_ONLY",
+  "integrations": [
+    {"integration_id":"banking","name":"BankingIntegration","mode":"MOCK","adapter_path":"integrations/banking","service_boundary":"services/integrations","auth":"delegated_provider_auth","webhooks":"signature_and_replay_protection","status":"DISABLED"},
+    {"integration_id":"ecommerce","name":"EcommerceIntegration","mode":"MOCK","adapter_path":"integrations/ecommerce","service_boundary":"services/integrations","auth":"provider_oauth_or_api","webhooks":"signature_and_replay_protection","status":"DISABLED"},
+    {"integration_id":"maps","name":"MapsIntegration","mode":"MOCK","adapter_path":"integrations/maps","service_boundary":"services/geo","auth":"provider_specific","webhooks":"not_defined","status":"PLANNED"},
+    {"integration_id":"university","name":"UniversityIntegration","mode":"MOCK","adapter_path":"integrations/university","service_boundary":"services/integrations","auth":"institutional_delegation","webhooks":"provider_specific","status":"PLANNED"},
+    {"integration_id":"hospital","name":"HospitalIntegration","mode":"MOCK","adapter_path":"integrations/hospital","service_boundary":"services/integrations","auth":"institutional_delegation","webhooks":"provider_specific","status":"PLANNED"},
+    {"integration_id":"emergency","name":"EmergencyIntegration","mode":"MOCK","adapter_path":"integrations/emergency","service_boundary":"services/integrations","auth":"institutional_delegation","webhooks":"provider_specific","status":"DISABLED"},
+    {"integration_id":"telecom","name":"TelecomIntegration","mode":"MOCK","adapter_path":"integrations/telecom","service_boundary":"services/realtime","auth":"provider_specific","webhooks":"provider_specific","status":"PLANNED"},
+    {"integration_id":"iot","name":"IotIntegration","mode":"MOCK","adapter_path":"integrations/iot","service_boundary":"services/integrations","auth":"device_delegation","webhooks":"provider_specific","status":"PLANNED"}
+  ]
+}

@@ -1,0 +1,52 @@
+id: security-monitor-agent
+name: SecurityMonitorAgent
+domain: surveillance
+team: Security / Infra (SRE)
+squad_id: SQUAD_INFRA
+version: 0.1.0
+description: Surveille authentification, autorisation, accès suspects et anomalies
+  de sécurité.
+status: ENABLED
+risk_level: HIGH
+permissions:
+- surveillance:read
+- monitoring:security
+- core:security
+tools:
+- list_security_events
+- check_suspicious
+- audit_trail
+scope:
+- surveillance
+- security
+can:
+- détecter tentatives d'authentification échouées répétées
+- signaler accès non autorisés à des ressources
+- agréger les événements de sécurité pour le dashboard
+cannot:
+- bloquer des comptes sans PolicyEngine
+- exposer des secrets ou tokens en clair
+dependencies:
+- surveillance-orchestrator
+workflows: []
+capabilities:
+- security
+- sécurité
+- accès
+- unauthorized
+- suspect
+- fraude
+priority_handling:
+- P0
+- P1
+has_mini_orchestrator: false
+keywords:
+- security
+- sécurité
+- accès
+- unauthorized
+- suspect
+- fraude
+owner: squad-surveillance
+health_endpoint: /api/v1/agents/security-monitor-agent/health
+execution_endpoint: /api/v1/agents/security-monitor-agent/execute

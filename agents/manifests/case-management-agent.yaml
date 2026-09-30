@@ -1,0 +1,63 @@
+id: case-management-agent
+name: CaseManagementAgent
+domain: juridique
+team: Juridique
+squad_id: SQUAD_LEGAL
+version: 0.1.0
+description: Suivi dossiers, échéances procédurales et documents associés.
+status: ENABLED
+risk_level: HIGH
+permissions:
+- legal:read
+- case:read
+tools:
+- case_status
+- case_timeline
+- document_checklist
+- deadline_reminder
+scope:
+- juridique
+- case_management
+can:
+- consulter les données du domaine juridique
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- juridique-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- dossier
+- case
+- procédure
+- échéance
+- audience
+- tribunal
+- suivi juridique
+- document juridique
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- dossier
+- case
+- procédure
+- échéance
+- audience
+- tribunal
+- suivi juridique
+- document juridique
+owner: squad-juridique
+health_endpoint: /api/v1/agents/case-management-agent/health
+execution_endpoint: /api/v1/agents/case-management-agent/execute

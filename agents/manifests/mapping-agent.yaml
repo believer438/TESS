@@ -1,0 +1,65 @@
+id: mapping-agent
+name: MappingAgent
+domain: ville
+team: Geo / Ville
+squad_id: SQUAD_GEO
+version: 0.1.0
+description: Cartographie, géocodage, POI et tuiles cartographiques locales (Goma).
+status: ENABLED
+risk_level: LOW
+permissions:
+- mapping:read
+tools:
+- geocode
+- search_poi
+- get_map_tile
+- reverse_geocode
+scope:
+- ville
+- mapping
+- geo
+can:
+- consulter les données du domaine ville
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- ville-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- carte
+- map
+- lieu
+- adresse
+- géolocalisation
+- poi
+- quartier
+- géographie
+- coordonnées
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- carte
+- map
+- lieu
+- adresse
+- géolocalisation
+- poi
+- quartier
+- géographie
+- coordonnées
+owner: squad-ville
+health_endpoint: /api/v1/agents/mapping-agent/health
+execution_endpoint: /api/v1/agents/mapping-agent/execute

@@ -1,0 +1,52 @@
+id: banking_query
+name: Requête bancaire
+version: "1.0"
+priority: P2
+domain: banking
+description: >
+  Consultation solde et opérations bancaires avec authentification forte.
+
+triggers:
+  keywords: ["banque", "banking", "solde", "compte", "virement", "paiement"]
+  risk_level: HIGH
+
+agents:
+  - id: banking-agent
+    role: primary
+  - id: security-agent
+    role: authenticator
+  - id: audit-agent
+    role: auditor
+
+steps:
+  - id: authenticate
+    agent: security-agent
+    action: verify_identity
+    requires_authentication: true
+    timeout_ms: 30000
+
+  - id: check_balance
+    agent: banking-agent
+    action: check_balance
+    timeout_ms: 15000
+
+  - id: transfer_funds
+    agent: banking-agent
+    action: transfer_funds
+    requires_confirmation: true
+    optional: true
+    condition: intent.action == transfer
+    timeout_ms: 30000
+
+  - id: audit
+    agent: audit-agent
+    action: log_action
+    timeout_ms: 3000
+
+policies:
+  - banking-strong-auth
+  - financial-confirmation
+
+integration_mode: MOCK
+
+audit: required

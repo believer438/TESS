@@ -1,0 +1,3586 @@
+Oui. Et surtout, **je comprends maintenant que TESS n’est pas simplement “une application avec un chatbot”**.
+
+Ce que tu décris est beaucoup plus proche d’une **plateforme d’intelligence opérationnelle urbaine**, avec une IA centrale capable d’orchestrer des agents spécialisés, des services publics, des entreprises, des appareils, des applications tierces, des bases de données, des systèmes de géolocalisation, des caméras autorisées, des appels, des notifications et des workflows.
+
+Il faut donc penser TESS comme **un écosystème**, et non comme une seule application.
+
+Je vais te poser l’architecture complète, depuis la vision jusqu’aux modules, aux agents, aux données, à la sécurité, aux API, aux applications mobiles, à la ville de Goma, à l’orchestration et aux scénarios que tu as donnés.
+
+---
+
+# 1. LA VISION GLOBALE DE TESS
+
+TESS pourrait être conçu comme :
+
+> **TESS — Territorial Emergency, Security & Services System**
+
+Le nom exact de l'acronyme peut évidemment évoluer, mais l'idée est là.
+
+TESS serait une **couche d'intelligence et d'orchestration** située au-dessus d'un ensemble de services.
+
+Ce n'est donc pas :
+
+> utilisateur → chatbot → réponse
+
+Mais plutôt :
+
+> utilisateur → TESS → compréhension → vérification → planification → agents spécialisés → services externes → exécution → supervision → confirmation → historique.
+
+Et c'est cette différence qui rend ton projet extrêmement important.
+
+---
+
+# 2. TESS NE DOIT PAS ÊTRE UN SEUL AGENT
+
+C'est probablement l'une des choses les plus importantes de ton architecture.
+
+Il ne faut surtout pas créer :
+
+```text
+TESS
+  ↓
+un gros modèle IA
+  ↓
+fait tout
+```
+
+Ce serait difficile à contrôler, difficile à sécuriser et extrêmement compliqué à faire évoluer.
+
+Il faut plutôt :
+
+```text
+                         TESS
+                          │
+                 ┌────────┴────────┐
+                 │ ORCHESTRATEUR   │
+                 └────────┬────────┘
+                          │
+        ┌─────────────────┼─────────────────┐
+        │                 │                 │
+     Agents            Agents            Agents
+   d'urgence          mobilité          université
+        │                 │                 │
+    pompiers          trafic            étudiants
+    secours           GPS               enseignants
+    police            routes            administration
+```
+
+Et derrière eux :
+
+```text
+API
+Bases de données
+Téléphones
+Caméras autorisées
+Applications
+Hôpitaux
+Écoles
+Banques
+E-commerce
+Domotique
+Services publics
+Agents humains
+```
+
+---
+
+# 3. LE CERVEAU DE TESS : L'ORCHESTRATEUR
+
+Le composant le plus important serait le **TESS Orchestrator**.
+
+C'est lui qui décide :
+
+* ce que demande l'utilisateur ;
+* quelle est la nature de la demande ;
+* si c'est urgent ;
+* quel agent doit intervenir ;
+* quelles informations sont nécessaires ;
+* quelles actions sont autorisées ;
+* quelles actions nécessitent une confirmation humaine ;
+* quels services externes doivent être contactés ;
+* dans quel ordre les actions doivent être exécutées ;
+* quand arrêter une opération ;
+* comment informer l'utilisateur.
+
+Par exemple :
+
+> « TESS, il y a une maison en feu à telle adresse. »
+
+L'orchestrateur pourrait produire :
+
+```text
+INTENT
+    incendie
+
+SEVERITY
+    critique
+
+LOCATION
+    adresse détectée
+
+REQUIRED AGENTS
+    emergency_agent
+    fire_service_agent
+    location_agent
+    communication_agent
+
+REQUIRED ACTIONS
+    vérifier localisation
+    identifier service incendie compétent
+    transmettre alerte
+    confirmer réception
+    informer utilisateur
+```
+
+---
+
+# 4. LE CONCEPT DE "MISSION"
+
+Je te conseille fortement d'introduire une notion appelée :
+
+## Mission TESS
+
+Chaque demande importante devient une mission.
+
+Exemple :
+
+```text
+Mission #TESS-2026-000182
+
+Type:
+INCENDIE
+
+Priorité:
+CRITIQUE
+
+Localisation:
+Goma
+
+Demandeur:
+Utilisateur X
+
+Heure:
+21:42
+
+État:
+EN COURS
+```
+
+Puis :
+
+```text
+Mission
+│
+├── localisation
+├── analyse
+├── agents impliqués
+├── actions
+├── communications
+├── preuves
+├── événements
+├── décisions
+└── résolution
+```
+
+C'est extrêmement puissant.
+
+Parce que TESS pourra suivre simultanément :
+
+```text
+Mission 001 → incendie
+Mission 002 → accident
+Mission 003 → embouteillage
+Mission 004 → étudiant
+Mission 005 → achat
+Mission 006 → navigation
+Mission 007 → domotique
+```
+
+---
+
+# 5. LE SYSTÈME DE PRIORITÉ
+
+TESS devra avoir un moteur de priorité.
+
+Par exemple :
+
+```text
+P0 = danger immédiat / vie humaine
+P1 = urgence importante
+P2 = intervention nécessaire
+P3 = demande normale
+P4 = information
+```
+
+Exemple :
+
+### P0
+
+* incendie ;
+* personne inconsciente ;
+* accident grave ;
+* danger imminent.
+
+### P1
+
+* agression signalée ;
+* panne importante ;
+* problème médical non critique.
+
+### P2
+
+* problème administratif ;
+* problème universitaire ;
+* problème professionnel.
+
+### P3
+
+* navigation ;
+* recherche ;
+* information.
+
+### P4
+
+* conversation ;
+* recommandations ;
+* recherche générale.
+
+---
+
+# 6. TON SCÉNARIO 1 : MAISON EN FEU
+
+Utilisateur :
+
+> « TESS, une maison brûle à telle adresse. »
+
+TESS ne doit pas simplement répondre :
+
+> « Appelez les pompiers. »
+
+Il doit transformer l'information en opération.
+
+### Étape 1 — compréhension
+
+```text
+INCIDENT = incendie
+```
+
+### Étape 2 — localisation
+
+TESS cherche :
+
+* adresse ;
+* coordonnées GPS ;
+* quartier ;
+* point de référence ;
+* éventuellement position de l'utilisateur.
+
+### Étape 3 — vérification
+
+Il peut demander :
+
+> « Le feu est-il actuellement visible ? »
+
+ou récupérer des informations supplémentaires.
+
+### Étape 4 — agent urgence
+
+L'orchestrateur transmet :
+
+```text
+incident_type = FIRE
+location = ...
+severity = HIGH
+```
+
+à :
+
+```text
+Emergency Agent
+```
+
+### Étape 5 — service compétent
+
+L'agent cherche le service d'urgence compétent.
+
+### Étape 6 — communication
+
+Selon les intégrations disponibles :
+
+```text
+TESS
+ ↓
+Service incendie
+```
+
+ou :
+
+```text
+TESS
+ ↓
+Agent humain
+ ↓
+Service incendie
+```
+
+### Étape 7 — confirmation
+
+TESS doit savoir :
+
+```text
+ALERTE ENVOYÉE
+```
+
+puis idéalement :
+
+```text
+ALERTE REÇUE
+```
+
+puis :
+
+```text
+INTERVENTION ACCEPTÉE
+```
+
+et éventuellement :
+
+```text
+UNITÉ EN ROUTE
+```
+
+---
+
+# 7. ET TESS DOIT CONTINUER À SURVEILLER LA MISSION
+
+Une erreur serait :
+
+```text
+appel → terminé
+```
+
+TESS doit fonctionner comme :
+
+```text
+alerte
+ ↓
+coordination
+ ↓
+suivi
+ ↓
+mise à jour
+ ↓
+résolution
+```
+
+Donc :
+
+> « TESS, où en sont les pompiers ? »
+
+TESS consulte l'état de la mission.
+
+---
+
+# 8. SCÉNARIO ABUS SEXUEL / VIOLENCE
+
+Ici, il faut une architecture particulièrement prudente.
+
+TESS peut servir de **système de signalement et de coordination**, mais il ne faut pas transformer l'IA en juge ou enquêteur autonome.
+
+L'utilisateur peut dire :
+
+> « Je veux signaler un abus. »
+
+TESS peut :
+
+1. identifier la catégorie ;
+2. recueillir les informations nécessaires ;
+3. demander la localisation si nécessaire ;
+4. identifier le service approprié ;
+5. contacter le service via une intégration autorisée ;
+6. transmettre les informations ;
+7. conserver un journal sécurisé ;
+8. connecter les personnes autorisées ;
+9. permettre à un agent humain de reprendre la conversation.
+
+---
+
+# 9. TON IDÉE DE CONVERSATION PARALLÈLE EST TRÈS INTÉRESSANTE
+
+Tu veux quelque chose comme :
+
+```text
+Utilisateur
+      │
+      ▼
+     TESS
+    /    \
+   /      \
+Victime   Agent
+```
+
+TESS peut devenir un **médiateur de communication**.
+
+Par exemple :
+
+```text
+Utilisateur → TESS
+
+TESS → Service autorisé
+
+Service → TESS
+
+TESS → Utilisateur
+```
+
+Mais TESS doit avoir plusieurs modes.
+
+### Mode A — médiation
+
+TESS transmet les messages.
+
+### Mode B — conférence
+
+```text
+Utilisateur
+    │
+    ├── TESS
+    │
+    └── Agent humain
+```
+
+### Mode C — supervision
+
+TESS assiste silencieusement.
+
+### Mode D — transfert
+
+L'utilisateur parle directement à l'agent.
+
+Cela peut devenir un véritable système de télécommunication intégré.
+
+---
+
+# 10. TESS + SANTÉ
+
+Pour :
+
+> « Une personne est blessée. »
+
+TESS peut comprendre :
+
+```text
+MEDICAL INCIDENT
+```
+
+Puis :
+
+```text
+Location Agent
+        ↓
+Hospital Discovery Agent
+        ↓
+Hospital Availability Agent
+        ↓
+Communication Agent
+```
+
+TESS peut rechercher :
+
+* établissements proches ;
+* disponibilité connue ;
+* spécialités ;
+* moyens de contact ;
+* temps estimé de déplacement.
+
+Mais attention :
+
+**TESS ne doit pas inventer une disponibilité hospitalière.**
+
+Il doit distinguer :
+
+```text
+information confirmée
+information inconnue
+information estimée
+```
+
+---
+
+# 11. LE SYSTÈME "CONFIRMÉ / ESTIMÉ / INCONNU"
+
+Très important.
+
+TESS doit afficher :
+
+### Confirmé
+
+> « L'hôpital a confirmé qu'il peut recevoir le patient. »
+
+### Estimé
+
+> « Le temps de trajet est estimé à 14 minutes. »
+
+### Inconnu
+
+> « TESS ne dispose pas actuellement de l'information sur la disponibilité des lits. »
+
+Cela évite énormément d'erreurs.
+
+---
+
+# 12. TESS COMME CENTRE DE MOBILITÉ URBAINE
+
+Ton scénario des embouteillages est très intéressant.
+
+Tu imagines une ville où TESS reçoit des informations provenant de plusieurs sources :
+
+```text
+Agents terrain
+Caméras autorisées
+GPS
+Applications
+Signalements citoyens
+Capteurs
+Transports
+Routes
+Événements
+```
+
+Puis :
+
+```text
+Traffic Agent
+      ↓
+Traffic Intelligence
+      ↓
+TESS
+```
+
+L'utilisateur :
+
+> « TESS, il y a des embouteillages ? »
+
+TESS pourrait répondre :
+
+> « Oui. Le trafic est fortement ralenti sur cet axe. Je peux te proposer un autre itinéraire. »
+
+---
+
+# 13. MAIS IL NE FAUT PAS DIRE "SURVEILLANCE TOTALE"
+
+Pour un projet sérieux, je reformulerais ton concept.
+
+Pas :
+
+> « TESS espionne toute la ville. »
+
+Mais :
+
+> **TESS agrège les données autorisées provenant des infrastructures et services connectés de la ville afin de fournir une intelligence urbaine en temps réel.**
+
+C'est beaucoup plus professionnel.
+
+---
+
+# 14. TESS UNIVERSITY
+
+Là tu peux créer un énorme module.
+
+```text
+TESS EDUCATION
+```
+
+Il peut intégrer :
+
+* universités ;
+* écoles ;
+* étudiants ;
+* enseignants ;
+* cours ;
+* horaires ;
+* examens ;
+* notes ;
+* inscriptions ;
+* frais ;
+* documents ;
+* communications ;
+* bibliothèques.
+
+Mais chaque utilisateur doit avoir des permissions.
+
+Exemple :
+
+```text
+Étudiant
+   ↓
+TESS
+   ↓
+uniquement ses données
+```
+
+Un professeur :
+
+```text
+Professeur
+   ↓
+TESS
+   ↓
+ses cours + étudiants autorisés
+```
+
+Administration :
+
+```text
+Admin
+   ↓
+données administratives autorisées
+```
+
+---
+
+# 15. TESS DOMOTIQUE
+
+Ici, TESS devient un assistant personnel.
+
+Tu dis :
+
+> « TESS, allume les lumières. »
+
+Architecture :
+
+```text
+Voice Interface
+      ↓
+Intent Engine
+      ↓
+Home Agent
+      ↓
+Device Registry
+      ↓
+Smart Light
+```
+
+Le système doit savoir :
+
+```text
+Maison A
+ ├── Salon
+ ├── Chambre
+ ├── Cuisine
+ └── Bureau
+```
+
+et surtout :
+
+```text
+USER A
+   ↓
+HOME A
+   ↓
+DEVICES AUTHORIZED
+```
+
+Il ne doit évidemment pas pouvoir contrôler arbitrairement les appareils d'une autre maison.
+
+---
+
+# 16. LE REGISTRE DES APPAREILS
+
+Il faut créer :
+
+## Device Registry
+
+Exemple :
+
+```text
+device_id
+owner_id
+home_id
+device_type
+location
+permissions
+status
+last_seen
+```
+
+Ainsi :
+
+> « Allume la lampe du salon »
+
+devient une action ciblée.
+
+---
+
+# 17. TESS COMME GPS INTELLIGENT
+
+Ton idée est encore plus intéressante si tu combines :
+
+```text
+Maps
++
+GPS
++
+données locales
++
+photos
++
+connaissance citoyenne
++
+itinéraire
++
+transport
+```
+
+Utilisateur :
+
+> « TESS, emmène-moi à cette boutique. »
+
+TESS :
+
+```text
+Position actuelle
+        ↓
+Destination
+        ↓
+Cartographie
+        ↓
+Trafic
+        ↓
+Itinéraire
+        ↓
+Navigation vocale
+```
+
+---
+
+# 18. TESS PENDANT UN APPEL
+
+Tu proposes quelque chose de très puissant.
+
+Exemple :
+
+Tu es au téléphone avec quelqu'un.
+
+La personne dit :
+
+> « Je suis à la boutique X. »
+
+Tu invoques TESS.
+
+TESS peut, selon les permissions :
+
+```text
+analyser le contexte de l'appel
++
+comprendre le nom du lieu
++
+chercher le lieu
++
+demander une précision
++
+lancer la navigation
+```
+
+Mais il faut distinguer :
+
+```text
+écoute activée
+```
+
+et
+
+```text
+écoute désactivée
+```
+
+L'utilisateur doit savoir quand TESS reçoit l'audio.
+
+---
+
+# 19. TESS ET CARTOGRAPHIE LOCALE DE GOMA
+
+C'est l'un des éléments qui pourrait rendre TESS réellement unique.
+
+Tu ne veux pas dépendre uniquement de Google Maps.
+
+Tu veux créer :
+
+# TESS Local Map
+
+Une base géographique locale.
+
+Elle pourrait contenir :
+
+```text
+routes
+quartiers
+avenues
+raccourcis
+boutiques
+marchés
+écoles
+églises
+hôpitaux
+maisons
+entreprises
+points de référence
+noms locaux
+noms historiques
+lieux informels
+```
+
+---
+
+# 20. LE CONCEPT DE "KNOWLEDGE MAP"
+
+Au lieu d'avoir uniquement :
+
+```text
+latitude
+longitude
+nom
+```
+
+TESS pourrait comprendre :
+
+```text
+Lieu
+ ↓
+nom officiel
+alias
+nom populaire
+quartier
+propriétaire
+activité
+photos
+repères
+routes
+relations
+historique
+```
+
+Par exemple :
+
+```text
+Lieu :
+Boutique XYZ
+
+Alias :
+Chez Papa X
+
+Quartier :
+...
+
+Repère :
+près de ...
+
+Photo :
+...
+
+Coordonnées :
+...
+
+Sources :
+citoyen
+agent
+photo
+GPS
+```
+
+---
+
+# 21. TESS POURRAIT CONSTRUIRE SA CARTE LOCALE PROGRESSIVEMENT
+
+Chaque information validée enrichit le système.
+
+```text
+Utilisateur
+   ↓
+nouveau lieu
+   ↓
+validation
+   ↓
+TESS Local Map
+   ↓
+nouvelle connaissance
+```
+
+Mais il faut un système de confiance.
+
+---
+
+# 22. SCORE DE CONFIANCE
+
+Chaque donnée peut avoir :
+
+```text
+confidence = 0.97
+```
+
+Par exemple :
+
+```text
+GPS confirmé
++
+photo
++
+plusieurs utilisateurs
++
+agent terrain
+```
+
+→ confiance élevée.
+
+Une information donnée par une seule personne :
+
+→ confiance faible.
+
+---
+
+# 23. RECONNAISSANCE D'IMAGE LOCALE
+
+Tu proposes :
+
+> « Je donne une photo et TESS doit savoir où c'est. »
+
+C'est possible comme objectif technique, mais il faut le concevoir comme une combinaison de signaux.
+
+```text
+Photo
+ ↓
+Computer Vision
+ ↓
+OCR
+ ↓
+objets
+ ↓
+enseignes
+ ↓
+architecture
+ ↓
+indices géographiques
+ ↓
+base locale
+ ↓
+GPS éventuel
+ ↓
+matching
+ ↓
+lieu probable
+```
+
+TESS pourrait dire :
+
+> « Je pense que cette photo correspond à cette zone avec une confiance de 82 %. »
+
+Pas :
+
+> « C'est certainement cet endroit »
+
+si la preuve n'est pas suffisante.
+
+---
+
+# 24. TESS LIVE
+
+Ton module vidéo pourrait devenir :
+
+# TESS Live
+
+Il pourrait permettre à un utilisateur ou à un agent autorisé de partager une vidéo.
+
+Architecture :
+
+```text
+Camera
+ ↓
+Video Stream
+ ↓
+TESS Live Gateway
+ ↓
+Vision Agent
+ ↓
+Event Detection
+ ↓
+Orchestrator
+```
+
+Le système peut détecter certains événements configurés :
+
+* accident ;
+* incendie ;
+* route bloquée ;
+* rassemblement ;
+* objet ;
+* véhicule ;
+* danger visible.
+
+Mais là encore : **détection ≠ certitude**.
+
+TESS doit utiliser :
+
+```text
+possible event
+```
+
+avant :
+
+```text
+confirmed event
+```
+
+---
+
+# 25. TESS NE DOIT PAS ÊTRE "UN ŒIL QUI REGARDE TOUT"
+
+C'est important pour rendre ton entreprise sérieuse.
+
+Tu peux avoir :
+
+## Sensor / Camera Network
+
+mais avec :
+
+* autorisations ;
+* finalités ;
+* journalisation ;
+* accès contrôlé ;
+* durée de conservation ;
+* chiffrement ;
+* anonymisation lorsque possible ;
+* contrôle humain.
+
+Ainsi tu construis une infrastructure urbaine, pas un système d'espionnage.
+
+---
+
+# 26. TON IDÉE DE PLUSIEURS AGENTS
+
+C'est probablement le cœur technique de TESS.
+
+Je verrais quelque chose comme :
+
+```text
+                    TESS CORE
+                       │
+                 ORCHESTRATOR
+                       │
+        ┌──────────────┼───────────────┐
+        │              │               │
+    Reasoning       Planning        Security
+      Agent           Agent           Agent
+        │              │               │
+ ┌──────┼───────┐      │       ┌───────┼───────┐
+ │      │       │      │       │       │       │
+Med   Fire   Traffic   │     Auth   Risk   Audit
+ │      │       │      │
+ └──────┴───────┴──────┘
+           │
+      SPECIALIZED
+        AGENTS
+```
+
+---
+
+# 27. AGENTS QUE JE PRÉVOIRAIS
+
+### Core
+
+* Orchestrator Agent
+* Planning Agent
+* Reasoning Agent
+* Memory Agent
+* Context Agent
+* Security Agent
+* Policy Agent
+* Audit Agent
+
+### Urgence
+
+* Emergency Agent
+* Fire Agent
+* Medical Agent
+* Police Liaison Agent
+* Disaster Agent
+* Crisis Communication Agent
+
+### Ville
+
+* Traffic Agent
+* Mobility Agent
+* Mapping Agent
+* Local Knowledge Agent
+* Infrastructure Agent
+* Weather Agent
+
+### Éducation
+
+* University Agent
+* School Agent
+* Student Agent
+* Academic Agent
+
+### Commerce
+
+* Marketplace Agent
+* Product Search Agent
+* Order Agent
+* Delivery Agent
+
+### Finance
+
+* Banking Agent
+* Payment Agent
+* Fraud Detection Agent
+* Financial Analysis Agent
+
+### Maison
+
+* Home Agent
+* IoT Agent
+* Device Agent
+
+### Communication
+
+* Call Agent
+* Messaging Agent
+* Translation Agent
+* Notification Agent
+
+### Travail
+
+* Employment Agent
+* Recruitment Agent
+* Worker Agent
+* Employer Agent
+
+### Juridique
+
+* Legal Assistance Agent
+* Complaint Agent
+* Case Management Agent
+
+---
+
+# 28. MAIS LES AGENTS NE DOIVENT PAS POUVOIR TOUT FAIRE
+
+C'est extrêmement important.
+
+Chaque agent doit avoir :
+
+```text
+permissions
+tools
+scope
+data_access
+actions
+limits
+```
+
+Exemple :
+
+```text
+Traffic Agent
+
+CAN:
+✓ consulter trafic
+✓ analyser routes
+✓ proposer itinéraires
+
+CANNOT:
+✗ effectuer paiement
+✗ accéder aux données bancaires
+✗ modifier notes universitaires
+✗ commander un produit
+```
+
+---
+
+# 29. TOOL REGISTRY
+
+Je créerais également :
+
+# TESS Tool Registry
+
+Tous les outils disponibles y sont enregistrés.
+
+Exemple :
+
+```text
+get_user_location()
+search_hospital()
+call_service()
+send_alert()
+check_traffic()
+navigate()
+turn_on_device()
+search_product()
+add_to_cart()
+request_payment_confirmation()
+```
+
+L'orchestrateur choisit uniquement les outils autorisés.
+
+---
+
+# 30. API GATEWAY
+
+Tous les systèmes externes passent par une couche API.
+
+```text
+                  TESS
+                   │
+               API Gateway
+                   │
+       ┌───────────┼───────────┐
+       │           │           │
+    Banking     Hospital    University
+       │           │           │
+    API          API         API
+```
+
+Cela évite que chaque agent communique directement avec tous les services.
+
+---
+
+# 31. TESS + BANQUE
+
+Ton scénario bancaire est possible conceptuellement, mais c'est l'un des modules les plus sensibles.
+
+Il faut une architecture à plusieurs niveaux.
+
+Utilisateur :
+
+> « TESS, combien ai-je dépensé ce mois-ci ? »
+
+TESS peut, avec autorisation :
+
+```text
+Banking API
+ ↓
+transactions
+ ↓
+analysis
+ ↓
+response
+```
+
+Mais :
+
+> « TESS, transfère 500 $. »
+
+doit déclencher un workflow sécurisé.
+
+```text
+Intent
+ ↓
+Risk Engine
+ ↓
+Transaction Preview
+ ↓
+User Confirmation
+ ↓
+PIN / biometric authentication
+ ↓
+Bank authorization
+ ↓
+Transaction
+ ↓
+Receipt
+```
+
+---
+
+# 32. TESS NE DOIT JAMAIS CONNAÎTRE LE PIN
+
+Très important.
+
+TESS doit déclencher :
+
+> **écran sécurisé de confirmation bancaire**
+
+et laisser l'application bancaire ou un composant sécurisé gérer le secret.
+
+Donc :
+
+```text
+TESS
+ ↓
+"Voulez-vous envoyer 500 $ à X ?"
+ ↓
+CONFIRMER
+ ↓
+Secure Banking UI
+ ↓
+PIN / biométrie
+```
+
+Le PIN ne doit pas être envoyé au modèle IA.
+
+---
+
+# 33. TESS + E-COMMERCE
+
+Tu demandes :
+
+> « TESS, trouve-moi des chaussures à moins de 5 $. »
+
+TESS :
+
+```text
+Product Agent
+ ↓
+Search APIs
+ ↓
+catalogues
+ ↓
+prix
+ ↓
+disponibilité
+ ↓
+livraison
+```
+
+Il répond :
+
+> « J'ai trouvé trois modèles correspondant à tes critères. »
+
+Puis :
+
+> « Mets celui-ci dans mon panier. »
+
+→ action autorisée.
+
+Puis :
+
+> « Achète-le. »
+
+→ confirmation financière.
+
+---
+
+# 34. LE SYSTÈME DE CONFIRMATION
+
+TESS doit avoir différents niveaux.
+
+### Lecture
+
+Aucune confirmation.
+
+### Action faible
+
+Confirmation simple.
+
+### Action sensible
+
+Confirmation forte.
+
+### Action financière
+
+Authentification bancaire.
+
+### Action critique
+
+Double confirmation ou humain.
+
+Exemple :
+
+```text
+Lire trafic
+→ automatique
+
+Allumer lampe
+→ automatique
+
+Ajouter produit panier
+→ automatique
+
+Acheter produit
+→ confirmation
+
+Transfert bancaire
+→ authentification forte
+
+Action d'urgence
+→ politique spéciale
+```
+
+---
+
+# 35. TESS VOIX
+
+Tu veux que TESS puisse être invoqué :
+
+> « TESS »
+
+comme Siri.
+
+Il faut donc :
+
+```text
+Microphone
+ ↓
+Wake Word Detection
+ ↓
+Speech-to-Text
+ ↓
+TESS Assistant
+ ↓
+Intent
+ ↓
+Action
+ ↓
+Text-to-Speech
+```
+
+---
+
+# 36. LE "SHEET" EN BAS DU TÉLÉPHONE
+
+Oui, exactement.
+
+Tu peux concevoir une interface :
+
+```text
+──────────────────────────────
+        application
+         
+         
+         
+──────────────────────────────
+       🎙️  Parler à TESS
+
+     "Que puis-je faire ?"
+──────────────────────────────
+```
+
+Quand l'utilisateur dit :
+
+> « TESS »
+
+le panneau apparaît.
+
+Il peut devenir :
+
+```text
+┌────────────────────────────┐
+│ TESS                    ×  │
+│                            │
+│ Je t'écoute...             │
+│                            │
+│ 🎙️                         │
+│                            │
+│ "Que puis-je faire ?"      │
+└────────────────────────────┘
+```
+
+---
+
+# 37. TESS DOIT ÊTRE MULTIMODAL
+
+Pas uniquement texte.
+
+Il doit comprendre :
+
+```text
+texte
+voix
+image
+vidéo
+position
+documents
+capteurs
+contexte
+```
+
+Et produire :
+
+```text
+texte
+voix
+image
+navigation
+notifications
+actions
+appels
+```
+
+---
+
+# 38. LA MÉMOIRE DE TESS
+
+Il faut plusieurs types de mémoire.
+
+## Mémoire conversationnelle
+
+Ce qui se passe maintenant.
+
+## Mémoire utilisateur
+
+Préférences autorisées.
+
+## Mémoire opérationnelle
+
+Missions en cours.
+
+## Mémoire institutionnelle
+
+Informations des organisations autorisées.
+
+## Mémoire géographique
+
+Carte locale.
+
+## Mémoire événementielle
+
+Historique des événements.
+
+---
+
+# 39. MAIS IL FAUT SÉPARER LES MÉMOIRES
+
+Exemple :
+
+```text
+USER MEMORY
+≠
+BANK MEMORY
+≠
+UNIVERSITY MEMORY
+≠
+CITY MEMORY
+```
+
+Cela limite les risques.
+
+---
+
+# 40. IDENTITY SYSTEM
+
+Chaque personne doit avoir une identité numérique TESS.
+
+```text
+TESS Identity
+    │
+    ├── profile
+    ├── roles
+    ├── permissions
+    ├── devices
+    ├── organizations
+    └── connected services
+```
+
+---
+
+# 41. ORGANIZATIONS
+
+TESS ne doit pas être uniquement pour les individus.
+
+Il faut :
+
+```text
+USER
+WORKER
+COMPANY
+HOSPITAL
+SCHOOL
+UNIVERSITY
+GOVERNMENT SERVICE
+EMERGENCY SERVICE
+SHOP
+```
+
+Chaque organisation peut avoir un espace TESS.
+
+---
+
+# 42. TESS POUR LE RECRUTEMENT
+
+Ton idée de marketplace humaine est intéressante.
+
+Un travailleur peut créer :
+
+```text
+profil professionnel
+compétences
+expérience
+localisation
+disponibilité
+documents
+```
+
+Une entreprise peut dire :
+
+> « Je cherche un électricien disponible aujourd'hui. »
+
+TESS cherche :
+
+```text
+skill = electrician
+location = Goma
+availability = today
+rating
+experience
+```
+
+et propose des candidats.
+
+---
+
+# 43. TESS EMPLOYMENT NETWORK
+
+Tu peux aller beaucoup plus loin :
+
+```text
+Worker
+   ↕
+TESS
+   ↕
+Employer
+```
+
+Avec :
+
+* offres ;
+* candidatures ;
+* entretiens ;
+* contrats ;
+* disponibilités ;
+* missions ;
+* paiements éventuels ;
+* évaluations.
+
+---
+
+# 44. SIGNALEMENT D'ABUS D'AUTORITÉ
+
+Ton idée peut devenir :
+
+# TESS Civic Protection
+
+Une personne peut signaler :
+
+* abus professionnel ;
+* abus administratif ;
+* abus scolaire ;
+* discrimination ;
+* problème institutionnel ;
+* comportement abusif.
+
+TESS peut :
+
+```text
+collecter
+classer
+documenter
+orienter
+transmettre
+suivre
+```
+
+Mais il faut éviter que l'IA décide automatiquement :
+
+> « Cette personne est coupable. »
+
+Elle doit plutôt dire :
+
+> « Voici les faits déclarés et le service compétent. »
+
+---
+
+# 45. TESS LEGAL
+
+Un module juridique pourrait :
+
+* identifier la catégorie d'un problème ;
+* expliquer les procédures ;
+* trouver un professionnel autorisé ;
+* préparer des informations pour une plainte ;
+* suivre une affaire ;
+* contacter un avocat via une intégration.
+
+Mais il doit clairement distinguer :
+
+```text
+information juridique
+```
+
+et :
+
+```text
+conseil professionnel fourni par un avocat
+```
+
+---
+
+# 46. LE RÉSEAU DE SERVICES TESS
+
+C'est là que ton entreprise devient énorme.
+
+TESS pourrait devenir une sorte de :
+
+> **OS de services urbains**
+
+Les services peuvent se connecter à TESS via des API.
+
+```text
+                 TESS
+                   │
+      ┌────────────┼─────────────┐
+      │            │             │
+   BANK API     HEALTH API    SCHOOL API
+      │            │             │
+   BANKING      HOSPITAL      UNIVERSITY
+```
+
+---
+
+# 47. TESS DEVIENT UNE PLATEFORME
+
+Et non seulement une application.
+
+Tu peux avoir :
+
+### TESS Mobile
+
+Application citoyenne.
+
+### TESS Web
+
+Portail web.
+
+### TESS Agent
+
+Application pour travailleurs.
+
+### TESS Control
+
+Centre opérationnel.
+
+### TESS Business
+
+Pour entreprises.
+
+### TESS Institution
+
+Pour administrations.
+
+### TESS Developer
+
+Pour développeurs.
+
+### TESS API
+
+Pour connecter des services.
+
+---
+
+# 48. TESS CONTROL CENTER
+
+C'est probablement l'interface la plus impressionnante.
+
+Un centre de contrôle pourrait afficher :
+
+```text
+┌─────────────────────────────────────────────┐
+│ TESS CITY CONTROL                           │
+├───────────────┬─────────────────────────────┤
+│ ALERTES       │ MAP                         │
+│               │                             │
+│ 🔴 INCENDIE   │        ●                   │
+│ 🟠 ACCIDENT   │   ●         ●              │
+│ 🟡 TRAFIC     │                             │
+│               │         ●                   │
+├───────────────┴─────────────────────────────┤
+│ AGENTS                                       │
+│ Emergency ✓                                  │
+│ Traffic ✓                                    │
+│ Medical ✓                                    │
+│ Mapping ✓                                    │
+└─────────────────────────────────────────────┘
+```
+
+---
+
+# 49. LE MUR D'ÉVÉNEMENTS
+
+Le centre peut afficher :
+
+```text
+21:43:22
+Emergency Agent
+Nouvelle alerte incendie
+
+21:43:26
+Location Agent
+Localisation confirmée
+
+21:43:31
+Fire Service Agent
+Service compétent identifié
+
+21:43:38
+Communication Agent
+Alerte transmise
+
+21:44:01
+Human Operator
+Intervention acceptée
+```
+
+Ça donne une traçabilité totale.
+
+---
+
+# 50. AGENT-TO-AGENT COMMUNICATION
+
+Ton idée est excellente.
+
+Mais je ne ferais pas uniquement :
+
+> agents qui discutent librement.
+
+Je créerais un **Agent Communication Bus**.
+
+Exemple :
+
+```text
+Emergency Agent
+       │
+       │ TASK
+       ▼
+Location Agent
+       │
+       │ RESULT
+       ▼
+Emergency Agent
+       │
+       ▼
+Communication Agent
+```
+
+Les agents peuvent échanger en langage naturel, mais le système interne doit également utiliser des messages structurés.
+
+---
+
+# 51. EXEMPLE DE MESSAGE INTERNE
+
+Conceptuellement :
+
+```text
+TASK:
+identify_nearest_emergency_service
+
+FROM:
+emergency_agent
+
+TO:
+location_agent
+
+CONTEXT:
+fire incident
+
+PRIORITY:
+critical
+
+DEADLINE:
+30 seconds
+```
+
+Réponse :
+
+```text
+RESULT:
+service_found
+
+SERVICE:
+...
+
+LOCATION:
+...
+
+CONFIDENCE:
+0.94
+```
+
+C'est beaucoup plus fiable.
+
+---
+
+# 52. AGENT SUPERVISOR
+
+Il faut un autre agent :
+
+# Supervisor Agent
+
+Son travail :
+
+* surveiller les agents ;
+* détecter les boucles ;
+* détecter les erreurs ;
+* vérifier les permissions ;
+* arrêter une tâche dangereuse ;
+* réassigner une tâche ;
+* demander intervention humaine.
+
+---
+
+# 53. HUMAN-IN-THE-LOOP
+
+Pour un projet aussi sérieux, tu dois avoir :
+
+> **Human-in-the-loop**
+
+TESS peut recommander :
+
+```text
+ACTION PROPOSÉE
+```
+
+et l'humain valide :
+
+```text
+APPROUVER
+```
+
+ou :
+
+```text
+REFUSER
+```
+
+pour les opérations sensibles.
+
+---
+
+# 54. LE SYSTÈME DE POLITIQUES
+
+Je créerais :
+
+# TESS Policy Engine
+
+Il décide :
+
+```text
+Qui peut faire quoi ?
+Dans quelles circonstances ?
+Avec quelles données ?
+Avec quelle confirmation ?
+```
+
+Exemple :
+
+```text
+IF transaction > threshold
+THEN strong_authentication
+
+IF emergency = critical
+THEN emergency_workflow
+
+IF user_role != authorized
+THEN deny_access
+```
+
+---
+
+# 55. ZERO TRUST
+
+TESS devrait suivre une logique de :
+
+> **Never trust, always verify.**
+
+Même si une application est connectée :
+
+```text
+connexion ≠ permission
+```
+
+Chaque action est vérifiée.
+
+---
+
+# 56. JOURNAL D'AUDIT
+
+Chaque opération importante doit produire :
+
+```text
+who
+what
+when
+where
+why
+which agent
+which tool
+result
+```
+
+Exemple :
+
+```text
+USER:
+X
+
+ACTION:
+payment
+
+AGENT:
+banking_agent
+
+TIME:
+...
+
+AUTH:
+biometric
+
+RESULT:
+success
+```
+
+---
+
+# 57. ARCHITECTURE TECHNIQUE GLOBALE
+
+Je verrais quelque chose comme :
+
+```text
+                     ┌──────────────────────┐
+                     │       TESS APP       │
+                     │ Mobile / Web / Voice │
+                     └──────────┬───────────┘
+                                │
+                                ▼
+                     ┌──────────────────────┐
+                     │     API GATEWAY      │
+                     └──────────┬───────────┘
+                                │
+                                ▼
+                     ┌──────────────────────┐
+                     │   TESS ORCHESTRATOR  │
+                     └──────────┬───────────┘
+                                │
+            ┌───────────────────┼───────────────────┐
+            ▼                   ▼                   ▼
+       AGENT SYSTEM         POLICY ENGINE       MEMORY
+            │                   │                   │
+     ┌──────┼───────┐           │          ┌────────┼───────┐
+     ▼      ▼       ▼           ▼          ▼        ▼       ▼
+   FIRE   MEDICAL TRAFFIC     SECURITY   USER     CITY    EVENT
+     │      │       │
+     └──────┼───────┘
+            ▼
+        TOOL REGISTRY
+            │
+ ┌──────────┼──────────────┐
+ ▼          ▼              ▼
+BANK      HEALTH        UNIVERSITY
+API        API             API
+```
+
+---
+
+# 58. COUCHE DONNÉES
+
+Tu auras probablement plusieurs systèmes de données.
+
+Pas une seule base pour tout.
+
+Par exemple :
+
+```text
+PostgreSQL
+```
+
+pour les données transactionnelles.
+
+Puis :
+
+```text
+Redis
+```
+
+pour les données temporaires / temps réel.
+
+Puis éventuellement :
+
+```text
+Object Storage
+```
+
+pour :
+
+* photos ;
+* vidéos ;
+* documents ;
+* enregistrements autorisés.
+
+Puis :
+
+```text
+Vector Database
+```
+
+pour certaines recherches sémantiques.
+
+Et une base géospatiale :
+
+```text
+PostGIS
+```
+
+pour les informations géographiques.
+
+---
+
+# 59. EVENT BUS
+
+Pour un système comme TESS, je recommande conceptuellement une architecture événementielle.
+
+```text
+EVENT BUS
+```
+
+Exemple :
+
+```text
+FIRE_DETECTED
+TRAFFIC_UPDATED
+HOSPITAL_STATUS_CHANGED
+USER_LOCATION_CHANGED
+PAYMENT_REQUESTED
+MISSION_CREATED
+MISSION_COMPLETED
+```
+
+Les agents s'abonnent uniquement aux événements pertinents.
+
+---
+
+# 60. POURQUOI C'EST IMPORTANT ?
+
+Imagine 10 000 événements.
+
+Tu ne veux pas :
+
+```text
+TESS → appeler tous les agents
+```
+
+Tu veux :
+
+```text
+FIRE_DETECTED
+      ↓
+Emergency Agent
+Fire Agent
+Location Agent
+```
+
+Uniquement eux.
+
+---
+
+# 61. LE SYSTÈME DE CONTEXTE
+
+TESS doit comprendre le contexte.
+
+Exemple :
+
+Tu dis :
+
+> « TESS, emmène-moi là-bas. »
+
+Il doit comprendre :
+
+```text
+"là-bas"
+=
+destination actuellement affichée
+```
+
+Cela nécessite :
+
+# Context Engine
+
+Il rassemble :
+
+* conversation ;
+* position ;
+* écran actuel ;
+* utilisateur ;
+* mission ;
+* heure ;
+* appareil ;
+* autorisations ;
+* contexte géographique.
+
+---
+
+# 62. LE SYSTÈME DE ROUTAGE INTELLIGENT
+
+Une demande peut traverser plusieurs agents.
+
+Exemple :
+
+> « Trouve-moi l'hôpital le plus proche et emmène-moi. »
+
+Pipeline :
+
+```text
+User
+ ↓
+Intent Agent
+ ↓
+Medical Agent
+ ↓
+Location Agent
+ ↓
+Hospital Agent
+ ↓
+Routing Agent
+ ↓
+Navigation
+```
+
+---
+
+# 63. TESS DOIT SAVOIR DIRE NON
+
+C'est très important.
+
+Une IA révolutionnaire n'est pas une IA qui dit oui à tout.
+
+Elle doit pouvoir dire :
+
+> « Je ne suis pas autorisé à effectuer cette action. »
+
+ou :
+
+> « J'ai besoin de votre confirmation. »
+
+ou :
+
+> « Je n'ai pas suffisamment d'informations. »
+
+ou :
+
+> « Cette information n'est pas vérifiée. »
+
+---
+
+# 64. TESS DOIT AUSSI SAVOIR PASSER À UN HUMAIN
+
+Il faut :
+
+# Human Escalation System
+
+Exemple :
+
+```text
+TESS
+ ↓
+problème complexe
+ ↓
+Human Operator
+ ↓
+TESS reste assistant
+```
+
+L'utilisateur ne doit pas être abandonné.
+
+---
+
+# 65. LE CENTRE D'AGENTS HUMAINS
+
+Tu pourrais avoir :
+
+```text
+TESS Operations Center
+```
+
+avec des opérateurs :
+
+```text
+Emergency Operator
+Medical Operator
+Traffic Operator
+University Operator
+Legal Operator
+Technical Operator
+```
+
+TESS assigne les missions.
+
+---
+
+# 66. TESS ET LES CAMÉRAS
+
+Pour les infrastructures connectées, tu peux concevoir :
+
+```text
+Camera Registry
+```
+
+Chaque caméra possède :
+
+```text
+camera_id
+location
+owner
+authorization
+status
+stream_endpoint
+capabilities
+retention_policy
+```
+
+Un agent peut demander :
+
+> « Existe-t-il une caméra autorisée couvrant cette zone ? »
+
+Le système répond selon les permissions.
+
+---
+
+# 67. TESS ET LES DRONES
+
+À terme, ton architecture pourrait même accueillir :
+
+```text
+Drone Agent
+```
+
+pour des usages autorisés :
+
+* inspection ;
+* cartographie ;
+* intervention ;
+* recherche ;
+* infrastructure.
+
+Mais toujours avec contrôle et réglementation appropriés.
+
+---
+
+# 68. TESS ET LES CAPTEURS
+
+Tu pourrais également connecter :
+
+```text
+IoT sensors
+```
+
+par exemple :
+
+* température ;
+* fumée ;
+* eau ;
+* énergie ;
+* qualité de l'air ;
+* infrastructure.
+
+Une alerte pourrait être :
+
+```text
+Smoke Sensor
+ ↓
+TESS IoT Gateway
+ ↓
+Fire Agent
+ ↓
+Emergency Workflow
+```
+
+---
+
+# 69. TESS ET LA CONNAISSANCE LOCALE
+
+Tu peux créer un énorme avantage compétitif :
+
+# TESS Local Knowledge Graph
+
+Il ne connaît pas uniquement :
+
+> « Goma existe. »
+
+Il connaît progressivement :
+
+```text
+Goma
+ ├── quartiers
+ ├── avenues
+ ├── marchés
+ ├── boutiques
+ ├── écoles
+ ├── hôpitaux
+ ├── entreprises
+ ├── points de repère
+ ├── transports
+ └── services
+```
+
+---
+
+# 70. LE KNOWLEDGE GRAPH
+
+Relations :
+
+```text
+Boutique A
+   located_in
+Quartier B
+
+Quartier B
+   near
+Route C
+
+Hôpital D
+   serves
+Zone E
+```
+
+Cela permet à TESS de raisonner géographiquement.
+
+---
+
+# 71. TESS NE DOIT PAS DÉPENDRE D'UNE SEULE API
+
+Très important.
+
+Pour chaque service important :
+
+```text
+Primary Provider
+Secondary Provider
+Local Data
+Fallback
+```
+
+Exemple cartographie :
+
+```text
+Map Provider A
+Map Provider B
+OpenStreetMap
+TESS Local Map
+```
+
+Si une source échoue, TESS peut basculer.
+
+---
+
+# 72. ARCHITECTURE DE RÉSILIENCE
+
+TESS étant potentiellement critique, il faut prévoir :
+
+```text
+service unavailable
+API timeout
+network failure
+database failure
+agent failure
+model failure
+```
+
+et des mécanismes :
+
+```text
+retry
+fallback
+timeout
+circuit breaker
+queue
+cache
+human escalation
+```
+
+---
+
+# 73. LE MODE OFFLINE
+
+Pour Goma, je réfléchirais sérieusement à un mode dégradé.
+
+Si Internet tombe :
+
+```text
+TESS Offline Mode
+```
+
+peut conserver certaines fonctionnalités locales :
+
+* profil ;
+* cartes téléchargées ;
+* informations essentielles ;
+* contacts d'urgence ;
+* certains workflows ;
+* journal local.
+
+Puis synchronisation lorsque la connexion revient.
+
+---
+
+# 74. TESS EDGE
+
+À terme :
+
+```text
+Cloud TESS
++
+TESS Edge
+```
+
+Certaines opérations peuvent être exécutées localement.
+
+Cela réduit :
+
+* latence ;
+* dépendance Internet ;
+* coût ;
+* exposition de certaines données.
+
+---
+
+# 75. ARCHITECTURE EN TROIS NIVEAUX
+
+Je te recommande :
+
+```text
+EDGE
+ │
+ ├── Mobile
+ ├── Cameras
+ ├── IoT
+ └── Local gateways
+
+REGIONAL / CITY
+ │
+ ├── TESS City Platform
+ ├── Local databases
+ ├── Emergency systems
+ └── Local knowledge
+
+CLOUD
+ │
+ ├── AI
+ ├── global orchestration
+ ├── analytics
+ └── integrations
+```
+
+---
+
+# 76. TESS ANALYTICS
+
+TESS peut également analyser les tendances.
+
+Par exemple :
+
+```text
+Traffic analytics
+Emergency analytics
+Hospital analytics
+Service analytics
+Urban mobility
+```
+
+Mais il faut séparer :
+
+```text
+Operational system
+```
+
+et :
+
+```text
+Analytics system
+```
+
+pour ne pas mélanger les responsabilités.
+
+---
+
+# 77. DASHBOARD VILLE
+
+Tu pourrais avoir :
+
+```text
+Population using TESS
+Active incidents
+Emergency response time
+Traffic conditions
+Connected institutions
+Available services
+Agent health
+API health
+```
+
+---
+
+# 78. TESS HEALTH MONITORING
+
+TESS lui-même doit être surveillé.
+
+Il faut savoir :
+
+```text
+AI service = OK
+Database = OK
+Emergency API = OK
+Bank API = OK
+Map API = DEGRADED
+Traffic Agent = OK
+```
+
+---
+
+# 79. AGENT HEALTH
+
+Chaque agent expose :
+
+```text
+status
+load
+latency
+error_rate
+last_heartbeat
+active_tasks
+```
+
+Donc le système sait :
+
+> « Traffic Agent est surchargé. »
+
+et peut réassigner.
+
+---
+
+# 80. TESS SECURITY CENTER
+
+Un module entier doit gérer :
+
+* authentification ;
+* autorisation ;
+* sessions ;
+* appareils ;
+* tokens ;
+* clés API ;
+* chiffrement ;
+* audit ;
+* détection d'anomalies ;
+* fraude ;
+* accès suspects.
+
+---
+
+# 81. LE PLUS IMPORTANT : L'IDENTITÉ
+
+TESS doit savoir :
+
+```text
+QUI parle ?
+DEPUIS QUEL appareil ?
+AVEC QUEL compte ?
+A QUEL SERVICE ?
+AVEC QUELLES permissions ?
+```
+
+---
+
+# 82. CONNECTED SERVICES
+
+Ton idée de connecter d'autres applications est fondamentale.
+
+Je créerais :
+
+# TESS Connect
+
+L'utilisateur voit :
+
+```text
+Services connectés
+
+✓ Banque
+✓ Université
+✓ E-commerce
+✓ Maison
+✓ Travail
+```
+
+Chaque service peut être :
+
+```text
+Connected
+Disconnected
+Limited
+Requires authentication
+```
+
+---
+
+# 83. OAUTH / AUTHENTIFICATION
+
+Les connexions devraient utiliser des mécanismes standardisés lorsque disponibles.
+
+TESS ne devrait pas demander :
+
+> « Donne-moi ton mot de passe bancaire. »
+
+Mais :
+
+```text
+Connecter votre compte
+↓
+Service externe
+↓
+Autorisation
+↓
+Retour vers TESS
+```
+
+---
+
+# 84. TESS DEVELOPER PLATFORM
+
+C'est là que ton projet peut devenir une entreprise.
+
+Tu pourrais permettre à des développeurs de créer :
+
+```text
+TESS Skills
+```
+
+Exemple :
+
+```text
+TESS + Restaurant
+TESS + Taxi
+TESS + Hospital
+TESS + University
+TESS + Bank
+```
+
+Chaque intégration utilise une API documentée.
+
+---
+
+# 85. TESS SKILLS
+
+Comme un système de plugins.
+
+```text
+Skill:
+Hospital Search
+
+Permissions:
+location
+
+Tools:
+search_hospitals
+get_contact
+request_callback
+```
+
+---
+
+# 86. MARKETPLACE DES SKILLS
+
+À long terme :
+
+```text
+TESS Skill Store
+```
+
+Les développeurs peuvent publier des intégrations validées.
+
+---
+
+# 87. TESS IDENTITY POUR LES ENTREPRISES
+
+Une entreprise pourrait enregistrer :
+
+```text
+Entreprise X
+ ├── employés
+ ├── services
+ ├── localisation
+ ├── horaires
+ ├── contacts
+ └── API
+```
+
+---
+
+# 88. TESS PEUT DEVENIR UN "DIGITAL FRONT DESK"
+
+Imagine une entreprise :
+
+> « TESS, contacte le service client de l'entreprise X. »
+
+TESS sait :
+
+```text
+Entreprise
+ ↓
+Service
+ ↓
+Agent disponible
+ ↓
+communication
+```
+
+---
+
+# 89. L'IA DOIT ÊTRE CAPABLE DE RAISONNER EN ÉTAPES
+
+Exemple :
+
+> « Trouve-moi un hôtel pas cher, proche de l'hôpital, et réserve-le si ça coûte moins de 20 $. »
+
+TESS doit décomposer :
+
+```text
+1. comprendre hôtel
+2. comprendre prix
+3. comprendre localisation
+4. chercher hôpitaux
+5. chercher hôtels
+6. comparer
+7. vérifier disponibilité
+8. sélectionner
+9. demander confirmation
+10. réserver
+```
+
+C'est le rôle du :
+
+# Planning Agent
+
+---
+
+# 90. TESS TASK GRAPH
+
+Chaque mission peut être représentée :
+
+```text
+Task
+ │
+ ├── Task A
+ │
+ ├── Task B
+ │      └── Task B1
+ │
+ └── Task C
+```
+
+L'orchestrateur sait quelles tâches dépendent des autres.
+
+---
+
+# 91. TESS PEUT TRAVAILLER EN PARALLÈLE
+
+Exemple :
+
+```text
+Hospital Agent ─────┐
+                    │
+Traffic Agent ──────┼──→ Orchestrator
+                    │
+Location Agent ─────┘
+```
+
+Cela permet d'être rapide.
+
+---
+
+# 92. TESS DOIT SAVOIR GÉRER DES MILLIERS DE MISSIONS
+
+Il faut donc concevoir le système comme :
+
+```text
+distributed system
+```
+
+et non :
+
+```text
+single server
+```
+
+---
+
+# 93. MICROSERVICES OU MODULAR MONOLITH ?
+
+Au début, je ne te conseillerais pas de créer immédiatement 100 microservices.
+
+Tu peux commencer avec un :
+
+> **modular monolith**
+
+bien structuré.
+
+Puis extraire les composants lorsque le besoin arrive.
+
+---
+
+# 94. PHASE 1 DE TESS
+
+Je commencerais par :
+
+```text
+TESS Core
+TESS Identity
+TESS Assistant
+TESS Orchestrator
+TESS Tools
+TESS Maps
+TESS Notifications
+TESS Audit
+```
+
+Puis quelques agents.
+
+---
+
+# 95. PHASE 2
+
+Ajouter :
+
+```text
+Emergency
+Medical
+Traffic
+Local Knowledge
+University
+Home
+```
+
+---
+
+# 96. PHASE 3
+
+Ajouter :
+
+```text
+Banking
+Commerce
+Employment
+Legal
+Organizations
+```
+
+---
+
+# 97. PHASE 4
+
+Ajouter :
+
+```text
+TESS City
+IoT
+Cameras
+Sensors
+TESS Live
+Advanced analytics
+```
+
+---
+
+# 98. PHASE 5
+
+Créer :
+
+```text
+TESS Developer Platform
+TESS APIs
+TESS Skills
+TESS Marketplace
+```
+
+---
+
+# 99. LE GRAND ÉCOSYSTÈME
+
+À maturité :
+
+```text
+                         TESS
+                          │
+        ┌─────────────────┼──────────────────┐
+        │                 │                  │
+      PEOPLE          ORGANIZATIONS       CITY
+        │                 │                  │
+        ▼                 ▼                  ▼
+     Assistant          Business          Infrastructure
+        │                 │                  │
+        └─────────────────┼──────────────────┘
+                          │
+                    TESS PLATFORM
+                          │
+      ┌───────────────────┼────────────────────┐
+      │                   │                    │
+     AI                 AGENTS               APIs
+      │                   │                    │
+      └───────────────────┼────────────────────┘
+                          │
+                    REAL WORLD
+```
+
+---
+
+# 100. CE QUE TESS DEVIENDRAIT RÉELLEMENT
+
+Si tu réussis à construire tout cela, TESS ne serait plus simplement :
+
+> « une IA »
+
+mais :
+
+> **une infrastructure numérique intelligente permettant aux personnes, entreprises, institutions, appareils et services d'interagir avec un même système d'intelligence et d'orchestration.**
+
+C'est beaucoup plus ambitieux.
+
+---
+
+# 101. MAIS IL Y A UNE RÈGLE ABSOLUE
+
+Il ne faut jamais commencer par :
+
+> « Construisons tout. »
+
+Ce serait impossible à gérer.
+
+Il faut construire :
+
+```text
+TESS CORE
+```
+
+puis ajouter les capacités une par une.
+
+---
+
+# 102. LE NOYAU MINIMAL QUE JE CONSTRUIRAIS
+
+```text
+TESS
+│
+├── Identity
+├── Authentication
+├── User Profile
+├── Voice
+├── Chat
+├── Context Engine
+├── Intent Engine
+├── Orchestrator
+├── Agent Registry
+├── Tool Registry
+├── Permission Engine
+├── Policy Engine
+├── Memory
+├── Event Bus
+├── Notification
+├── Audit
+└── API Gateway
+```
+
+C'est le véritable cœur.
+
+---
+
+# 103. PUIS LES AGENTS
+
+```text
+agents/
+│
+├── emergency/
+├── medical/
+├── fire/
+├── traffic/
+├── navigation/
+├── mapping/
+├── local_knowledge/
+├── university/
+├── school/
+├── employment/
+├── legal/
+├── home/
+├── commerce/
+├── banking/
+├── communication/
+└── analytics/
+```
+
+---
+
+# 104. PUIS LES INTERFACES
+
+```text
+apps/
+│
+├── tess-mobile
+├── tess-web
+├── tess-control
+├── tess-business
+├── tess-institution
+└── tess-developer
+```
+
+---
+
+# 105. PUIS LES CONNECTEURS
+
+```text
+connectors/
+│
+├── maps
+├── banking
+├── hospital
+├── university
+├── ecommerce
+├── telecom
+├── messaging
+├── smart-home
+├── emergency
+└── government
+```
+
+---
+
+# 106. ET ENSUITE LES DONNÉES
+
+```text
+data/
+│
+├── users
+├── organizations
+├── locations
+├── local_map
+├── incidents
+├── missions
+├── devices
+├── services
+├── transactions
+├── conversations
+└── audit
+```
+
+---
+
+# 107. TESS DOIT AVOIR UNE IDENTITÉ VISUELLE
+
+L'interface doit être extrêmement claire.
+
+Pas une application remplie de boutons.
+
+L'utilisateur doit pouvoir dire :
+
+> « TESS »
+
+et commencer à parler.
+
+L'application devient essentiellement :
+
+```text
+Moi
+ ↕
+TESS
+ ↕
+le monde numérique
+```
+
+---
+
+# 108. TESS DOIT AVOIR PLUSIEURS MODES
+
+### Assistant personnel
+
+```text
+« Allume ma lumière. »
+```
+
+### Assistant urbain
+
+```text
+« Comment est le trafic ? »
+```
+
+### Assistant urgence
+
+```text
+« Il y a un incendie. »
+```
+
+### Assistant professionnel
+
+```text
+« Trouve-moi un électricien. »
+```
+
+### Assistant universitaire
+
+```text
+« Quand est mon prochain examen ? »
+```
+
+### Assistant financier
+
+```text
+« Analyse mes dépenses. »
+```
+
+### Assistant commercial
+
+```text
+« Trouve une chaussure à moins de 5 $. »
+```
+
+### Assistant navigation
+
+```text
+« Emmène-moi là-bas. »
+```
+
+---
+
+# 109. LE PLUS IMPORTANT : TESS DOIT COMPRENDRE LE CONTEXTE
+
+La phrase :
+
+> « appelle-le »
+
+ne veut rien dire seule.
+
+Mais si juste avant tu disais :
+
+> « Trouve-moi le responsable de cette école. »
+
+alors TESS comprend :
+
+```text
+le = responsable
+```
+
+C'est le Context Engine.
+
+---
+
+# 110. TESS COMME "MEMBRE NUMÉRIQUE"
+
+Une façon intéressante de conceptualiser ton produit :
+
+> **TESS est une intelligence numérique personnelle et urbaine capable d'agir au nom de l'utilisateur dans les limites de ses permissions.**
+
+Cette phrase définit très bien le projet.
+
+---
+
+# 111. ET POUR GOMA ?
+
+Goma peut devenir ton premier terrain de développement.
+
+Pas besoin de prétendre connaître toute la ville dès le premier jour.
+
+Tu construis progressivement :
+
+```text
+Goma Dataset
+      ↓
+Local Knowledge
+      ↓
+Validation
+      ↓
+TESS Map
+      ↓
+TESS Intelligence
+```
+
+Et à terme :
+
+```text
+Goma
+ ↓
+Nord-Kivu
+ ↓
+RDC
+ ↓
+Afrique
+ ↓
+International
+```
+
+---
+
+# 112. L'AVANTAGE COMPÉTITIF
+
+Google connaît très bien les cartes générales.
+
+Une banque connaît ses transactions.
+
+Une université connaît ses étudiants.
+
+Un hôpital connaît ses patients.
+
+Mais ton ambition est de créer une couche qui peut **orchestrer plusieurs services autorisés dans un contexte local**.
+
+C'est là que TESS pourrait avoir sa propre identité.
+
+---
+
+# 113. MAIS TESS NE DOIT PAS ESSAYER DE REMPLACER TOUS LES SERVICES
+
+C'est un point stratégique.
+
+TESS ne doit pas devenir :
+
+> « Je suis la banque. »
+
+Mais :
+
+> « Je suis l'intelligence qui permet à l'utilisateur d'interagir avec sa banque. »
+
+Il ne doit pas remplacer :
+
+* l'hôpital ;
+* l'université ;
+* la police ;
+* les pompiers ;
+* la banque ;
+* l'entreprise.
+
+Il les **connecte et les orchestre** lorsque des intégrations et autorisations existent.
+
+---
+
+# 114. LA PHILOSOPHIE DE TESS
+
+Je résumerais le système en 7 principes :
+
+### 1. Understand
+
+Comprendre.
+
+### 2. Verify
+
+Vérifier.
+
+### 3. Plan
+
+Planifier.
+
+### 4. Delegate
+
+Déléguer à l'agent approprié.
+
+### 5. Act
+
+Agir dans les permissions.
+
+### 6. Supervise
+
+Surveiller.
+
+### 7. Report
+
+Informer.
+
+---
+
+# 115. LE CYCLE COMPLET
+
+```text
+USER
+ ↓
+TESS
+ ↓
+UNDERSTAND
+ ↓
+CONTEXT
+ ↓
+RISK
+ ↓
+VERIFY
+ ↓
+PLAN
+ ↓
+ORCHESTRATE
+ ↓
+AGENTS
+ ↓
+TOOLS / APIs
+ ↓
+REAL WORLD
+ ↓
+RESULT
+ ↓
+SUPERVISION
+ ↓
+USER
+```
+
+---
+
+# 116. ET C'EST ÇA QUI REND TON IDÉE TRÈS GRANDE
+
+Tu n'es pas réellement en train de dire :
+
+> « Je veux créer un chatbot. »
+
+Tu es en train de dire :
+
+> **« Je veux créer une plateforme d'intelligence capable de comprendre une personne, comprendre son environnement, comprendre une ville, accéder aux services autorisés et coordonner des actions entre eux. »**
+
+C'est une vision beaucoup plus proche d'une **plateforme technologique complète**.
+
+---
+
+# 117. MAIS IL FAUT ÊTRE TRÈS RÉALISTE
+
+Tout ce que tu as décrit représente potentiellement :
+
+* plusieurs années de développement ;
+* plusieurs équipes ;
+* infrastructure cloud ;
+* cybersécurité ;
+* IA ;
+* télécommunications ;
+* mobile ;
+* backend ;
+* cartographie ;
+* IoT ;
+* systèmes distribués ;
+* intégrations API ;
+* opérations humaines ;
+* partenariats avec institutions ;
+* conformité juridique ;
+* procédures d'urgence.
+
+Donc **TESS doit être pensé comme une entreprise technologique**, pas comme un petit projet universitaire.
+
+---
+
+# 118. L'ARCHITECTURE FINALE QUE JE RETIENDRAIS
+
+```text
+                           ┌─────────────────────────┐
+                           │        TESS USER        │
+                           │ Mobile / Web / Voice    │
+                           └────────────┬────────────┘
+                                        │
+                                        ▼
+                           ┌─────────────────────────┐
+                           │       TESS CORE         │
+                           │ Identity + Context      │
+                           └────────────┬────────────┘
+                                        │
+                                        ▼
+                           ┌─────────────────────────┐
+                           │      ORCHESTRATOR       │
+                           │ Planning + Reasoning    │
+                           └────────────┬────────────┘
+                                        │
+             ┌──────────────────────────┼─────────────────────────┐
+             │                          │                         │
+             ▼                          ▼                         ▼
+      ┌──────────────┐          ┌──────────────┐         ┌──────────────┐
+      │ AGENT SYSTEM │          │ POLICY       │         │ MEMORY       │
+      │              │          │ ENGINE       │         │ SYSTEM       │
+      └──────┬───────┘          └──────────────┘         └──────────────┘
+             │
+   ┌─────────┼────────────────────────────────────┐
+   │         │         │          │       │       │
+   ▼         ▼         ▼          ▼       ▼       ▼
+Emergency Medical Traffic     Mapping Bank   Commerce
+Agent     Agent   Agent       Agent   Agent   Agent
+   │         │         │          │       │       │
+   └─────────┴─────────┴──────────┴───────┴───────┘
+                           │
+                           ▼
+                    ┌───────────────┐
+                    │ TOOL REGISTRY │
+                    └───────┬───────┘
+                            │
+         ┌──────────────────┼───────────────────┐
+         ▼                  ▼                   ▼
+       APIs              IoT / Devices       Data Sources
+         │                  │                   │
+    Bank / Health       Home / Sensors     Maps / Local Data
+    University          Cameras*           Knowledge
+    Commerce            Infrastructure
+```
+
+* uniquement dans les cadres autorisés et avec les contrôles appropriés.
+
+---
+
+# 119. ET LE POINT QUE JE VEUX AJOUTER À TON IDÉE
+
+Il manque encore plusieurs grands systèmes que je considère indispensables pour transformer ta vision en vraie plateforme :
+
+**TESS Identity** — identité numérique.
+
+**TESS Trust** — confiance et réputation des informations.
+
+**TESS Safety** — gestion des risques.
+
+**TESS Policy** — règles d'autorisation.
+
+**TESS Mission** — gestion des opérations.
+
+**TESS Memory** — mémoire.
+
+**TESS Local Knowledge** — connaissance de Goma.
+
+**TESS Live** — temps réel.
+
+**TESS Connect** — intégration des applications.
+
+**TESS Skills** — plugins.
+
+**TESS Developer Platform** — API pour les développeurs.
+
+**TESS Control** — centre opérationnel.
+
+**TESS Human Network** — réseau d'agents humains.
+
+**TESS Audit** — traçabilité.
+
+**TESS Edge** — fonctionnement local/dégradé.
+
+**TESS Intelligence** — modèles IA.
+
+---
+
+# 120. LA VISION ULTIME
+
+À terme, lorsque quelqu'un ouvre TESS, il ne devrait pas avoir besoin de se demander :
+
+> « Dans quelle application dois-je aller ? »
+
+Il dit simplement :
+
+> **« TESS, fais ceci. »**
+
+Et TESS détermine :
+
+```text
+Quel service ?
+Quel agent ?
+Quelle donnée ?
+Quelle API ?
+Quelle permission ?
+Quelle confirmation ?
+Quelle procédure ?
+Quel résultat ?
+```
+
+Puis il orchestre le tout.
+
+C'est précisément ce qui pourrait faire de TESS **une plateforme d'IA plutôt qu'une simple application d'IA**.
+
+Et pour ton idée spécifique de **Goma**, le composant qui pourrait devenir particulièrement stratégique serait le trio :
+
+> **TESS Local Knowledge + TESS City + TESS Agent Network**
+
+Parce que c'est là que TESS pourrait progressivement apprendre la réalité locale — lieux, services, acteurs, infrastructures, mobilité, organisations, travailleurs et ressources — au lieu de dépendre uniquement des connaissances générales d'Internet.
+
+**Je garderais donc absolument ta vision de départ, mais je la transformerais en une architecture en couches : TESS Core → Orchestrator → Agents → Tools → APIs → Services → Monde réel.** C'est cette architecture qui permet ensuite d'ajouter progressivement tous tes scénarios sans transformer le système en énorme programme impossible à maintenir.

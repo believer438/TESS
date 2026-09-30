@@ -1,0 +1,65 @@
+id: payment-agent
+name: PaymentAgent
+domain: finance
+team: Integrations / Finance
+squad_id: SQUAD_INTEGRATIONS
+version: 0.1.0
+description: Préparation paiements, statut et demandes (PolicyEngine + confirmation).
+status: ENABLED
+risk_level: CRITICAL
+permissions:
+- payment:read
+- payment:request
+tools:
+- create_payment_request
+- payment_status
+- payment_methods
+- cancel_payment_request
+scope:
+- finance
+- payment
+can:
+- consulter les données du domaine finance
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- finance-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- paiement
+- payment
+- payer
+- facture
+- mobile money
+- mpesa
+- orange money
+- transaction
+- règlement
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- paiement
+- payment
+- payer
+- facture
+- mobile money
+- mpesa
+- orange money
+- transaction
+- règlement
+owner: squad-finance
+health_endpoint: /api/v1/agents/payment-agent/health
+execution_endpoint: /api/v1/agents/payment-agent/execute

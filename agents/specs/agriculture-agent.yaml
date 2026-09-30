@@ -1,0 +1,15 @@
+id: agriculture-agent
+domain: agriculture
+permissions:
+  - agriculture:read
+tools:
+  - crop_status
+  - market_prices
+can:
+  - consulter les informations agricoles locales
+cannot:
+  - exécuter une action physique sans validation humaine
+workflows:
+  - agriculture_status
+priority_handling:
+  - P3

@@ -1,0 +1,15 @@
+tool_id: demo-lookup
+name: Demo Lookup
+version: 1.0.0
+description: Lecture de démonstration sans effet externe.
+input_schema_ref: contracts://demo-lookup-input/v1
+output_schema_ref: contracts://demo-lookup-output/v1
+permissions:
+  - demo:read
+risk_level: LOW
+side_effects: false
+confirmation_required: false
+authentication_required: true
+timeout_ms: 3000
+rate_limit_per_minute: 30
+status: DISABLED

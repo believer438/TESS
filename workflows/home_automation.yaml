@@ -1,0 +1,44 @@
+id: home_automation
+name: Domotique maison
+version: "1.0"
+priority: P3
+domain: home
+description: >
+  Contrôle appareils connectés et scénarios domotiques.
+
+triggers:
+  keywords: ["maison", "home", "domotique", "lumière", "porte", "allumer", "éteindre"]
+  risk_level: MEDIUM
+
+agents:
+  - id: home-agent
+    role: primary
+  - id: security-agent
+    role: reviewer
+
+steps:
+  - id: list_devices
+    agent: home-agent
+    action: list_devices
+    timeout_ms: 8000
+
+  - id: policy_check
+    agent: security-agent
+    action: assess_risk
+    timeout_ms: 5000
+
+  - id: control_device
+    agent: home-agent
+    action: control_device
+    requires_confirmation: true
+    timeout_ms: 15000
+
+  - id: audit
+    agent: audit-agent
+    action: log_action
+    timeout_ms: 3000
+
+policies:
+  - home-device-control
+
+audit: required

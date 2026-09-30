@@ -1,0 +1,62 @@
+id: university-agent
+name: UniversityAgent
+domain: education
+team: Education
+squad_id: SQUAD_EDUCATION
+version: 0.1.0
+description: Universités, programmes, inscriptions et services administratifs.
+status: ENABLED
+risk_level: LOW
+permissions:
+- university:read
+tools:
+- search_program
+- check_schedule
+- contact_administration
+- campus_info
+scope:
+- education
+- university
+can:
+- consulter les données du domaine education
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- education-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- université
+- university
+- campus
+- faculté
+- inscription
+- diplôme
+- licence
+- master
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- université
+- university
+- campus
+- faculté
+- inscription
+- diplôme
+- licence
+- master
+owner: squad-education
+health_endpoint: /api/v1/agents/university-agent/health
+execution_endpoint: /api/v1/agents/university-agent/execute

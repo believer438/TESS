@@ -1,0 +1,13 @@
+DROP TABLE IF EXISTS memory_partitions;
+DROP TABLE IF EXISTS dead_letter_jobs;
+DROP TABLE IF EXISTS outbox_events;
+DROP TABLE IF EXISTS integration_requests;
+DROP TABLE IF EXISTS tool_calls;
+DROP TABLE IF EXISTS agent_health;
+DROP TABLE IF EXISTS approvals;
+DROP TABLE IF EXISTS policies;
+DROP TABLE IF EXISTS permissions;
+DROP TABLE IF EXISTS consents;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS devices;
+DROP TABLE IF EXISTS profiles;

@@ -1,0 +1,115 @@
+"""Tests smoke de la couche Python TESS — connecteurs et intégrations."""
+
+from connectors.registry import get_connector_registry
+from core.integrations.connect import ServiceConnectionStatus, get_connect_service
+from core.knowledge.local_graph import get_local_graph
+from core.registry.platform import bootstrap_platform
+from core.registry.tool_registry import get_tool_registry, validate_connector_tool_coverage
+from core.skills.registry import get_skill_registry
+
+
+def test_connector_registry_loads_all_connectors():
+    registry = get_connector_registry()
+    connectors = registry.list_connectors()
+    assert len(connectors) == 10
+    ids = {c.connector_id for c in connectors}
+    assert "maps" in ids
+    assert "banking" in ids
+    assert "emergency" in ids
+
+
+def test_maps_connector_fallback_chain():
+    registry = get_connector_registry()
+    result = registry.execute("maps", "geocode", {"query": "Katindo"})
+    assert result.status.value == "SUCCESS"
+    assert result.provider_id == "tess_local_map"
+
+
+def test_banking_mock_balance():
+    registry = get_connector_registry()
+    result = registry.execute("banking", "read_balance", {})
+    assert result.verified is True
+    assert result.data["amount_minor"] == 12345
+
+
+def test_connect_service_user_services():
+    service = get_connect_service()
+    user_services = service.list_user_services("user_demo")
+    assert len(user_services) == 10
+    maps = next(s for s in user_services if s.service_id == "maps")
+    assert maps.status == ServiceConnectionStatus.CONNECTED
+
+
+def test_connect_service_requires_auth():
+    service = get_connect_service()
+    banking = service.connect("user_demo", "banking")
+    assert banking.status == ServiceConnectionStatus.REQUIRES_AUTH
+
+
+def test_skill_registry_defaults():
+    registry = get_skill_registry()
+    skills = registry.list_skills()
+    assert len(skills) >= 5
+    hospital = registry.get("hospital_search")
+    assert hospital is not None
+    assert "search_hospitals" in hospital.manifest.tools
+
+
+def test_goma_local_graph():
+    graph = get_local_graph()
+    stats = graph.stats()
+    assert stats["city"] == "Goma"
+    assert stats["node_count"] >= 5
+    matches = graph.search("Himbi")
+    assert any(n.name == "Himbi" for n in matches)
+    resolved = graph.resolve_local_name("Grand marché")
+    assert resolved is not None
+
+
+def test_tool_registry_covers_connectors():
+    platform = bootstrap_platform()
+    missing = validate_connector_tool_coverage(platform.tool_registry)
+    assert missing == []
+    assert platform.connector_tool_count >= 30
+
+
+def test_tool_execute_search_hospitals():
+    registry = get_tool_registry()
+    connect = get_connect_service()
+    connect.connect("user_tool_test", "hospital", auth_token_ref="stub_token")
+    result = registry.execute(
+        "search_hospitals",
+        "user_tool_test",
+        {"query": "Goma"},
+        connect_service=connect,
+    )
+    assert result["status"] == "SUCCESS"
+    assert result["connector_id"] == "hospital"
+
+
+def test_tool_execute_get_balance_alias():
+    registry = get_tool_registry()
+    connect = get_connect_service()
+    connect.connect("user_bank_test", "banking", auth_token_ref="stub_token")
+    result = registry.execute(
+        "get_balance",
+        "user_bank_test",
+        {},
+        connect_service=connect,
+    )
+    assert result["verified"] is True
+    assert result["operation"] == "read_balance"
+
+
+def test_tool_send_emergency_alert_alias():
+    registry = get_tool_registry()
+    connect = get_connect_service()
+    connect.connect("user_emergency_test", "emergency", auth_token_ref="stub_token")
+    result = registry.execute(
+        "send_emergency_alert",
+        "user_emergency_test",
+        {"incident_type": "fire", "location": "Goma"},
+        connect_service=connect,
+    )
+    assert result["status"] == "SUCCESS"
+    assert result["operation"] == "report_incident"

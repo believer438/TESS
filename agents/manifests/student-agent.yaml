@@ -1,0 +1,62 @@
+id: student-agent
+name: StudentAgent
+domain: education
+team: Education
+squad_id: SQUAD_EDUCATION
+version: 0.1.0
+description: 'Services étudiants : bourses, logement, associations et ressources.'
+status: ENABLED
+risk_level: LOW
+permissions:
+- student:read
+tools:
+- student_services
+- scholarship_info
+- student_housing
+- campus_events
+scope:
+- education
+- student
+can:
+- consulter les données du domaine education
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- education-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- étudiant
+- student
+- bourse
+- campus
+- association
+- logement étudiant
+- vie étudiante
+- carte étudiante
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- étudiant
+- student
+- bourse
+- campus
+- association
+- logement étudiant
+- vie étudiante
+- carte étudiante
+owner: squad-education
+health_endpoint: /api/v1/agents/student-agent/health
+execution_endpoint: /api/v1/agents/student-agent/execute

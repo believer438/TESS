@@ -1,0 +1,52 @@
+id: health-monitor-agent
+name: HealthMonitorAgent
+domain: surveillance
+team: Security / Infra (SRE)
+squad_id: SQUAD_INFRA
+version: 0.1.0
+description: Surveille status, load, latency, error_rate, last_heartbeat et active_tasks
+  de chaque agent (§79).
+status: ENABLED
+risk_level: LOW
+permissions:
+- surveillance:read
+- monitoring:health
+tools:
+- get_agent_health
+- list_agent_metrics
+- check_overloaded
+scope:
+- surveillance
+- monitoring
+can:
+- collecter les métriques de santé par agent
+- détecter surcharge et dégradation
+- exposer un snapshot pour le dashboard TESS Control
+cannot:
+- modifier l'état des agents directement
+- contourner SupervisorAgent pour les escalades
+dependencies:
+- surveillance-orchestrator
+workflows: []
+capabilities:
+- health
+- santé
+- métriques
+- latency
+- load
+- heartbeat
+priority_handling:
+- P0
+- P1
+- P2
+has_mini_orchestrator: false
+keywords:
+- health
+- santé
+- métriques
+- latency
+- load
+- heartbeat
+owner: squad-surveillance
+health_endpoint: /api/v1/agents/health-monitor-agent/health
+execution_endpoint: /api/v1/agents/health-monitor-agent/execute

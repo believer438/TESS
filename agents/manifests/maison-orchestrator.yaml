@@ -1,0 +1,69 @@
+id: maison-orchestrator
+name: MaisonOrchestrator
+domain: maison
+team: Home / IoT
+squad_id: SQUAD_HOME
+version: 0.1.0
+description: Coordonne HomeAgent, IoTAgent et DeviceAgent.
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- maison:read
+- maison:coordinate
+- home:read
+- device:read
+tools:
+- capability_routing
+- domain_delegation
+scope:
+- maison
+- home
+- iot
+can:
+- router une intention vers le sous-agent approprié
+- déléguer handle() au spécialiste domaine
+- agréger le résultat pour l'orchestrateur Core
+cannot:
+- contourner les permissions des sous-agents
+- exécuter des tools directement sans délégation
+- modifier le registre Core global
+dependencies:
+- home-agent
+- iot-agent
+- device-agent
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: domain_capability_routing
+  steps:
+  - intent_match
+  - sub_agent_selection
+  - delegation
+  - result_aggregation
+capabilities:
+- maison
+- domotique
+- iot
+- appareil
+- device
+- smart home
+- connecté
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: true
+keywords:
+- maison
+- domotique
+- iot
+- appareil
+- device
+- smart home
+- connecté
+owner: squad-maison
+health_endpoint: /api/v1/agents/maison-orchestrator/health
+execution_endpoint: /api/v1/agents/maison-orchestrator/execute

@@ -1,0 +1,53 @@
+id: system-monitor-agent
+name: SystemMonitorAgent
+domain: surveillance
+team: Security / Infra (SRE)
+squad_id: SQUAD_INFRA
+version: 0.1.0
+description: Surveille AI service, Database, Redis, Emergency API, connecteurs externes
+  (§78).
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- surveillance:read
+- monitoring:system
+tools:
+- check_database
+- check_redis
+- check_connectors
+- system_snapshot
+scope:
+- surveillance
+- infrastructure
+can:
+- vérifier la santé PostgreSQL et Redis
+- contrôler l'état des connecteurs TESS Connect
+- produire un snapshot système pour le dashboard
+cannot:
+- redémarrer des services infrastructure
+- modifier la configuration runtime
+dependencies:
+- surveillance-orchestrator
+workflows: []
+capabilities:
+- system
+- database
+- redis
+- api
+- connecteur
+- infrastructure
+priority_handling:
+- P0
+- P1
+- P2
+has_mini_orchestrator: false
+keywords:
+- system
+- database
+- redis
+- api
+- connecteur
+- infrastructure
+owner: squad-surveillance
+health_endpoint: /api/v1/agents/system-monitor-agent/health
+execution_endpoint: /api/v1/agents/system-monitor-agent/execute

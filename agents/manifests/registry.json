@@ -1,0 +1,378 @@
+{
+  "generated_by": "tools/generate_manifests.py",
+  "agent_count": 62,
+  "agents": [
+    {
+      "id": "agriculture-agent",
+      "domain": "agriculture",
+      "team": "Domain Experts",
+      "manifest": "agents/manifests/agriculture-agent.yaml"
+    },
+    {
+      "id": "analytics-agent",
+      "domain": "analytics",
+      "team": "QA / Evaluation",
+      "manifest": "agents/manifests/analytics-agent.yaml"
+    },
+    {
+      "id": "commerce-orchestrator",
+      "domain": "commerce",
+      "team": "Commerce",
+      "manifest": "agents/manifests/commerce-orchestrator.yaml"
+    },
+    {
+      "id": "delivery-agent",
+      "domain": "commerce",
+      "team": "Commerce",
+      "manifest": "agents/manifests/delivery-agent.yaml"
+    },
+    {
+      "id": "marketplace-agent",
+      "domain": "commerce",
+      "team": "Commerce",
+      "manifest": "agents/manifests/marketplace-agent.yaml"
+    },
+    {
+      "id": "order-agent",
+      "domain": "commerce",
+      "team": "Commerce",
+      "manifest": "agents/manifests/order-agent.yaml"
+    },
+    {
+      "id": "product-search-agent",
+      "domain": "commerce",
+      "team": "Commerce",
+      "manifest": "agents/manifests/product-search-agent.yaml"
+    },
+    {
+      "id": "call-agent",
+      "domain": "communication",
+      "team": "Voice / Communication",
+      "manifest": "agents/manifests/call-agent.yaml"
+    },
+    {
+      "id": "communication-orchestrator",
+      "domain": "communication",
+      "team": "Voice / Communication",
+      "manifest": "agents/manifests/communication-orchestrator.yaml"
+    },
+    {
+      "id": "messaging-agent",
+      "domain": "communication",
+      "team": "Voice / Communication",
+      "manifest": "agents/manifests/messaging-agent.yaml"
+    },
+    {
+      "id": "notification-agent",
+      "domain": "communication",
+      "team": "Voice / Communication",
+      "manifest": "agents/manifests/notification-agent.yaml"
+    },
+    {
+      "id": "translation-agent",
+      "domain": "communication",
+      "team": "Voice / Communication",
+      "manifest": "agents/manifests/translation-agent.yaml"
+    },
+    {
+      "id": "audit-agent",
+      "domain": "core",
+      "team": "Core / Platform",
+      "manifest": "agents/manifests/audit-agent.yaml"
+    },
+    {
+      "id": "context-agent",
+      "domain": "core",
+      "team": "Core / Platform",
+      "manifest": "agents/manifests/context-agent.yaml"
+    },
+    {
+      "id": "memory-agent",
+      "domain": "core",
+      "team": "Core / Platform",
+      "manifest": "agents/manifests/memory-agent.yaml"
+    },
+    {
+      "id": "planning-agent",
+      "domain": "core",
+      "team": "Core / Platform",
+      "manifest": "agents/manifests/planning-agent.yaml"
+    },
+    {
+      "id": "reasoning-agent",
+      "domain": "core",
+      "team": "Core / Platform",
+      "manifest": "agents/manifests/reasoning-agent.yaml"
+    },
+    {
+      "id": "security-agent",
+      "domain": "core",
+      "team": "Core / Platform",
+      "manifest": "agents/manifests/security-agent.yaml"
+    },
+    {
+      "id": "drone-agent",
+      "domain": "drone",
+      "team": "City Intelligence",
+      "manifest": "agents/manifests/drone-agent.yaml"
+    },
+    {
+      "id": "edge-agent",
+      "domain": "edge",
+      "team": "City Intelligence",
+      "manifest": "agents/manifests/edge-agent.yaml"
+    },
+    {
+      "id": "academic-agent",
+      "domain": "education",
+      "team": "Education",
+      "manifest": "agents/manifests/academic-agent.yaml"
+    },
+    {
+      "id": "education-orchestrator",
+      "domain": "education",
+      "team": "Education",
+      "manifest": "agents/manifests/education-orchestrator.yaml"
+    },
+    {
+      "id": "school-agent",
+      "domain": "education",
+      "team": "Education",
+      "manifest": "agents/manifests/school-agent.yaml"
+    },
+    {
+      "id": "student-agent",
+      "domain": "education",
+      "team": "Education",
+      "manifest": "agents/manifests/student-agent.yaml"
+    },
+    {
+      "id": "university-agent",
+      "domain": "education",
+      "team": "Education",
+      "manifest": "agents/manifests/university-agent.yaml"
+    },
+    {
+      "id": "communication-agent",
+      "domain": "emergency",
+      "team": "Urgence & Sécurité",
+      "manifest": "agents/manifests/communication-agent.yaml"
+    },
+    {
+      "id": "crisis-communication-agent",
+      "domain": "emergency",
+      "team": "Urgence & Sécurité",
+      "manifest": "agents/manifests/crisis-communication-agent.yaml"
+    },
+    {
+      "id": "emergency-agent",
+      "domain": "emergency",
+      "team": "Urgence & Sécurité",
+      "manifest": "agents/manifests/emergency-agent.yaml"
+    },
+    {
+      "id": "fire-agent",
+      "domain": "emergency",
+      "team": "Urgence & Sécurité",
+      "manifest": "agents/manifests/fire-agent.yaml"
+    },
+    {
+      "id": "location-agent",
+      "domain": "emergency",
+      "team": "Urgence & Sécurité",
+      "manifest": "agents/manifests/location-agent.yaml"
+    },
+    {
+      "id": "banking-agent",
+      "domain": "finance",
+      "team": "Integrations / Finance",
+      "manifest": "agents/manifests/banking-agent.yaml"
+    },
+    {
+      "id": "finance-orchestrator",
+      "domain": "finance",
+      "team": "Integrations / Finance",
+      "manifest": "agents/manifests/finance-orchestrator.yaml"
+    },
+    {
+      "id": "fraud-detection-agent",
+      "domain": "finance",
+      "team": "Integrations / Finance",
+      "manifest": "agents/manifests/fraud-detection-agent.yaml"
+    },
+    {
+      "id": "payment-agent",
+      "domain": "finance",
+      "team": "Integrations / Finance",
+      "manifest": "agents/manifests/payment-agent.yaml"
+    },
+    {
+      "id": "government-agent",
+      "domain": "government",
+      "team": "Domain Experts",
+      "manifest": "agents/manifests/government-agent.yaml"
+    },
+    {
+      "id": "case-management-agent",
+      "domain": "juridique",
+      "team": "Juridique",
+      "manifest": "agents/manifests/case-management-agent.yaml"
+    },
+    {
+      "id": "complaint-agent",
+      "domain": "juridique",
+      "team": "Juridique",
+      "manifest": "agents/manifests/complaint-agent.yaml"
+    },
+    {
+      "id": "juridique-orchestrator",
+      "domain": "juridique",
+      "team": "Juridique",
+      "manifest": "agents/manifests/juridique-orchestrator.yaml"
+    },
+    {
+      "id": "legal-agent",
+      "domain": "juridique",
+      "team": "Juridique",
+      "manifest": "agents/manifests/legal-agent.yaml"
+    },
+    {
+      "id": "tess-live-agent",
+      "domain": "live",
+      "team": "City Intelligence",
+      "manifest": "agents/manifests/tess-live-agent.yaml"
+    },
+    {
+      "id": "device-agent",
+      "domain": "maison",
+      "team": "Home / IoT",
+      "manifest": "agents/manifests/device-agent.yaml"
+    },
+    {
+      "id": "home-agent",
+      "domain": "maison",
+      "team": "Home / IoT",
+      "manifest": "agents/manifests/home-agent.yaml"
+    },
+    {
+      "id": "iot-agent",
+      "domain": "maison",
+      "team": "Home / IoT",
+      "manifest": "agents/manifests/iot-agent.yaml"
+    },
+    {
+      "id": "maison-orchestrator",
+      "domain": "maison",
+      "team": "Home / IoT",
+      "manifest": "agents/manifests/maison-orchestrator.yaml"
+    },
+    {
+      "id": "medical-agent",
+      "domain": "medical",
+      "team": "Urgence & Sécurité",
+      "manifest": "agents/manifests/medical-agent.yaml"
+    },
+    {
+      "id": "mobile-agent",
+      "domain": "mobile",
+      "team": "Mobile",
+      "manifest": "agents/manifests/mobile-agent.yaml"
+    },
+    {
+      "id": "detail-agent",
+      "domain": "platform",
+      "team": "Core / Platform",
+      "manifest": "agents/manifests/detail-agent.yaml"
+    },
+    {
+      "id": "health-monitor-agent",
+      "domain": "surveillance",
+      "team": "Security / Infra (SRE)",
+      "manifest": "agents/manifests/health-monitor-agent.yaml"
+    },
+    {
+      "id": "mission-monitor-agent",
+      "domain": "surveillance",
+      "team": "Security / Infra (SRE)",
+      "manifest": "agents/manifests/mission-monitor-agent.yaml"
+    },
+    {
+      "id": "security-monitor-agent",
+      "domain": "surveillance",
+      "team": "Security / Infra (SRE)",
+      "manifest": "agents/manifests/security-monitor-agent.yaml"
+    },
+    {
+      "id": "surveillance-orchestrator",
+      "domain": "surveillance",
+      "team": "Security / Infra (SRE)",
+      "manifest": "agents/manifests/surveillance-orchestrator.yaml"
+    },
+    {
+      "id": "system-monitor-agent",
+      "domain": "surveillance",
+      "team": "Security / Infra (SRE)",
+      "manifest": "agents/manifests/system-monitor-agent.yaml"
+    },
+    {
+      "id": "watchdog-agent",
+      "domain": "surveillance",
+      "team": "Security / Infra (SRE)",
+      "manifest": "agents/manifests/watchdog-agent.yaml"
+    },
+    {
+      "id": "tourism-agent",
+      "domain": "tourism",
+      "team": "Domain Experts",
+      "manifest": "agents/manifests/tourism-agent.yaml"
+    },
+    {
+      "id": "transport-agent",
+      "domain": "transport",
+      "team": "Domain Experts",
+      "manifest": "agents/manifests/transport-agent.yaml"
+    },
+    {
+      "id": "infrastructure-agent",
+      "domain": "ville",
+      "team": "Geo / Ville",
+      "manifest": "agents/manifests/infrastructure-agent.yaml"
+    },
+    {
+      "id": "local-knowledge-agent",
+      "domain": "ville",
+      "team": "Geo / Ville",
+      "manifest": "agents/manifests/local-knowledge-agent.yaml"
+    },
+    {
+      "id": "mapping-agent",
+      "domain": "ville",
+      "team": "Geo / Ville",
+      "manifest": "agents/manifests/mapping-agent.yaml"
+    },
+    {
+      "id": "mobility-agent",
+      "domain": "ville",
+      "team": "Geo / Ville",
+      "manifest": "agents/manifests/mobility-agent.yaml"
+    },
+    {
+      "id": "traffic-agent",
+      "domain": "ville",
+      "team": "Geo / Ville",
+      "manifest": "agents/manifests/traffic-agent.yaml"
+    },
+    {
+      "id": "ville-orchestrator",
+      "domain": "ville",
+      "team": "Geo / Ville",
+      "manifest": "agents/manifests/ville-orchestrator.yaml"
+    },
+    {
+      "id": "weather-agent",
+      "domain": "ville",
+      "team": "Geo / Ville",
+      "manifest": "agents/manifests/weather-agent.yaml"
+    }
+  ]
+}

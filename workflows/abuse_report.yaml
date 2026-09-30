@@ -1,0 +1,48 @@
+id: abuse_report
+name: Signalement abus
+version: "1.0"
+priority: P1
+domain: legal
+description: >
+  Signalement d'abus ou de comportement illégal avec traçabilité.
+
+triggers:
+  keywords: ["signalement", "abus", "abusif", "harcelement", "violence"]
+  risk_level: HIGH
+
+agents:
+  - id: legal-agent
+    role: primary
+  - id: security-agent
+    role: reviewer
+  - id: audit-agent
+    role: auditor
+
+steps:
+  - id: collect_report
+    agent: legal-agent
+    action: report_abuse
+    timeout_ms: 30000
+
+  - id: assess_risk
+    agent: security-agent
+    action: assess_risk
+    timeout_ms: 10000
+
+  - id: escalate
+    agent: supervisor-agent
+    action: escalate
+    condition: assess_risk.level >= HIGH
+    requires_confirmation: true
+    timeout_ms: 15000
+
+  - id: audit
+    agent: audit-agent
+    action: log_action
+    timeout_ms: 3000
+
+policies:
+  - legal-report-handling
+  - data-retention
+
+audit: required

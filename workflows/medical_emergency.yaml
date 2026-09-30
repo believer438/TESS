@@ -1,0 +1,54 @@
+id: medical_emergency
+name: Urgence médicale
+version: "1.0"
+priority: P0
+domain: medical
+description: >
+  Workflow triage médical et orientation vers services de santé.
+
+triggers:
+  keywords: ["ambulance", "médical", "medical", "hôpital", "hospital", "santé"]
+  risk_level: CRITICAL
+
+agents:
+  - id: medical-agent
+    role: primary
+  - id: location-agent
+    role: support
+  - id: emergency-agent
+    role: coordinator
+
+steps:
+  - id: triage
+    agent: medical-agent
+    action: triage
+    timeout_ms: 10000
+
+  - id: locate
+    agent: location-agent
+    action: get_user_location
+    requires_permission: location:read
+    timeout_ms: 10000
+
+  - id: find_hospital
+    agent: medical-agent
+    action: find_hospital
+    timeout_ms: 15000
+
+  - id: request_ambulance
+    agent: medical-agent
+    action: request_ambulance
+    requires_confirmation: true
+    condition: triage.severity >= HIGH
+    timeout_ms: 30000
+
+  - id: audit
+    agent: audit-agent
+    action: log_action
+    timeout_ms: 3000
+
+policies:
+  - medical-data-minimization
+  - emergency-escalation
+
+audit: required

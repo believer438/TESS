@@ -1,0 +1,74 @@
+id: tourism-agent
+name: TourismAgent
+domain: tourism
+team: Domain Experts
+squad_id: SQUAD_DOMAIN
+version: 0.1.0
+description: Points d'intérêt, hébergements, activités touristiques et recommandations
+  locales à Goma (Phase 0 — information).
+status: ENABLED
+risk_level: LOW
+permissions:
+- tourism:read
+- tourism:recommend
+tools:
+- search_poi
+- hotel_search
+- activity_list
+- local_guide
+scope:
+- tourism
+- geo
+- ville
+can:
+- consulter les données du domaine tourism
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: poi_discovery
+  steps:
+  - preferences
+  - geo_filter
+  - rank_poi
+capabilities:
+- tourisme
+- visite
+- hôtel
+- hébergement
+- attraction
+- lac
+- volcan
+- excursion
+- guide
+- point d'intérêt
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- tourisme
+- visite
+- hôtel
+- hébergement
+- attraction
+- lac
+- volcan
+- excursion
+- guide
+- point d'intérêt
+owner: squad-tourism
+health_endpoint: /api/v1/agents/tourism-agent/health
+execution_endpoint: /api/v1/agents/tourism-agent/execute
+spec_source: agents/specs/tourism-agent.yaml

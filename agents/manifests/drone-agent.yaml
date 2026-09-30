@@ -1,0 +1,74 @@
+id: drone-agent
+name: DroneAgent
+domain: drone
+team: City Intelligence
+squad_id: SQUAD_CITY
+version: 0.1.0
+description: 'Coordination de drones autorisés : inspection, cartographie, recherche
+  et infrastructure (Phase 0 — contrôle réglementaire requis).'
+status: ENABLED
+risk_level: CRITICAL
+permissions:
+- drone:read
+- drone:mission
+- drone:telemetry
+tools:
+- drone_registry
+- flight_plan
+- aerial_imagery
+- inspection_report
+scope:
+- drone
+- geo
+- infrastructure
+- emergency
+can:
+- consulter le registre de drones autorisés
+- préparer un plan de vol avec validation humaine
+- transmettre de la télémétrie pour cartographie
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+- lancer un vol sans autorisation réglementaire et humaine
+dependencies:
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: inspection_mission
+  steps:
+  - registry_check
+  - flight_plan
+  - human_approval
+  - telemetry
+capabilities:
+- drone
+- aérien
+- vol
+- inspection
+- cartographie
+- UAV
+- télémétrie
+- survol
+- aérienne
+priority_handling:
+- P0
+- P1
+- P2
+has_mini_orchestrator: false
+keywords:
+- drone
+- aérien
+- vol
+- inspection
+- cartographie
+- UAV
+- télémétrie
+- survol
+- aérienne
+owner: squad-drone
+health_endpoint: /api/v1/agents/drone-agent/health
+execution_endpoint: /api/v1/agents/drone-agent/execute
+spec_source: agents/specs/drone-agent.yaml

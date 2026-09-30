@@ -1,0 +1,11 @@
+{
+  "integration_id": "banking",
+  "mode": "MOCK",
+  "warning": "synthetic fixture; no bank action has been executed",
+  "scenarios": [
+    {"scenario_id":"balance-read-success","operation":"read_balance","external_status":"SUCCESS","verified":true,"synthetic_account":"acct_mock_001","amount_minor":12345,"currency":"USD"},
+    {"scenario_id":"payment-awaiting-authentication","operation":"create_payment_request","external_status":"WAITING_APPROVAL","verified":true,"payment_reference":"pay_mock_001","amount_minor":500,"currency":"USD"},
+    {"scenario_id":"provider-unavailable","operation":"payment_status","external_status":"WAITING_EXTERNAL","verified":true,"error_code":"PROVIDER_UNAVAILABLE"},
+    {"scenario_id":"payment-declined","operation":"payment_status","external_status":"FAILED","verified":true,"error_code":"PAYMENT_DECLINED"}
+  ]
+}

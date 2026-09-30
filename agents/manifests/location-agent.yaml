@@ -1,0 +1,55 @@
+id: location-agent
+name: Location Agent
+domain: emergency
+team: Urgence & Sécurité
+squad_id: SQUAD_EMERGENCY
+version: 0.1.0
+description: Localisation utilisateur, navigation et proximité pour urgences.
+status: ENABLED
+risk_level: LOW
+permissions:
+- location:read
+tools:
+- get_user_location
+- calculate_route
+- nearby_search
+scope:
+- emergency
+- mapping
+- location
+can:
+- résoudre une localisation depuis le contexte session
+- calculer un itinéraire mock
+- rechercher des POI à proximité
+cannot:
+- accéder au GPS sans consentement explicite
+- partager la localisation sans permission location:read
+- contacter des services externes directement
+dependencies:
+- emergency-agent
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- où
+- navigation
+- localisation
+- proximité
+- location
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- où
+- navigation
+- localisation
+- proximité
+- location
+owner: squad-emergency
+health_endpoint: /api/v1/agents/location-agent/health
+execution_endpoint: /api/v1/agents/location-agent/execute

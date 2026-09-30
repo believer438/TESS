@@ -1,0 +1,51 @@
+id: reasoning-agent
+name: Reasoning Agent
+domain: core
+team: Core / Platform
+squad_id: SQUAD_CORE
+version: 0.2.0
+description: Raisonnement logique, inférence et résolution de problèmes.
+status: ENABLED
+risk_level: LOW
+permissions:
+- core:reason
+tools:
+- analyze
+- infer
+scope:
+- core
+- reasoning
+can:
+- classifier une intention
+- extraire des entités clés
+- évaluer le niveau d'urgence textuel
+- produire une chaîne de raisonnement
+cannot:
+- exécuter des actions externes
+- contacter des services d'urgence
+- modifier des permissions utilisateur
+dependencies:
+- planning-agent
+workflows: []
+capabilities:
+- pourquoi
+- comment
+- expliquer
+- why
+- how
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- pourquoi
+- comment
+- expliquer
+- why
+- how
+owner: squad-core
+health_endpoint: /api/v1/agents/reasoning-agent/health
+execution_endpoint: /api/v1/agents/reasoning-agent/execute

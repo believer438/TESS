@@ -1,0 +1,66 @@
+id: home-agent
+name: HomeAgent
+domain: maison
+team: Home / IoT
+squad_id: SQUAD_HOME
+version: 0.1.0
+description: Domotique, scénarios, automatisation et état du foyer.
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- home:read
+- home:control
+tools:
+- list_devices
+- control_device
+- create_scene
+- home_status
+scope:
+- maison
+- home
+- domotique
+can:
+- consulter les données du domaine maison
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- maison-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- maison
+- home
+- domotique
+- scène
+- automatisation
+- lumière
+- porte
+- thermostat
+- alarme
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- maison
+- home
+- domotique
+- scène
+- automatisation
+- lumière
+- porte
+- thermostat
+- alarme
+owner: squad-maison
+health_endpoint: /api/v1/agents/home-agent/health
+execution_endpoint: /api/v1/agents/home-agent/execute

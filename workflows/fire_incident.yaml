@@ -1,0 +1,56 @@
+id: fire_incident
+name: Incident incendie
+version: "1.0"
+priority: P0
+domain: emergency
+description: >
+  Workflow pour signaler et coordonner une intervention incendie.
+
+triggers:
+  keywords: ["incendie", "fire", "feu", "fumée"]
+  risk_level: CRITICAL
+
+agents:
+  - id: fire-agent
+    role: primary
+  - id: emergency-agent
+    role: coordinator
+  - id: location-agent
+    role: support
+  - id: communication-agent
+    role: notifier
+
+steps:
+  - id: classify
+    agent: fire-agent
+    action: classify_incident
+    timeout_ms: 5000
+
+  - id: locate
+    agent: location-agent
+    action: get_user_location
+    requires_permission: location:read
+    timeout_ms: 10000
+
+  - id: alert
+    agent: fire-agent
+    action: contact_fire_department
+    requires_confirmation: true
+    policy: emergency-fire-alert
+    timeout_ms: 30000
+
+  - id: notify_user
+    agent: communication-agent
+    action: push_notification
+    timeout_ms: 5000
+
+  - id: audit
+    agent: audit-agent
+    action: log_action
+    timeout_ms: 3000
+
+policies:
+  - emergency-fire-alert
+  - location-consent
+
+audit: required

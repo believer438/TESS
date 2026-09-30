@@ -1,0 +1,11 @@
+{
+  "integration_id": "ecommerce",
+  "mode": "MOCK",
+  "warning": "synthetic fixture; no order or payment has been executed",
+  "scenarios": [
+    {"scenario_id":"product-search","operation":"search_products","external_status":"SUCCESS","verified":true,"products":[{"product_id":"prod_mock_001","name":"Synthetic shoe","price_minor":499,"currency":"USD"}]},
+    {"scenario_id":"cart-prepared","operation":"add_to_cart","external_status":"SUCCESS","verified":true,"cart_reference":"cart_mock_001","purchase_confirmed":false},
+    {"scenario_id":"order-awaiting-confirmation","operation":"prepare_order","external_status":"WAITING_APPROVAL","verified":true,"order_reference":"order_mock_001","purchase_confirmed":false},
+    {"scenario_id":"merchant-unavailable","operation":"search_products","external_status":"WAITING_EXTERNAL","verified":true,"error_code":"MERCHANT_UNAVAILABLE"}
+  ]
+}

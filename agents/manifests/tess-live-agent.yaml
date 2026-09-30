@@ -1,0 +1,75 @@
+id: tess-live-agent
+name: TESSLiveAgent
+domain: live
+team: City Intelligence
+squad_id: SQUAD_CITY
+version: 0.1.0
+description: Gestion de flux vidéo autorisés, détection d'événements visuels et partage
+  supervisé (Phase 0 — détection ≠ certitude).
+status: ENABLED
+risk_level: HIGH
+permissions:
+- live:read
+- live:stream
+- live:detect
+tools:
+- stream_register
+- event_detection
+- vision_analysis
+- live_gateway
+scope:
+- live
+- media
+- city
+- emergency
+can:
+- enregistrer un flux vidéo autorisé avec audit
+- proposer une détection d'événement avec niveau de confiance
+- router vers EmergencyAgent si événement critique probable
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+- accéder à des caméras sans autorisation explicite
+- affirmer un événement confirmé sans vérification
+dependencies:
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: live_incident
+  steps:
+  - auth_check
+  - stream
+  - detect
+  - escalate_if_critical
+capabilities:
+- live
+- vidéo
+- stream
+- caméra
+- flux
+- direct
+- surveillance
+- événement
+- incident visuel
+priority_handling:
+- P0
+- P1
+- P2
+has_mini_orchestrator: false
+keywords:
+- live
+- vidéo
+- stream
+- caméra
+- flux
+- direct
+- surveillance
+- événement
+- incident visuel
+owner: squad-live
+health_endpoint: /api/v1/agents/tess-live-agent/health
+execution_endpoint: /api/v1/agents/tess-live-agent/execute
+spec_source: agents/specs/tess-live-agent.yaml

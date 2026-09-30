@@ -1,0 +1,1 @@
+-- Consolidé dans migrations/versions/002_audit_logs_schema.py (Alembic downgrade).

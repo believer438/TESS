@@ -1,0 +1,69 @@
+id: juridique-orchestrator
+name: JuridiqueOrchestrator
+domain: juridique
+team: Juridique
+squad_id: SQUAD_LEGAL
+version: 0.1.0
+description: Coordonne LegalAgent, ComplaintAgent et CaseManagementAgent.
+status: ENABLED
+risk_level: HIGH
+permissions:
+- juridique:read
+- juridique:coordinate
+- legal:read
+tools:
+- capability_routing
+- domain_delegation
+scope:
+- juridique
+- legal
+can:
+- router une intention vers le sous-agent approprié
+- déléguer handle() au spécialiste domaine
+- agréger le résultat pour l'orchestrateur Core
+cannot:
+- contourner les permissions des sous-agents
+- exécuter des tools directement sans délégation
+- modifier le registre Core global
+dependencies:
+- legal-agent
+- complaint-agent
+- case-management-agent
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: domain_capability_routing
+  steps:
+  - intent_match
+  - sub_agent_selection
+  - delegation
+  - result_aggregation
+capabilities:
+- juridique
+- legal
+- plainte
+- dossier
+- loi
+- signalement
+- avocat
+- tribunal
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: true
+keywords:
+- juridique
+- legal
+- plainte
+- dossier
+- loi
+- signalement
+- avocat
+- tribunal
+owner: squad-juridique
+health_endpoint: /api/v1/agents/juridique-orchestrator/health
+execution_endpoint: /api/v1/agents/juridique-orchestrator/execute

@@ -1,0 +1,172 @@
+# T.E.S.S — Territorial Emergency, Security & Services System
+
+Plateforme d'intelligence opérationnelle urbaine modulaire. TESS Core orchestre
+des agents plug-and-play sans modification du cœur.
+
+> **État actuel : Phase 0 — Architecture Only.** Ce dépôt contient le socle,
+> les contrats, les migrations, les squelettes de services et les garde-fous.
+> Les opérations réelles et les fonctionnalités métier restent désactivées.
+
+## Architecture
+
+```
+TESS Core (orchestrateur central)
+├── Agent Registry / Tool Registry
+├── Policy Engine / Permission Engine
+├── Mission System / Event Bus
+├── Context Engine / Memory
+├── API Gateway
+└── Agents spécialisés (modules plug-and-play)
+```
+
+## Structure
+
+```text
+T.E.S.S/
+├── core/              # TESS Core — NE PAS modifier pour ajouter agents
+├── agents/            # Agents plug-and-play et manifests
+├── apps/              # tess-mobile, tess-web, tess-control, tess-marketplace
+├── connectors/        # Intégrations externes (MOCK/SANDBOX/PRODUCTION)
+├── workflows/         # 7 scénarios YAML
+├── ui/                # Design system liquid glass
+├── attached_assets/   # Vision et specs TESS
+├── docs/              # Documentation
+└── tools/             # Validation structure
+```
+
+## Ajouter un agent en moins d'un jour
+
+1. Créer un fichier dans `agents/<domaine>/` avec `createAgentStub()` ou une implémentation `AgentPlugin` ;
+2. Déclarer `id`, `domain`, `permissions`, `tools`, `keywords`, `priority_handling` ;
+3. Exporter l'agent et l'ajouter au tableau `ALL_AGENTS` dans `agents/index.ts` ;
+4. Enregistrer via `registerAllAgents(core)` — **aucune modification du Core requise** ;
+5. Optionnel : workflow YAML dans `workflows/` et entrée marketplace dans l'UI.
+
+Exemple minimal :
+
+```typescript
+import { createAgentStub } from "../base/create-agent-stub.js";
+
+export const agricultureAgent = createAgentStub({
+  id: "agriculture-agent",
+  name: "Agriculture Agent",
+  domain: "agriculture",
+  description: "Cultures, météo agricole et marchés locaux.",
+  keywords: ["agriculture", "récolte", "ferme"],
+  tools: ["crop_status", "market_prices"],
+});
+```
+
+Puis ajouter `agricultureAgent` à `ALL_AGENTS` dans `agents/index.ts`.
+
+## Phase 0 — Architecture
+
+La spécification principale est `attached_assets/TESS_—_Master_Architecture,_Engineering_Specification_&_Build__1790185084964.pdf`.
+Les décisions de cette phase sont documentées dans `docs/architecture/phase-0-system.md`,
+`docs/security/phase-0-controls.md`, `docs/database/phase-0-data-model.md` et
+`docs/adr/ADR-011-phase0-contract-first.md`.
+
+Le premier socle fournit :
+
+- contrats Pydantic et JSON Schema pour agents, tools, missions, tâches,
+  événements, politiques, santé et audit ;
+- migration SQL append-only `database/migrations/0003_phase0_platform.sql` ;
+- limites API Gateway et AI Gateway en mode `CONTRACT_ONLY` ;
+- runtime worker avec arrêt propre, sans prétendre traiter un job ;
+- compose PostgreSQL + Redis + Gateway + AI Gateway + worker ;
+- règles de développement dans `AGENTS.md` ;
+- validations de structure, manifests et contrats.
+
+Le frontend n'est pas codé dans cette phase, conformément à la demande et à la
+spécification : les applications clientes consommeront les contrats versionnés.
+
+### Démarrer les squelettes séparés
+
+Depuis `artifacts/TESS` :
+
+```bash
+cp .env.example .env
+# Remplacer CHANGE_ME_LOCAL_ONLY par une valeur locale non réutilisée en production.
+docker compose -f infrastructure/docker/compose.phase0.yml up --build
+```
+
+Les ports de développement sont `8000` pour l'API Gateway et `8001` pour
+l'AI Gateway. Les routes métier répondent volontairement `501` tant que TESS
+Core, Policy Engine, Permission Engine, audit et tests de phase suivante ne
+sont pas activés.
+
+### Vérifier la phase 0
+
+```bash
+python -m compileall -q packages services workers
+python tools/validate_agents.py
+node tools/validate-architecture.mjs
+node tests/contract/architecture.test.mjs
+```
+
+## Phase 1 — TESS Core
+
+### Bootstrap unique
+
+Point d'entrée : `bootstrap.py` → appelé au **lifespan** de `main.py` :
+
+```
+DB connect → ALL agents → tool registry → event bus → orchestrator → audit → policy → monitoring
+```
+
+### Démarrage API
+
+```bash
+cd T.E.S.S
+pip install -r requirements.txt
+# Optionnel dev : pip install -e ".[dev]"
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+### Validation automatique
+
+```bash
+PYTHONPATH=. python tools/tess_ready_check.py
+PYTHONPATH=. pytest tests/integration/test_tess_pipeline.py -q
+```
+
+---
+
+## TESS Ready Checklist
+
+| # | Critère | Commande / Fichier |
+|---|---------|-------------------|
+| 1 | Bootstrap unique branché | `bootstrap.py` + `main.py` lifespan |
+| 2 | 56 agents enregistrés | `tools/tess_ready_check.py` |
+| 3 | Pipeline User→Orchestrator→Agents→Tools | `tests/integration/test_tess_pipeline.py` |
+| 4 | WebSocket chat → orchestrateur réel | `GET /ws/chat` + test intégration |
+| 5 | Missions persistées (ORM) | `core/mission/persistence.py` → `core.missions` |
+| 6 | Auth dev bypass **désactivé** par défaut | `TESS_AUTH_DEV_BYPASS=false` |
+| 7 | Rate limiting stub actif | `core/api/middleware/rate_limit.py` |
+| 8 | CORS strict configurable | `TESS_CORS_ORIGINS`, `TESS_CORS_STRICT` |
+| 9 | Validation Pydantic inputs | `core/api/schemas/` |
+| 10 | Health all agents | `GET /api/v1/agents/health/summary` |
+| 11 | Audit branché | PostgreSQL ou mémoire via `resolve_audit_backend` |
+| 12 | Policy + Permission engines | `core/policy`, `core/security/permissions` |
+| 13 | Scénario incendie E2E | test `test_fire_emergency_pipeline` |
+| 14 | Login + chat E2E | test `test_login_and_chat` |
+| 15 | Pas de secrets en code | `.env.example` uniquement |
+
+### Variables d'environnement clés
+
+```env
+TESS_AUTH_DEV_BYPASS=false
+TESS_AUTH_REQUIRED=true
+TESS_CORS_STRICT=true
+TESS_RATE_LIMIT_ENABLED=true
+TESS_EXTERNAL_MODE=MOCK
+```
+
+---
+
+## Phase 0 — Historique
+
+- Core stub fonctionnel (orchestrator, registries, mission, policy, context, memory, events, API)
+- Agents plug-and-play (Core + Urgence + domaines)
+- Workflows YAML documentés
+- UI liquid glass (chat sheet, missions, marketplace, control)

@@ -1,0 +1,64 @@
+id: school-agent
+name: SchoolAgent
+domain: education
+team: Education
+squad_id: SQUAD_EDUCATION
+version: 0.1.0
+description: Écoles, horaires, inscriptions et orientation scolaire.
+status: ENABLED
+risk_level: LOW
+permissions:
+- school:read
+tools:
+- search_school
+- school_schedule
+- enrollment_info
+- school_contact
+scope:
+- education
+- school
+can:
+- consulter les données du domaine education
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- education-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- école
+- school
+- primaire
+- secondaire
+- lycée
+- collège
+- classe
+- horaire scolaire
+- inscription scolaire
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- école
+- school
+- primaire
+- secondaire
+- lycée
+- collège
+- classe
+- horaire scolaire
+- inscription scolaire
+owner: squad-education
+health_endpoint: /api/v1/agents/school-agent/health
+execution_endpoint: /api/v1/agents/school-agent/execute

@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "outDir": "dist",
+    "rootDir": ".",
+    "baseUrl": ".",
+    "paths": {
+      "@tess/core": ["./core/index.ts"],
+      "@tess/core/*": ["./core/*"],
+      "@tess/agents": ["./agents/index.ts"],
+      "@tess/agents/*": ["./agents/*"],
+      "@tess/ui": ["./ui/index.ts"],
+      "@tess/ui/*": ["./ui/*"]
+    }
+  },
+  "include": ["core/**/*.ts", "agents/**/*.ts", "packages/contracts/**/*.ts", "packages/sdk-typescript/**/*.ts"],
+  "exclude": ["node_modules", "dist", "apps/**/node_modules", "ui/**"]
+}

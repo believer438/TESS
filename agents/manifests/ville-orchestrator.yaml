@@ -1,0 +1,77 @@
+id: ville-orchestrator
+name: VilleOrchestrator
+domain: ville
+team: Geo / Ville
+squad_id: SQUAD_GEO
+version: 0.1.0
+description: Coordonne TrafficAgent, MobilityAgent, MappingAgent, LocalKnowledgeAgent,
+  InfrastructureAgent et WeatherAgent.
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- ville:read
+- ville:coordinate
+- traffic:read
+- mapping:read
+- weather:read
+tools:
+- capability_routing
+- domain_delegation
+scope:
+- ville
+- urban_intelligence
+can:
+- router une intention vers le sous-agent approprié
+- déléguer handle() au spécialiste domaine
+- agréger le résultat pour l'orchestrateur Core
+cannot:
+- contourner les permissions des sous-agents
+- exécuter des tools directement sans délégation
+- modifier le registre Core global
+dependencies:
+- traffic-agent
+- mobility-agent
+- mapping-agent
+- local-knowledge-agent
+- infrastructure-agent
+- weather-agent
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: domain_capability_routing
+  steps:
+  - intent_match
+  - sub_agent_selection
+  - delegation
+  - result_aggregation
+capabilities:
+- ville
+- urbain
+- goma
+- trafic
+- carte
+- météo
+- transport
+- infrastructure
+- quartier
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: true
+keywords:
+- ville
+- urbain
+- goma
+- trafic
+- carte
+- météo
+- transport
+- infrastructure
+- quartier
+owner: squad-ville
+health_endpoint: /api/v1/agents/ville-orchestrator/health
+execution_endpoint: /api/v1/agents/ville-orchestrator/execute

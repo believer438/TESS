@@ -1,0 +1,75 @@
+id: edge-agent
+name: EdgeAgent
+domain: edge
+team: City Intelligence
+squad_id: SQUAD_CITY
+version: 0.1.0
+description: 'Coordination TESS Edge : sync offline, gateways locaux, exécution dégradée
+  sans dépendance cloud totale.'
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- edge:read
+- edge:sync
+- edge:local_execute
+tools:
+- offline_queue
+- sync_engine
+- local_gateway
+- conflict_resolution
+scope:
+- edge
+- mobile
+- sync
+- offline
+can:
+- gérer la file d'attente offline et la resynchronisation
+- exécuter des capacités locales autorisées sans cloud
+- résoudre les conflits selon la politique par type de donnée
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: offline_sync
+  steps:
+  - queue
+  - network_check
+  - sync
+  - ack
+capabilities:
+- edge
+- offline
+- sync
+- local
+- hors ligne
+- gateway
+- dégradé
+- synchronisation
+- cache
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- edge
+- offline
+- sync
+- local
+- hors ligne
+- gateway
+- dégradé
+- synchronisation
+- cache
+owner: squad-edge
+health_endpoint: /api/v1/agents/edge-agent/health
+execution_endpoint: /api/v1/agents/edge-agent/execute
+spec_source: agents/specs/edge-agent.yaml

@@ -1,0 +1,12 @@
+DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS events;
+DROP TABLE IF EXISTS integration_registry;
+DROP TABLE IF EXISTS tool_registry;
+DROP TABLE IF EXISTS agent_registry;
+DROP TABLE IF EXISTS idempotency_keys;
+DROP TABLE IF EXISTS task_dependencies;
+DROP TABLE IF EXISTS tasks;
+DROP TABLE IF EXISTS missions;
+DROP TABLE IF EXISTS organization_members;
+DROP TABLE IF EXISTS organizations;
+DROP TABLE IF EXISTS users;

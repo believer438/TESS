@@ -1,0 +1,36 @@
+TESS IMPLEMENTATION REPORT
+
+Scope: backend/core only. Frontend untouched.
+
+The request and attached documents were separated: the request defined the work scope; DOCX, D:\1-pour-1.txt and TESS MASTER were treated as requirements. The requested root attached_assets and artifacts/tess folders were absent. Assets were read from ia\attached_assets and this report creates ia\artifacts\tess.
+
+Baseline: existing Phase 0 FastAPI modular monolith with agents, registries, policies, connectors, workflows, migrations and monitoring. Before changes: 94 tests passed. Important gaps were stub pgvector, simulated default workflow execution, mock domain agents/connectors, no durable local memory/RAG, incomplete input/SSRF controls, no runtime migration and no complete readiness health surface.
+
+Created or modified:
+- core/security/input_safety.py: prompt injection detection, input bounds, SSRF URL validation, secret redaction.
+- core/memory/persistent.py: durable tenant-scoped SQLite memory.
+- core/knowledge/rag.py: provenance-aware tenant-scoped retrieval.
+- core/tasks/runtime.py: idempotency, bounded retries and task states.
+- core/registry/tool_registry.py: agent, permission and confirmation checks when security context is supplied; redacted results.
+- core/api/routes/chat.py: safe input and injection rejection.
+- core/api/routes/health.py: live, ready and dependency checks.
+- core/database/config.py: DATABASE_URL/Supabase support.
+- migrations/versions/003_runtime_tables.py: memory provenance and task run tables.
+- migrations/versions/002_audit_logs_schema.py: removed destructive audit drop on upgrade.
+- .env.example: Supabase, RAG, search, webhook and observability placeholders.
+- docker-compose.yml and infrastructure/docker/Dockerfile.
+- docs/architecture, docs/security and docs/operations additions.
+
+Agents: existing bootstrap registers core, domain and surveillance agents. External connectors remain explicitly mock/sandbox until real credentials, contracts and validation are supplied; they were not falsely presented as production integrations.
+
+Validation:
+- pytest -q: 96 passed, 1 warning.
+- python -m compileall: succeeded.
+- FastAPI import: succeeded, 68 routes.
+- Ruff: unavailable on host, therefore not claimed.
+
+Variables later required: DATABASE_URL or TESS_DB_*, Supabase URL/keys, JWT secret, optional OpenAI/Azure/Anthropic keys, connector keys, webhook signing secret, optional Redis and OpenTelemetry settings. No real secret was added.
+
+Commands from ia: pip install -r requirements.txt; copy .env.example .env; alembic upgrade head; uvicorn main:app --reload --host 0.0.0.0 --port 8000; pytest -q. Docker: docker compose up --build.
+
+Remaining production work: real provider adapters/webhooks, distributed queue and DLQ, production pgvector adapter, PostgreSQL RLS, real STT/TTS, domain expert validation, load testing and external security review. Frontend was intentionally not modified.

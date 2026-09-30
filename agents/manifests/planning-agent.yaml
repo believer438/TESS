@@ -1,0 +1,48 @@
+id: planning-agent
+name: Planning Agent
+domain: core
+team: Core / Platform
+squad_id: SQUAD_CORE
+version: 0.1.0
+description: Planification de tâches et séquençage d'actions.
+status: ENABLED
+risk_level: LOW
+permissions:
+- core:plan
+tools:
+- create_plan
+- schedule_task
+scope:
+- core
+- planning
+can:
+- construire un plan d'actions ordonné
+- estimer des dépendances entre tâches
+- prioriser selon P0–P4
+cannot:
+- exécuter directement des tools
+- contourner la policy engine
+- allouer des ressources externes
+dependencies:
+- reasoning-agent
+workflows: []
+capabilities:
+- planifier
+- plan
+- organiser
+- schedule
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- planifier
+- plan
+- organiser
+- schedule
+owner: squad-core
+health_endpoint: /api/v1/agents/planning-agent/health
+execution_endpoint: /api/v1/agents/planning-agent/execute

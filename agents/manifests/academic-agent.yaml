@@ -1,0 +1,64 @@
+id: academic-agent
+name: AcademicAgent
+domain: education
+team: Education
+squad_id: SQUAD_EDUCATION
+version: 0.1.0
+description: Programmes académiques, cours, examens et calendrier universitaire.
+status: ENABLED
+risk_level: LOW
+permissions:
+- academic:read
+tools:
+- course_catalog
+- exam_schedule
+- academic_calendar
+- prerequisite_check
+scope:
+- education
+- academic
+can:
+- consulter les données du domaine education
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- education-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- cours
+- academic
+- examen
+- semestre
+- programme
+- calendrier académique
+- crédits
+- matière
+- professeur
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- cours
+- academic
+- examen
+- semestre
+- programme
+- calendrier académique
+- crédits
+- matière
+- professeur
+owner: squad-education
+health_endpoint: /api/v1/agents/academic-agent/health
+execution_endpoint: /api/v1/agents/academic-agent/execute

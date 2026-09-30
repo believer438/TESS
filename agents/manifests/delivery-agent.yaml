@@ -1,0 +1,66 @@
+id: delivery-agent
+name: DeliveryAgent
+domain: commerce
+team: Commerce
+squad_id: SQUAD_COMMERCE
+version: 0.1.0
+description: Suivi livraison, estimation délais et points de retrait.
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- commerce:read
+- delivery:read
+tools:
+- track_delivery
+- delivery_estimate
+- pickup_points
+- delivery_status
+scope:
+- commerce
+- delivery
+- logistics
+can:
+- consulter les données du domaine commerce
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- commerce-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- livraison
+- delivery
+- colis
+- suivi
+- tracking
+- retrait
+- livreur
+- expédition
+- délai
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- livraison
+- delivery
+- colis
+- suivi
+- tracking
+- retrait
+- livreur
+- expédition
+- délai
+owner: squad-commerce
+health_endpoint: /api/v1/agents/delivery-agent/health
+execution_endpoint: /api/v1/agents/delivery-agent/execute

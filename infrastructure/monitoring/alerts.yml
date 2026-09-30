@@ -1,0 +1,17 @@
+groups:
+  - name: tess-foundation
+    rules:
+      - alert: TessServiceUnavailable
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: TESS service unavailable
+      - alert: TessQueueBacklog
+        expr: tess_queue_depth > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: TESS queue backlog requires review

@@ -1,0 +1,68 @@
+id: education-orchestrator
+name: EducationOrchestrator
+domain: education
+team: Education
+squad_id: SQUAD_EDUCATION
+version: 0.1.0
+description: Coordonne UniversityAgent, SchoolAgent, StudentAgent et AcademicAgent.
+status: ENABLED
+risk_level: LOW
+permissions:
+- education:read
+- education:coordinate
+tools:
+- capability_routing
+- domain_delegation
+scope:
+- education
+can:
+- router une intention vers le sous-agent approprié
+- déléguer handle() au spécialiste domaine
+- agréger le résultat pour l'orchestrateur Core
+cannot:
+- contourner les permissions des sous-agents
+- exécuter des tools directement sans délégation
+- modifier le registre Core global
+dependencies:
+- university-agent
+- school-agent
+- student-agent
+- academic-agent
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: domain_capability_routing
+  steps:
+  - intent_match
+  - sub_agent_selection
+  - delegation
+  - result_aggregation
+capabilities:
+- éducation
+- education
+- école
+- université
+- étudiant
+- cours
+- inscription
+- académique
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: true
+keywords:
+- éducation
+- education
+- école
+- université
+- étudiant
+- cours
+- inscription
+- académique
+owner: squad-education
+health_endpoint: /api/v1/agents/education-orchestrator/health
+execution_endpoint: /api/v1/agents/education-orchestrator/execute

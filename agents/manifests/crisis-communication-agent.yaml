@@ -1,0 +1,49 @@
+id: crisis-communication-agent
+name: Crisis Communication Agent
+domain: emergency
+team: Urgence & Sécurité
+squad_id: SQUAD_EMERGENCY
+version: 0.1.0
+description: Communication de crise, messages institutionnels et coordination.
+status: ENABLED
+risk_level: CRITICAL
+permissions:
+- emergency:crisis_comms
+tools:
+- broadcast_alert
+- draft_public_statement
+- coordinate_stakeholders
+scope:
+- emergency
+- crisis
+can:
+- rédiger un message de crise calibré
+- proposer une diffusion multi-canal
+- coordonner les parties prenantes internes
+cannot:
+- diffuser des informations non vérifiées comme confirmées
+- contacter des médias sans validation
+- minimiser une situation P0
+dependencies:
+- emergency-agent
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- crise
+- crisis
+- alerte publique
+- communication institutionnelle
+priority_handling:
+- P0
+- P1
+has_mini_orchestrator: false
+keywords:
+- crise
+- crisis
+- alerte publique
+- communication institutionnelle
+owner: squad-emergency
+health_endpoint: /api/v1/agents/crisis-communication-agent/health
+execution_endpoint: /api/v1/agents/crisis-communication-agent/execute

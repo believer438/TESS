@@ -1,0 +1,98 @@
+/* TESS — variables CSS thème clair / sombre */
+
+:root,
+[data-theme="dark"] {
+  --tess-bg: #0c0e14;
+  --tess-bg-elevated: rgba(22, 26, 36, 0.88);
+  --tess-bg-surface: rgba(255, 255, 255, 0.04);
+  --tess-glass: rgba(255, 255, 255, 0.09);
+  --tess-glass-hover: rgba(255, 255, 255, 0.13);
+  --tess-glass-border: rgba(255, 255, 255, 0.14);
+  --tess-glass-border-strong: rgba(255, 255, 255, 0.22);
+  --tess-text: rgba(255, 255, 255, 0.97);
+  --tess-text-muted: rgba(255, 255, 255, 0.68);
+  --tess-text-disabled: rgba(255, 255, 255, 0.38);
+  --tess-accent: #38bdf8;
+  --tess-accent-hover: #7dd3fc;
+  --tess-accent-muted: rgba(56, 189, 248, 0.28);
+  --tess-accent-subtle: rgba(56, 189, 248, 0.14);
+  --tess-danger: #f87171;
+  --tess-danger-muted: rgba(248, 113, 113, 0.22);
+  --tess-warning: #fbbf24;
+  --tess-warning-muted: rgba(251, 191, 36, 0.22);
+  --tess-success: #4ade80;
+  --tess-success-muted: rgba(74, 222, 128, 0.22);
+  --tess-focus-ring: rgba(56, 189, 248, 0.5);
+  --tess-overlay: rgba(0, 0, 0, 0.55);
+  --tess-on-accent: #ffffff;
+  --tess-priority-p0: #f87171;
+  --tess-priority-p1: #fb923c;
+  --tess-priority-p2: #fbbf24;
+  --tess-priority-p3: #38bdf8;
+  --tess-priority-p4: rgba(255, 255, 255, 0.42);
+  --tess-glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.36);
+  --tess-glass-shadow-elevated: 0 12px 40px rgba(0, 0, 0, 0.48);
+  --tess-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --tess-gradient-a: rgba(56, 189, 248, 0.14);
+  --tess-gradient-b: rgba(74, 222, 128, 0.07);
+  --tess-hero-glow: rgba(56, 189, 248, 0.14);
+  --tess-chat-gradient-start: #0c0e14;
+  --tess-chat-gradient-mid: #161a24;
+  --tess-sidebar-bg: rgba(12, 12, 16, 0.72);
+  --tess-panel-bg: rgba(12, 12, 16, 0.55);
+  --tess-input-bar-bg: rgba(10, 10, 12, 0.85);
+  --tess-hover-subtle: rgba(255, 255, 255, 0.07);
+  --tess-btn-subtle-bg: rgba(255, 255, 255, 0.09);
+  --tess-btn-subtle-text: rgba(255, 255, 255, 0.97);
+  --tess-success-border: rgba(74, 222, 128, 0.35);
+  --tess-accent-border: rgba(56, 189, 248, 0.45);
+  --tess-danger-border: rgba(248, 113, 113, 0.4);
+}
+
+[data-theme="light"] {
+  --tess-bg: #f8fafc;
+  --tess-bg-elevated: #ffffff;
+  --tess-bg-surface: rgba(15, 23, 42, 0.04);
+  --tess-glass: rgba(255, 255, 255, 0.88);
+  --tess-glass-hover: #ffffff;
+  --tess-glass-border: rgba(15, 23, 42, 0.1);
+  --tess-glass-border-strong: rgba(15, 23, 42, 0.16);
+  --tess-text: #0f172a;
+  --tess-text-muted: #64748b;
+  --tess-text-disabled: #94a3b8;
+  --tess-accent: #0284c7;
+  --tess-accent-hover: #0369a1;
+  --tess-accent-muted: rgba(2, 132, 199, 0.12);
+  --tess-accent-subtle: rgba(2, 132, 199, 0.06);
+  --tess-danger: #dc2626;
+  --tess-danger-muted: rgba(220, 38, 38, 0.1);
+  --tess-warning: #d97706;
+  --tess-warning-muted: rgba(217, 119, 6, 0.12);
+  --tess-success: #059669;
+  --tess-success-muted: rgba(5, 150, 105, 0.12);
+  --tess-focus-ring: rgba(2, 132, 199, 0.4);
+  --tess-overlay: rgba(15, 23, 42, 0.45);
+  --tess-on-accent: #ffffff;
+  --tess-priority-p0: #dc2626;
+  --tess-priority-p1: #ea580c;
+  --tess-priority-p2: #d97706;
+  --tess-priority-p3: #0284c7;
+  --tess-priority-p4: #94a3b8;
+  --tess-glass-shadow: 0 8px 32px rgba(15, 23, 42, 0.08);
+  --tess-glass-shadow-elevated: 0 12px 40px rgba(15, 23, 42, 0.12);
+  --tess-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --tess-gradient-a: rgba(2, 132, 199, 0.1);
+  --tess-gradient-b: rgba(56, 189, 248, 0.06);
+  --tess-hero-glow: rgba(2, 132, 199, 0.12);
+  --tess-chat-gradient-start: #f8fafc;
+  --tess-chat-gradient-mid: #f1f5f9;
+  --tess-sidebar-bg: rgba(255, 255, 255, 0.92);
+  --tess-panel-bg: rgba(248, 250, 252, 0.95);
+  --tess-input-bar-bg: rgba(255, 255, 255, 0.95);
+  --tess-hover-subtle: rgba(15, 23, 42, 0.05);
+  --tess-btn-subtle-bg: rgba(255, 255, 255, 0.85);
+  --tess-btn-subtle-text: #0f172a;
+  --tess-success-border: rgba(5, 150, 105, 0.35);
+  --tess-accent-border: rgba(2, 132, 199, 0.35);
+  --tess-danger-border: rgba(220, 38, 38, 0.35);
+}

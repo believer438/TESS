@@ -1,0 +1,2283 @@
+Oui. Là, on arrive au **vrai cœur de TESS** : pas simplement « plusieurs IA qui discutent », mais une **plateforme d'orchestration capable de comprendre une demande, déterminer quelles capacités sont nécessaires, choisir les bons agents et outils, les faire travailler ensemble, contrôler leurs actions, gérer les appels, les applications externes et faire intervenir un humain quand c'est nécessaire**.
+
+Et pour ton idée juridique, il faut ajouter une nuance fondamentale : TESS peut avoir une **connaissance juridique très poussée de la RDC**, mais il ne doit pas se présenter comme un avocat ni prendre seul une décision juridique définitive. Il doit pouvoir expliquer le droit, retrouver les textes applicables, préparer un dossier, identifier le niveau d'urgence et proposer ou déclencher, lorsque c'est autorisé, une mise en relation avec un professionnel. La Constitution de la RDC est notamment structurée en 229 articles dans la version coordonnée issue de 2006 et de la révision de 2011 ; elle doit donc être traitée comme une source juridique versionnée, pas comme un simple texte mis dans le prompt d'une IA. ([Dgrad][1])
+
+# 1. L'idée fondamentale : TESS n'est pas « une IA »
+
+C'est probablement la première chose que tu dois changer dans ta conception.
+
+Tu ne construis pas :
+
+```text
+             TESS
+              │
+          gros modèle IA
+              │
+           fait tout
+```
+
+Tu construis plutôt :
+
+```text
+                         TESS
+                          │
+                  ┌───────▼────────┐
+                  │ ORCHESTRATEUR  │
+                  └───────┬────────┘
+                          │
+       ┌──────────────────┼──────────────────┐
+       │                  │                  │
+    AGENTS              OUTILS            SERVICES
+       │                  │                  │
+       │                  │                  │
+   spécialisés        APIs/actions       applications
+```
+
+L'IA générale constitue le **cerveau conversationnel et de raisonnement**.
+
+Mais elle ne possède pas directement tous les pouvoirs.
+
+L'orchestrateur décide :
+
+> « Pour cette demande, quelles capacités dois-je mobiliser ? »
+
+---
+
+# 2. Ce qu'est réellement un agent TESS
+
+Un agent n'est pas simplement :
+
+> « une autre IA ».
+
+Un agent TESS doit être une **unité spécialisée avec un contrat clair**.
+
+Par exemple :
+
+### Emergency Agent
+
+Il sait :
+
+```text
+identifier une urgence
+classifier l'urgence
+collecter les informations nécessaires
+chercher le service compétent
+préparer une alerte
+suivre une intervention
+```
+
+Mais il ne sait pas :
+
+```text
+faire un paiement bancaire
+modifier une note universitaire
+contrôler une serrure
+```
+
+---
+
+# 3. Chaque agent possède une fiche
+
+C'est extrêmement important pour répondre à ta question :
+
+> « Comment l'orchestrateur saura que cet agent existe ? »
+
+Chaque agent doit être **enregistré dans un Agent Registry**.
+
+Par exemple :
+
+```text
+Agent Registry
+
+EmergencyAgent
+LegalAgent
+MedicalAgent
+NavigationAgent
+TrafficAgent
+UniversityAgent
+BankingAgent
+CommerceAgent
+HomeAgent
+CommunicationAgent
+WorkerAgent
+```
+
+Chaque agent possède une description structurée.
+
+---
+
+# 4. Exemple de fiche d'agent
+
+Imaginons :
+
+```text
+LEGAL_AGENT
+
+name:
+LegalAgent
+
+description:
+Analyse les problèmes juridiques en RDC.
+
+capabilities:
+- constitutional_questions
+- legal_information
+- legal_document_analysis
+- procedure_guidance
+- lawyer_referral
+
+jurisdiction:
+RDC
+
+risk_level:
+HIGH
+
+requires_human:
+certain_actions
+
+tools:
+- legal_search
+- legal_database
+- lawyer_directory
+
+can_call:
+CommunicationAgent
+HumanLegalOperator
+```
+
+C'est cette fiche qui permet à l'orchestrateur de savoir :
+
+> « Ah, j'ai un agent capable de résoudre cette partie. »
+
+---
+
+# 5. L'ORCHESTRATEUR NE CHERCHE PAS LES AGENTS AU HASARD
+
+Il fait une sorte de **capability matching**.
+
+Utilisateur :
+
+> « J'ai été victime d'un abus au travail, je veux savoir quoi faire et contacter quelqu'un. »
+
+TESS analyse :
+
+```text
+intent:
+legal_assistance
+
+entities:
+worker
+abuse
+employer
+
+jurisdiction:
+RDC
+
+risk:
+high
+```
+
+Puis :
+
+```text
+Required capabilities:
+
+legal_analysis
++
+case_assessment
++
+document_guidance
++
+professional_referral
++
+communication
+```
+
+L'orchestrateur cherche :
+
+```text
+LegalAgent
+CommunicationAgent
+```
+
+et éventuellement :
+
+```text
+HumanLegalOperator
+```
+
+---
+
+# 6. Et si aucun agent n'existe ?
+
+C'est très important.
+
+L'orchestrateur doit répondre :
+
+```text
+CAPABILITY CHECK
+
+legal_analysis       ✓
+communication        ✓
+medical              ✗
+```
+
+Il sait alors :
+
+> « Je n'ai pas de capacité médicale disponible. »
+
+Il ne doit surtout pas inventer :
+
+> « J'ai appelé le médecin. »
+
+Il doit dire :
+
+> « Je peux vous donner les informations disponibles, mais je n'ai actuellement aucune connexion autorisée avec ce service. »
+
+---
+
+# 7. Et si tu ajoutes un nouvel agent demain ?
+
+Tu n'es pas censé modifier toute TESS.
+
+Tu fais :
+
+```text
+NewAgent
+   ↓
+Registration
+   ↓
+Capability Declaration
+   ↓
+Security Validation
+   ↓
+Tool Registration
+   ↓
+Agent Registry
+   ↓
+Available to Orchestrator
+```
+
+Par exemple tu ajoutes :
+
+```text
+WeatherAgent
+```
+
+Il déclare :
+
+```text
+capabilities:
+weather_current
+weather_forecast
+weather_alert
+```
+
+L'orchestrateur le découvre automatiquement.
+
+---
+
+# 8. MAIS ATTENTION : un nouvel agent ne doit pas automatiquement avoir tous les pouvoirs
+
+C'est là qu'intervient le :
+
+# Permission Engine
+
+Exemple :
+
+```text
+NewAgent
+   ↓
+Security review
+   ↓
+Allowed capabilities
+   ↓
+Allowed tools
+   ↓
+Allowed data
+   ↓
+Allowed users
+```
+
+---
+
+# 9. Un agent possède des permissions
+
+Exemple :
+
+```text
+TrafficAgent
+
+CAN:
+✓ read traffic data
+✓ read road incidents
+✓ calculate routes
+
+CANNOT:
+✗ access banking
+✗ access medical records
+✗ send emergency alerts
+✗ control home devices
+```
+
+C'est fondamental.
+
+---
+
+# 10. Les agents doivent avoir un "scope"
+
+Imagine ton :
+
+```text
+BankingAgent
+```
+
+Il peut avoir :
+
+```text
+READ:
+balance
+transactions
+
+WRITE:
+payment_request
+
+SENSITIVE:
+transfer_money
+```
+
+Mais :
+
+```text
+transfer_money
+```
+
+requiert une confirmation supplémentaire.
+
+---
+
+# 11. L'orchestrateur devient donc un chef d'orchestre
+
+Imagine un véritable orchestre.
+
+```text
+                  USER
+                   │
+                   ▼
+             TESS CORE
+                   │
+                   ▼
+             ORCHESTRATOR
+                   │
+       ┌───────────┼─────────────┐
+       ▼           ▼             ▼
+    Legal       Medical       Communication
+       │           │             │
+       └───────────┼─────────────┘
+                   ▼
+                 RESULT
+```
+
+Mais il peut aussi faire du parallèle.
+
+---
+
+# 12. Exemple : incendie
+
+Utilisateur :
+
+> « Ma maison brûle ! »
+
+L'orchestrateur crée une mission :
+
+```text
+MISSION #TESS-92831
+
+priority:
+CRITICAL
+
+type:
+FIRE_EMERGENCY
+```
+
+Puis :
+
+```text
+1. LocationAgent
+2. EmergencyAgent
+3. CommunicationAgent
+```
+
+peuvent travailler presque simultanément.
+
+---
+
+# 13. Workflow
+
+```text
+USER
+ │
+ ▼
+Intent Detection
+ │
+ ▼
+Emergency Classification
+ │
+ ▼
+Policy Engine
+ │
+ ├── Critical? YES
+ │
+ ▼
+Emergency Workflow
+ │
+ ├── LocationAgent
+ ├── EmergencyAgent
+ └── CommunicationAgent
+```
+
+---
+
+# 14. Exemple concret
+
+LocationAgent :
+
+> Localisation confirmée.
+
+EmergencyAgent :
+
+> Incident classifié : incendie résidentiel.
+
+CommunicationAgent :
+
+> Service d'urgence disponible.
+
+Orchestrateur :
+
+> Transmettre ?
+
+Policy Engine :
+
+> Autorisé pour une alerte d'urgence selon le workflow configuré.
+
+Puis action.
+
+---
+
+# 15. TESS doit suivre l'état de la mission
+
+Par exemple :
+
+```text
+CREATED
+↓
+CLASSIFIED
+↓
+PLANNED
+↓
+AUTHORIZED
+↓
+EXECUTING
+↓
+CONTACTING_SERVICE
+↓
+ACKNOWLEDGED
+↓
+IN_PROGRESS
+↓
+RESOLVED
+```
+
+ou :
+
+```text
+FAILED
+```
+
+---
+
+# 16. Cela permet de gérer les appels
+
+Tu demandais :
+
+> « Comment TESS saura gérer les appels ? »
+
+Il faut créer un :
+
+# Communication Orchestrator
+
+Il ne faut pas laisser chaque agent gérer les appels directement.
+
+---
+
+# 17. Architecture des appels
+
+```text
+                  TESS
+                   │
+          Communication Agent
+                   │
+          Communication Engine
+                   │
+       ┌───────────┼────────────┐
+       │           │            │
+     Voice        SMS         Chat
+       │           │            │
+     Call        Message      Session
+```
+
+Ainsi tous les appels passent par une couche commune.
+
+---
+
+# 18. Exemple : victime + service
+
+Une personne dit :
+
+> « J'ai besoin d'aide, j'ai été victime d'un abus. »
+
+TESS peut identifier :
+
+```text
+LegalAgent
+SafetyAgent
+CommunicationAgent
+```
+
+Le workflow peut devenir :
+
+```text
+Utilisateur
+     │
+     ▼
+TESS
+     │
+     ├───────────────┐
+     ▼               ▼
+LegalAgent       SafetyAgent
+     │               │
+     └───────┬───────┘
+             ▼
+    CommunicationAgent
+```
+
+---
+
+# 19. Mais TESS ne doit pas automatiquement mettre deux personnes en communication
+
+Il faut un :
+
+# Call Policy Engine
+
+Il décide :
+
+```text
+Can TESS call person A?
+Can TESS call person B?
+Can TESS bridge them?
+Does A consent?
+Does B consent?
+Is this an emergency?
+Is recording allowed?
+Who can hear what?
+```
+
+---
+
+# 20. Trois modes d'appel
+
+Je créerais :
+
+### Mode 1 — TESS parle seul
+
+```text
+Utilisateur ↔ TESS
+```
+
+### Mode 2 — TESS appelle un tiers
+
+```text
+Utilisateur
+     │
+     ▼
+   TESS
+     │
+     ▼
+Service / personne
+```
+
+### Mode 3 — appel supervisé
+
+```text
+Utilisateur
+      ↕
+     TESS
+      ↕
+Professionnel
+```
+
+TESS peut alors coordonner la conversation selon les règles autorisées.
+
+---
+
+# 21. Mode conférence
+
+Tu peux également avoir :
+
+```text
+Utilisateur
+    │
+    ├──── TESS
+    │
+    ├──── Avocat
+    │
+    └──── Service
+```
+
+Mais il faut une gestion explicite des participants et des permissions.
+
+---
+
+# 22. TESS peut faire du "handoff"
+
+Exemple :
+
+TESS commence :
+
+> « Bonjour, je vous mets en relation avec le service juridique. »
+
+Puis :
+
+```text
+TESS
+ ↓
+Human professional
+```
+
+TESS peut quitter la conversation ou rester uniquement comme assistant technique si cela est autorisé.
+
+---
+
+# 23. TESS ne doit pas forcément parler en permanence
+
+C'est important.
+
+Tu peux avoir :
+
+### Assist mode
+
+TESS écoute et assiste.
+
+### Handoff mode
+
+TESS transmet à l'humain.
+
+### Silent mode
+
+TESS reste silencieux mais fournit des informations à l'opérateur.
+
+---
+
+# 24. Ton exemple juridique devient beaucoup plus intéressant
+
+Utilisateur :
+
+> « Mon employeur m'a fait quelque chose d'injuste. »
+
+TESS ne doit pas immédiatement :
+
+> « J'appelle un avocat. »
+
+Il doit d'abord faire une :
+
+# Legal Triage
+
+---
+
+# 25. Legal Triage
+
+TESS pose quelques questions pertinentes :
+
+```text
+Quel est le problème ?
+Quand est-ce arrivé ?
+Où ?
+Qui est impliqué ?
+Avez-vous des documents ?
+Y a-t-il une menace immédiate ?
+Êtes-vous en danger ?
+Avez-vous déjà contacté une institution ?
+```
+
+Puis il classe :
+
+```text
+INFORMATION
+PROCEDURAL
+DISPUTE
+URGENT
+CRITICAL
+```
+
+---
+
+# 26. Exemple 1
+
+Utilisateur :
+
+> « Mon employeur a oublié de me payer depuis trois jours. »
+
+TESS :
+
+```text
+LegalAgent
+```
+
+peut expliquer :
+
+> les informations générales disponibles et les démarches possibles.
+
+Pas forcément besoin d'appeler un avocat immédiatement.
+
+---
+
+# 27. Exemple 2
+
+Utilisateur :
+
+> « Mon employeur me menace physiquement. »
+
+L'orchestrateur détecte :
+
+```text
+legal
++
+safety
++
+potential emergency
+```
+
+Il peut activer :
+
+```text
+LegalAgent
+SafetyAgent
+EmergencyAgent
+CommunicationAgent
+```
+
+selon les circonstances et les services réellement disponibles.
+
+---
+
+# 28. Exemple 3
+
+Utilisateur :
+
+> « J'ai reçu une convocation judiciaire. Je ne comprends pas. »
+
+TESS :
+
+```text
+DocumentAgent
++
+LegalAgent
+```
+
+Le document est analysé.
+
+Puis :
+
+> « Je peux vous expliquer ce document et les démarches générales. Vu la nature de la procédure, une consultation avec un professionnel du droit peut être appropriée. »
+
+Puis :
+
+```text
+LawyerDirectory
+```
+
+---
+
+# 29. C'est là qu'un agent supplémentaire est utile
+
+Je créerais plusieurs agents juridiques plutôt qu'un énorme agent.
+
+### LegalKnowledgeAgent
+
+Comprendre les textes.
+
+### LegalTriageAgent
+
+Déterminer la catégorie du problème.
+
+### LegalDocumentAgent
+
+Analyser les documents.
+
+### LegalProcedureAgent
+
+Expliquer les démarches.
+
+### LawyerMatchingAgent
+
+Trouver un professionnel approprié.
+
+### LegalCommunicationAgent
+
+Organiser les communications.
+
+### HumanLegalReview
+
+Professionnel humain lorsque nécessaire.
+
+---
+
+# 30. Et l'orchestrateur les coordonne
+
+```text
+                   Legal request
+                         │
+                         ▼
+                  Legal Orchestrator
+                         │
+           ┌─────────────┼──────────────┐
+           ▼             ▼              ▼
+       Knowledge      Triage        Document
+           │             │              │
+           └─────────────┼──────────────┘
+                         ▼
+                  Procedure Agent
+                         │
+                         ▼
+                 Need professional?
+                    /         \
+                  NO           YES
+                  │             │
+               Advice       LawyerMatch
+                                │
+                                ▼
+                           Communication
+```
+
+---
+
+# 31. Et TESS doit avoir une "escalation matrix"
+
+Par exemple :
+
+| Situation                | TESS         | Agent spécialisé   | Humain            |
+| ------------------------ | ------------ | ------------------ | ----------------- |
+| Question générale        | ✅            | éventuellement     | ❌                 |
+| Explication d'une loi    | ✅            | LegalAgent         | ❌                 |
+| Document complexe        | ⚠️           | LegalDocumentAgent | éventuellement    |
+| Litige sérieux           | ⚠️           | LegalAgent         | recommandé        |
+| Représentation juridique | ❌            | ❌                  | ✅ avocat          |
+| Urgence                  | coordination | EmergencyAgent     | service compétent |
+
+C'est cette logique qui empêche TESS de dépasser ses compétences.
+
+---
+
+# 32. ET POUR LA CONSTITUTION CONGOLAISE ?
+
+Là, je te conseille **de ne surtout pas simplement entraîner le modèle sur "la Constitution"**.
+
+Il faut construire un :
+
+# TESS Legal Knowledge System
+
+---
+
+# 33. Il doit contenir plusieurs couches
+
+```text
+                    TESS LEGAL
+                        │
+       ┌────────────────┼────────────────┐
+       │                │                │
+ Constitution       Laws/Codes       Regulations
+       │                │                │
+       └────────────────┼────────────────┘
+                        │
+                   Jurisprudence
+                        │
+                   Procedures
+                        │
+                  Institutions
+```
+
+---
+
+# 34. La Constitution devient une source versionnée
+
+Tu dois conserver :
+
+```text
+document_id
+title
+article
+version
+date_effective
+source
+publication
+status
+```
+
+Par exemple :
+
+```text
+Constitution
+Article 12
+Version X
+Effective date
+Official source
+```
+
+La Constitution coordonnée issue du texte de 2006 et de la modification de 2011 est disponible via des sources institutionnelles/juridiques, notamment la Cour de cassation et le Journal officiel. ([Cour de Cassation][2])
+
+---
+
+# 35. TESS doit distinguer plusieurs types de sources
+
+C'est essentiel.
+
+```text
+CONSTITUTION
+LOI
+ORDONNANCE
+DÉCRET
+ARRÊTÉ
+RÈGLEMENT
+JURISPRUDENCE
+PROCÉDURE
+DOCUMENT ADMINISTRATIF
+```
+
+Et surtout :
+
+> **source officielle > source secondaire.**
+
+---
+
+# 36. RAG juridique
+
+TESS doit utiliser une architecture de type :
+
+# Retrieval-Augmented Generation
+
+L'utilisateur demande :
+
+> « Que dit la Constitution sur X ? »
+
+TESS :
+
+```text
+Question
+ ↓
+Legal Search
+ ↓
+Relevant articles
+ ↓
+Relevant legal sources
+ ↓
+Date/version check
+ ↓
+LLM
+ ↓
+Answer + citations
+```
+
+---
+
+# 37. Il doit répondre avec les sources
+
+Par exemple :
+
+> « Selon l'article X de la Constitution... »
+
+Puis :
+
+> Source : Constitution de la RDC, version applicable.
+
+Ce système est beaucoup plus fiable qu'une IA qui récite de mémoire.
+
+---
+
+# 38. Et surtout : détection des changements
+
+Imagine qu'une loi soit modifiée.
+
+Tu dois avoir :
+
+```text
+Legal Monitoring
+       ↓
+New legal publication
+       ↓
+Change detection
+       ↓
+Version update
+       ↓
+Impact analysis
+       ↓
+Knowledge index update
+```
+
+---
+
+# 39. TESS pourrait même savoir :
+
+> « Cette règle a été modifiée depuis votre précédent dossier. »
+
+C'est extrêmement puissant.
+
+---
+
+# 40. MAIS il faut une validation juridique
+
+Une modification juridique ne doit pas automatiquement devenir :
+
+> « vérité TESS »
+
+sans contrôle.
+
+Pipeline :
+
+```text
+New legal source
+ ↓
+Ingestion
+ ↓
+Validation
+ ↓
+Legal metadata
+ ↓
+Indexing
+ ↓
+Publication
+```
+
+---
+
+# 41. L'orchestrateur doit aussi connaître les outils
+
+Ce n'est pas uniquement :
+
+```text
+Agents
+```
+
+Il y a :
+
+# Agents + Tools + Services
+
+---
+
+# 42. Exemple
+
+LegalAgent possède :
+
+```text
+tools:
+search_law
+read_article
+compare_versions
+find_procedure
+search_lawyers
+```
+
+BankingAgent :
+
+```text
+tools:
+get_balance
+list_transactions
+create_payment_request
+```
+
+CommerceAgent :
+
+```text
+tools:
+search_products
+add_to_cart
+checkout
+```
+
+---
+
+# 43. Tes DEUX applications externes
+
+Pour ton cas, je considérerais :
+
+```text
+TESS
+ │
+ ├── Banking App
+ │
+ └── E-commerce App
+```
+
+comme des **systèmes externes**, pas comme de simples agents.
+
+---
+
+# 44. TESS ne doit pas directement manipuler leur base de données
+
+Mauvaise architecture :
+
+```text
+TESS
+ ↓
+Bank database
+```
+
+Bonne architecture :
+
+```text
+TESS
+ ↓
+Banking Integration API
+ ↓
+Banking Application
+ ↓
+Bank database
+```
+
+---
+
+# 45. Même chose pour l'e-commerce
+
+```text
+TESS
+ ↓
+Commerce API
+ ↓
+E-commerce App
+ ↓
+Commerce database
+```
+
+---
+
+# 46. L'orchestrateur possède un catalogue des intégrations
+
+```text
+Integration Registry
+
+BankingIntegration
+CommerceIntegration
+UniversityIntegration
+HospitalIntegration
+MapsIntegration
+```
+
+Chaque intégration décrit :
+
+```text
+available_operations
+permissions
+authentication
+risk
+rate_limits
+```
+
+---
+
+# 47. Exemple : acheter une chaussure à moins de 5 $
+
+Utilisateur :
+
+> « TESS, cherche-moi des chaussures à moins de 5 $. »
+
+Orchestrateur :
+
+```text
+intent = product_search
+budget = 5$
+```
+
+Il appelle :
+
+```text
+CommerceAgent
+```
+
+qui utilise :
+
+```text
+CommerceAPI.searchProducts()
+```
+
+---
+
+# 48. TESS trouve :
+
+```text
+Produit A
+$3.80
+
+Produit B
+$4.50
+```
+
+Il te demande :
+
+> « Voici les résultats. Voulez-vous ajouter le produit A au panier ? »
+
+---
+
+# 49. Si tu dis :
+
+> « Oui. »
+
+L'orchestrateur fait :
+
+```text
+CommerceAgent
+ ↓
+addToCart
+```
+
+Puis :
+
+> « Voulez-vous acheter maintenant ? »
+
+---
+
+# 50. Si tu dis oui
+
+Le niveau de risque augmente :
+
+```text
+SEARCH
+↓
+CART
+↓
+PURCHASE
+↓
+PAYMENT
+```
+
+Le Policy Engine intervient.
+
+---
+
+# 51. Payment
+
+```text
+CommerceAgent
+      ↓
+Payment Request
+      ↓
+Banking Integration
+      ↓
+Security Policy
+      ↓
+User Confirmation
+      ↓
+PIN / biometric
+      ↓
+Bank
+```
+
+TESS ne connaît pas nécessairement ton PIN bancaire.
+
+C'est l'application bancaire ou son mécanisme sécurisé qui doit effectuer la vérification.
+
+---
+
+# 52. C'est pareil pour toutes les applications
+
+Tu dois avoir un concept central :
+
+# Tool Contract
+
+Chaque outil déclare :
+
+```text
+name
+description
+inputs
+outputs
+permissions
+risk
+authentication
+side_effects
+```
+
+---
+
+# 53. Exemple
+
+```text
+buy_product
+
+risk:
+HIGH
+
+side_effect:
+YES
+
+requires_confirmation:
+YES
+
+requires_payment_authentication:
+YES
+```
+
+L'orchestrateur voit :
+
+> « Je peux utiliser cet outil, mais je dois demander confirmation. »
+
+---
+
+# 54. Maintenant imagine que tu ajoutes une nouvelle application
+
+Demain tu construis :
+
+```text
+TESS Transport App
+```
+
+Tu ajoutes :
+
+```text
+TransportIntegration
+```
+
+avec :
+
+```text
+search_bus
+book_ticket
+cancel_ticket
+track_bus
+```
+
+TESS n'a pas besoin de réécrire son cerveau.
+
+Le registry lui dit :
+
+```text
+NEW CAPABILITY AVAILABLE
+```
+
+---
+
+# 55. Architecture dynamique
+
+C'est exactement ce que tu veux pour faire évoluer TESS.
+
+```text
+              TESS ORCHESTRATOR
+                      │
+              CAPABILITY REGISTRY
+                      │
+       ┌──────────────┼───────────────┐
+       │              │               │
+     Agents         Tools        Integrations
+       │              │               │
+   LegalAgent      searchLaw       Banking
+   MedicalAgent    searchMap      Commerce
+   TrafficAgent    sendMessage    University
+   HomeAgent       call           Hospital
+```
+
+---
+
+# 56. TESS doit également connaître l'état de chaque agent
+
+Par exemple :
+
+```text
+LegalAgent
+ONLINE
+
+MedicalAgent
+ONLINE
+
+BankingAgent
+DEGRADED
+
+HospitalIntegration
+OFFLINE
+```
+
+---
+
+# 57. Health Registry
+
+Chaque agent expose un état :
+
+```text
+health
+availability
+latency
+version
+load
+```
+
+L'orchestrateur peut donc décider :
+
+> « HospitalAgent est indisponible. Je ne l'utilise pas. »
+
+---
+
+# 58. Agent versioning
+
+Si tu déploies :
+
+```text
+LegalAgent v1
+```
+
+puis :
+
+```text
+LegalAgent v2
+```
+
+tu dois pouvoir revenir à :
+
+```text
+v1
+```
+
+si v2 pose problème.
+
+---
+
+# 59. A/B testing
+
+À terme :
+
+```text
+Agent v1 → 50 %
+Agent v2 → 50 %
+```
+
+pour tester les performances.
+
+Mais pour les domaines critiques, il faut des règles beaucoup plus strictes qu'un simple A/B test produit.
+
+---
+
+# 60. AGENT-TO-AGENT
+
+Tu voulais également :
+
+> « une conversation entre agents dans l'application ».
+
+Oui.
+
+Mais ne fais pas simplement :
+
+```text
+Agent A parle
+Agent B parle
+Agent C parle
+...
+```
+
+sinon tu vas créer une cacophonie.
+
+---
+
+# 61. Il faut un protocole
+
+Par exemple :
+
+```text
+TASK
+QUESTION
+PROPOSAL
+EVIDENCE
+RESULT
+REQUEST
+HANDOFF
+ERROR
+```
+
+---
+
+# 62. Exemple
+
+EmergencyAgent :
+
+> Mission : incendie résidentiel.
+
+LocationAgent :
+
+> Position confirmée.
+
+EmergencyAgent :
+
+> Besoin du service d'urgence compétent.
+
+DirectoryAgent :
+
+> Service X disponible.
+
+CommunicationAgent :
+
+> Canal téléphonique disponible.
+
+Orchestrator :
+
+> Exécuter le workflow.
+
+---
+
+# 63. Les agents doivent avoir une mémoire de mission
+
+Chaque mission possède :
+
+```text
+mission_id
+user_id
+goal
+context
+tasks
+results
+errors
+permissions
+actions
+status
+```
+
+---
+
+# 64. Exemple :
+
+```text
+MISSION #8892
+
+Goal:
+Obtenir assistance médicale
+
+Tasks:
+✓ location
+✓ symptoms collection
+✓ hospital search
+✓ availability check
+□ communication
+□ follow-up
+```
+
+---
+
+# 65. Cela évite que les agents répètent le travail
+
+MedicalAgent ne recommence pas :
+
+> « Où êtes-vous ? »
+
+si LocationAgent a déjà obtenu une localisation autorisée.
+
+---
+
+# 66. CONTEXT BUS
+
+Tous les agents ne doivent pas voir toutes les informations.
+
+Le contexte doit être partagé selon les permissions.
+
+Exemple :
+
+```text
+LocationAgent
+→ position
+
+MedicalAgent
+→ symptômes nécessaires
+
+BankingAgent
+→ informations bancaires autorisées
+
+LegalAgent
+→ informations juridiques pertinentes
+```
+
+---
+
+# 67. TESS doit appliquer le principe du "minimum nécessaire"
+
+Un agent reçoit :
+
+> **ce dont il a besoin pour accomplir sa tâche, rien de plus.**
+
+C'est particulièrement important pour ton projet.
+
+---
+
+# 68. COMMENT L'ORCHESTRATEUR DÉCIDE ?
+
+Tu peux concevoir une pipeline :
+
+```text
+1. Speech/Text Input
+        ↓
+2. Intent Detection
+        ↓
+3. Entity Extraction
+        ↓
+4. Context Retrieval
+        ↓
+5. Risk Classification
+        ↓
+6. Capability Discovery
+        ↓
+7. Agent Selection
+        ↓
+8. Plan Generation
+        ↓
+9. Policy Validation
+        ↓
+10. User Confirmation if needed
+        ↓
+11. Execution
+        ↓
+12. Monitoring
+        ↓
+13. Result Verification
+        ↓
+14. Response
+        ↓
+15. Audit
+```
+
+**C'est ça, ton véritable moteur TESS.**
+
+---
+
+# 69. Et si l'utilisateur dit simplement :
+
+> « TESS, aide-moi. »
+
+Il ne sait pas encore quoi faire.
+
+Il peut demander :
+
+> « Bien sûr. Que souhaitez-vous faire ? »
+
+Ou utiliser le contexte si celui-ci est explicitement disponible et pertinent.
+
+---
+
+# 70. Et si la phrase est ambiguë ?
+
+> « Appelle Paul. »
+
+TESS doit savoir :
+
+```text
+quel Paul ?
+```
+
+S'il en connaît plusieurs :
+
+> « J'ai deux contacts nommés Paul. Lequel voulez-vous appeler ? »
+
+---
+
+# 71. Et si l'utilisateur dit :
+
+> « Appelle l'hôpital. »
+
+Il doit déterminer :
+
+```text
+quel hôpital ?
+pourquoi ?
+urgence ?
+localisation ?
+```
+
+Puis choisir le workflow.
+
+---
+
+# 72. Et si plusieurs agents sont nécessaires ?
+
+L'orchestrateur crée un plan.
+
+Par exemple :
+
+```text
+TASK 1
+Find location
+
+TASK 2
+Find nearest appropriate hospital
+
+TASK 3
+Determine communication channel
+
+TASK 4
+Contact hospital
+
+TASK 5
+Tell user result
+```
+
+Certaines tâches peuvent être parallèles.
+
+---
+
+# 73. PARALLÈLE
+
+```text
+             TASK
+              │
+      ┌───────┼────────┐
+      ▼       ▼        ▼
+Location  Hospital  Directory
+      │       │        │
+      └───────┼────────┘
+              ▼
+         Communication
+```
+
+---
+
+# 74. SÉQUENTIEL
+
+Certaines tâches doivent attendre.
+
+```text
+Identity verification
+       ↓
+Permission
+       ↓
+Payment
+       ↓
+Confirmation
+```
+
+---
+
+# 75. L'orchestrateur doit donc construire un DAG
+
+À grande échelle, tu peux représenter une mission comme un :
+
+# Directed Acyclic Graph
+
+Exemple :
+
+```text
+             START
+               │
+        ┌──────┴──────┐
+        ▼             ▼
+    Location       Product
+        │             │
+        └──────┬──────┘
+               ▼
+          Confirmation
+               │
+               ▼
+             Payment
+```
+
+---
+
+# 76. SI UN AGENT ÉCHOUE
+
+Exemple :
+
+```text
+HospitalAgent
+      ↓
+ERROR
+```
+
+L'orchestrateur peut chercher :
+
+```text
+Alternative HospitalAgent
+```
+
+ou :
+
+```text
+Human Operator
+```
+
+ou :
+
+```text
+Alternative Communication Channel
+```
+
+---
+
+# 77. TESS doit avoir un "Failure Manager"
+
+Il gère :
+
+```text
+timeout
+API unavailable
+agent unavailable
+invalid response
+permission denied
+network failure
+service overload
+```
+
+---
+
+# 78. Et surtout : l'IA doit vérifier le résultat
+
+Ne fais pas :
+
+```text
+Agent dit "appel effectué"
+↓
+TESS croit l'agent
+```
+
+Il faut :
+
+```text
+Action requested
+↓
+Tool execution
+↓
+Tool receipt
+↓
+Verification
+↓
+Success
+```
+
+---
+
+# 79. Exemple
+
+CommunicationAgent :
+
+> « Appel effectué. »
+
+Mais l'API dit :
+
+```text
+status = failed
+```
+
+TESS doit répondre :
+
+> « L'appel n'a pas abouti. »
+
+Pas :
+
+> « Votre appel a été effectué. »
+
+---
+
+# 80. C'est ici que TESS devient vraiment sérieux
+
+Tu construis en réalité un :
+
+# Agent Operating System
+
+Pas simplement une application.
+
+Il possède :
+
+```text
+Agent Registry
+Tool Registry
+Integration Registry
+Policy Engine
+Permission Engine
+Workflow Engine
+Memory
+Event Bus
+Communication Engine
+Audit Engine
+Observability
+Human Escalation
+```
+
+---
+
+# 81. Et plus TESS grandit...
+
+Tu peux ajouter :
+
+```text
+WeatherAgent
+AgricultureAgent
+EducationAgent
+EmploymentAgent
+TransportAgent
+TourismAgent
+DisasterAgent
+DocumentAgent
+TranslationAgent
+AccessibilityAgent
+NewsAgent
+BusinessAgent
+PublicServiceAgent
+```
+
+sans refaire tout TESS.
+
+---
+
+# 82. Mais il faut éviter 1 000 agents inutiles
+
+Ton système doit avoir une règle :
+
+> **Créer un agent seulement lorsqu'une capacité spécialisée, une responsabilité, des permissions ou un cycle de vie distinct justifie sa séparation.**
+
+Sinon tu obtiens :
+
+```text
+Agent1
+Agent2
+Agent3
+...
+Agent300
+```
+
+qui font pratiquement la même chose.
+
+---
+
+# 83. L'évolution idéale de TESS
+
+Je vois ton projet évoluer comme ça :
+
+### Étape 1
+
+```text
+Assistant IA
+```
+
+↓
+
+### Étape 2
+
+```text
+Assistant + outils
+```
+
+↓
+
+### Étape 3
+
+```text
+Assistant + agents spécialisés
+```
+
+↓
+
+### Étape 4
+
+```text
+Orchestrateur multi-agents
+```
+
+↓
+
+### Étape 5
+
+```text
+Plateforme d'intégrations
+```
+
+↓
+
+### Étape 6
+
+```text
+Infrastructure de services citoyens
+```
+
+↓
+
+### Étape 7
+
+```text
+City Intelligence Platform
+```
+
+---
+
+# 84. Et là, ton idée de Goma devient très intéressante
+
+TESS pourrait progressivement construire un :
+
+# Goma Knowledge Graph
+
+Pas seulement :
+
+> « Google Maps dit qu'il y a ça. »
+
+Mais :
+
+```text
+Lieu
+ ├── nom officiel
+ ├── nom local
+ ├── ancien nom
+ ├── propriétaire/commerçant si données publiques et autorisées
+ ├── catégorie
+ ├── photos
+ ├── routes
+ ├── points de repère
+ ├── horaires
+ ├── contacts
+ ├── événements
+ └── sources
+```
+
+---
+
+# 85. Et les photos que tu évoquais
+
+TESS pourrait avoir un :
+
+# Visual Geolocation Agent
+
+Il compare :
+
+```text
+photo
++
+landmarks
++
+architecture
++
+road geometry
++
+local POIs
++
+user-provided information
+```
+
+pour proposer une localisation.
+
+Mais il doit fournir un **niveau de confiance**, pas prétendre connaître exactement l'endroit lorsque les preuves sont insuffisantes.
+
+---
+
+# 86. TESS doit connaître les noms locaux
+
+C'est justement là que ton idée peut devenir meilleure qu'une carte classique.
+
+Par exemple :
+
+```text
+Nom officiel
+     +
+Nom populaire
+     +
+Nom utilisé par les habitants
+     +
+Point de repère
+```
+
+Ainsi quelqu'un peut dire :
+
+> « Amène-moi derrière telle boutique, près de tel endroit que les habitants appellent X. »
+
+TESS peut rechercher plusieurs représentations du même lieu.
+
+---
+
+# 87. LA CONNAISSANCE JURIDIQUE DOIT SUIVRE LE MÊME PRINCIPE
+
+TESS ne doit pas simplement :
+
+> « connaître la Constitution ».
+
+Il doit construire une **Legal Knowledge Graph** :
+
+```text
+Constitution
+    │
+    ├── Article
+    │
+    ├── Institution
+    │
+    ├── Droit
+    │
+    └── Principe
+         │
+         ▼
+       Loi
+         │
+         ▼
+       Décret
+         │
+         ▼
+     Procédure
+         │
+         ▼
+      Institution
+```
+
+---
+
+# 88. Donc si tu demandes :
+
+> « Quels sont mes droits ? »
+
+TESS recherche :
+
+```text
+Question
+ ↓
+Legal Knowledge Graph
+ ↓
+Articles pertinents
+ ↓
+Lois pertinentes
+ ↓
+Règles/procédures
+ ↓
+Sources
+ ↓
+Réponse
+```
+
+---
+
+# 89. Et si tu demandes :
+
+> « Est-ce que ce que mon professeur a fait est légal ? »
+
+TESS ne doit pas répondre immédiatement :
+
+> « Oui/non. »
+
+Il doit analyser :
+
+```text
+faits
+↓
+juridiction
+↓
+règles applicables
+↓
+exceptions
+↓
+preuves disponibles
+↓
+incertitudes
+```
+
+puis :
+
+> « Voici ce que les textes semblent prévoir, voici les éléments qui manquent et voici quand une consultation juridique devient pertinente. »
+
+---
+
+# 90. C'est ce qui fera la différence
+
+Le TESS que tu imagines ne doit pas être :
+
+> **un super chatbot qui prétend tout savoir.**
+
+Il doit être :
+
+> **un système capable de savoir ce qu'il sait, ce qu'il ne sait pas, quel agent possède la capacité nécessaire, quelles données peuvent être utilisées, quelle action est autorisée, quand demander confirmation et quand passer la main à un humain.**
+
+C'est ça qui peut transformer ton idée en véritable architecture de plateforme.
+
+---
+
+## 🧠 La formule complète de TESS
+
+Je résumerais ton architecture ainsi :
+
+```text
+                         TESS
+                          │
+                    VOICE / CHAT
+                          │
+                          ▼
+                 ┌─────────────────┐
+                 │   ORCHESTRATOR  │
+                 └────────┬────────┘
+                          │
+       ┌──────────────────┼───────────────────┐
+       ▼                  ▼                   ▼
+  CAPABILITY           CONTEXT             POLICY
+  REGISTRY              ENGINE              ENGINE
+       │                  │                   │
+       └──────────────────┼───────────────────┘
+                          ▼
+                    PLAN / WORKFLOW
+                          │
+              ┌───────────┼────────────┐
+              ▼           ▼            ▼
+            AGENT       AGENT         AGENT
+              │           │            │
+              └───────────┼────────────┘
+                          ▼
+                    TOOL REGISTRY
+                          │
+        ┌─────────────────┼─────────────────┐
+        ▼                 ▼                 ▼
+      APIs             SERVICES          DEVICES
+        │                 │                 │
+     Banque          Université         Maison
+     Commerce        Hôpital            IoT
+     Maps             Justice           etc.
+                          │
+                          ▼
+                    VERIFICATION
+                          │
+                          ▼
+                       AUDIT
+                          │
+                          ▼
+                      RESPONSE
+```
+
+Et pour ton idée juridique :
+
+```text
+                    Legal Request
+                          │
+                          ▼
+                    Legal Triage
+                          │
+          ┌───────────────┼────────────────┐
+          ▼               ▼                ▼
+   Legal Knowledge   Document Agent   Procedure Agent
+          │               │                │
+          └───────────────┼────────────────┘
+                          ▼
+                  Risk / Complexity
+                          │
+               ┌──────────┴──────────┐
+               ▼                     ▼
+        General guidance        Professional needed
+               │                     │
+               │                     ▼
+               │              Lawyer Matching
+               │                     │
+               │                     ▼
+               │               Communication
+               │                     │
+               └──────────┬──────────┘
+                          ▼
+                    Human Review
+                    when required
+```
+
+**Et oui : je mettrais un véritable `Legal Triage Agent` dans TESS.** Il serait précisément chargé de déterminer si la demande relève d'une simple information, d'une démarche administrative, d'un problème nécessitant une analyse juridique plus poussée ou d'une situation où une orientation vers un professionnel est appropriée.
+
+Enfin, pour la connaissance du droit congolais, je construirais une base **versionnée, sourcée et mise à jour**, couvrant progressivement Constitution, lois, codes, règlements, jurisprudence et procédures, avec la source et la date de chaque information. La Cour de cassation publie déjà un ensemble de textes légaux et réglementaires, ce qui donne une piste de sources institutionnelles à intégrer. ([Cour de Cassation][3])
+
+**C'est cette architecture qui permettrait à TESS d'accueillir progressivement ton application bancaire, ton application e-commerce, les services universitaires, les services médicaux, la domotique, les services d'urgence, les services juridiques et les autres modules sans transformer le système en un énorme programme impossible à maintenir.**
+
+[1]: https://www.dgrad.gouv.cd/wp-content/uploads/2022/01/Constitution-de-la-RDC.pdf?utm_source=chatgpt.com "Journal Officiel Numéro spécial 5 février 2011 – Constitution de la République Démocratique du Congo"
+[2]: https://cassation.cd/textes-legaux/constitution-rdc?utm_source=chatgpt.com "Cour de Cassation - République Démocratique du Congo"
+[3]: https://cassation.cd/textes-legaux?category=textes-reglementaires&utm_source=chatgpt.com "Cour de Cassation - République Démocratique du Congo"

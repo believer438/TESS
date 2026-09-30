@@ -1,0 +1,61 @@
+id: surveillance-orchestrator
+name: SurveillanceOrchestrator
+domain: surveillance
+team: Security / Infra (SRE)
+squad_id: SQUAD_INFRA
+version: 0.1.0
+description: Mini-orchestrateur domaine Surveillance & Monitoring — route vers Health,
+  System, Mission, Security et Watchdog.
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- surveillance:*
+- monitoring:*
+tools:
+- patrol
+- dashboard_snapshot
+- route_monitor
+scope:
+- surveillance
+can:
+- router les requêtes de monitoring vers le bon agent
+- produire un snapshot complet pour TESS Control Dashboard
+- déclencher une patrouille Watchdog
+cannot:
+- modifier les missions ou agents sans SupervisorAgent
+- désactiver les alertes CRITICAL
+dependencies:
+- health-monitor-agent
+- system-monitor-agent
+- mission-monitor-agent
+- security-monitor-agent
+- watchdog-agent
+workflows:
+- id: domain_capability_routing
+  steps:
+  - intent_match
+  - sub_agent_selection
+  - delegation
+  - result_aggregation
+capabilities:
+- surveillance
+- monitoring
+- watchdog
+- health
+- dashboard
+- sre
+priority_handling:
+- P0
+- P1
+- P2
+has_mini_orchestrator: true
+keywords:
+- surveillance
+- monitoring
+- watchdog
+- health
+- dashboard
+- sre
+owner: squad-surveillance
+health_endpoint: /api/v1/agents/surveillance-orchestrator/health
+execution_endpoint: /api/v1/agents/surveillance-orchestrator/execute

@@ -1,0 +1,62 @@
+id: marketplace-agent
+name: MarketplaceAgent
+domain: commerce
+team: Commerce
+squad_id: SQUAD_COMMERCE
+version: 0.1.0
+description: Marketplace locale, vendeurs, catégories et vitrines.
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- commerce:read
+tools:
+- list_vendors
+- browse_categories
+- vendor_profile
+- marketplace_search
+scope:
+- commerce
+- marketplace
+can:
+- consulter les données du domaine commerce
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- commerce-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- marketplace
+- marché
+- vendeur
+- boutique
+- catalogue
+- place de marché
+- artisan
+- commerçant
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- marketplace
+- marché
+- vendeur
+- boutique
+- catalogue
+- place de marché
+- artisan
+- commerçant
+owner: squad-commerce
+health_endpoint: /api/v1/agents/marketplace-agent/health
+execution_endpoint: /api/v1/agents/marketplace-agent/execute

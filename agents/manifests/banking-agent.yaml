@@ -1,0 +1,62 @@
+id: banking-agent
+name: BankingAgent
+domain: finance
+team: Integrations / Finance
+squad_id: SQUAD_INTEGRATIONS
+version: 0.1.0
+description: Consultation soldes, transactions et historique bancaire (mock).
+status: ENABLED
+risk_level: HIGH
+permissions:
+- banking:read
+tools:
+- check_balance
+- transfer_funds
+- payment_history
+- account_info
+scope:
+- finance
+- banking
+can:
+- consulter les données du domaine finance
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- finance-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- banque
+- banking
+- solde
+- compte
+- virement
+- transaction
+- historique
+- épargne
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- banque
+- banking
+- solde
+- compte
+- virement
+- transaction
+- historique
+- épargne
+owner: squad-finance
+health_endpoint: /api/v1/agents/banking-agent/health
+execution_endpoint: /api/v1/agents/banking-agent/execute

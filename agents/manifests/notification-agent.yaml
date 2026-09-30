@@ -1,0 +1,62 @@
+id: notification-agent
+name: NotificationAgent
+domain: communication
+team: Voice / Communication
+squad_id: SQUAD_VOICE
+version: 0.1.0
+description: Notifications push, email et alertes in-app.
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- communication:notify
+tools:
+- push_notification
+- send_email
+- notification_preferences
+- notification_status
+scope:
+- communication
+- notifications
+can:
+- consulter les données du domaine communication
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- communication-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- notification
+- alerte
+- push
+- email
+- rappel
+- notifier
+- avertissement
+- informer
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- notification
+- alerte
+- push
+- email
+- rappel
+- notifier
+- avertissement
+- informer
+owner: squad-communication
+health_endpoint: /api/v1/agents/notification-agent/health
+execution_endpoint: /api/v1/agents/notification-agent/execute

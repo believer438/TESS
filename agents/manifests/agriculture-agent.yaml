@@ -1,0 +1,75 @@
+id: agriculture-agent
+name: AgricultureAgent
+domain: agriculture
+team: Domain Experts
+squad_id: SQUAD_DOMAIN
+version: 0.1.0
+description: Conseils agricoles, cultures, saisons et alertes météo agricoles pour
+  la région de Goma (Phase 0 — information uniquement).
+status: ENABLED
+risk_level: LOW
+permissions:
+- agriculture:read
+- agriculture:advise
+tools:
+- crop_calendar
+- weather_agri
+- soil_info
+- market_prices
+scope:
+- agriculture
+- rural
+- weather
+can:
+- fournir des informations agricoles générales
+- croiser météo locale et calendrier cultural
+- orienter vers des sources agricoles autorisées
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- policy-engine
+- permission-engine
+- audit-agent
+workflows:
+- id: crop_advisory
+  steps:
+  - intent
+  - weather_lookup
+  - calendar_match
+  - response
+capabilities:
+- agriculture
+- ferme
+- culture
+- récolte
+- semis
+- plantation
+- élevage
+- champ
+- saison
+- engrais
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- agriculture
+- ferme
+- culture
+- récolte
+- semis
+- plantation
+- élevage
+- champ
+- saison
+- engrais
+owner: squad-agriculture
+health_endpoint: /api/v1/agents/agriculture-agent/health
+execution_endpoint: /api/v1/agents/agriculture-agent/execute
+spec_source: agents/specs/agriculture-agent.yaml

@@ -1,0 +1,64 @@
+id: fraud-detection-agent
+name: FraudDetectionAgent
+domain: finance
+team: Integrations / Finance
+squad_id: SQUAD_INTEGRATIONS
+version: 0.1.0
+description: Analyse risque fraude, alertes et blocage préventif.
+status: ENABLED
+risk_level: CRITICAL
+permissions:
+- fraud:read
+- fraud:alert
+tools:
+- analyze_transaction_risk
+- fraud_alert
+- block_suspicious_activity
+- fraud_report
+scope:
+- finance
+- fraud
+- security
+can:
+- consulter les données du domaine finance
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- finance-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- fraude
+- fraud
+- suspicion
+- arnaque
+- blocage
+- alerte fraude
+- transaction suspecte
+- sécurité bancaire
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- fraude
+- fraud
+- suspicion
+- arnaque
+- blocage
+- alerte fraude
+- transaction suspecte
+- sécurité bancaire
+owner: squad-finance
+health_endpoint: /api/v1/agents/fraud-detection-agent/health
+execution_endpoint: /api/v1/agents/fraud-detection-agent/execute

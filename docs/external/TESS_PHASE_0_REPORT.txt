@@ -1,0 +1,87 @@
+TESS — RAPPORT DE LIVRAISON PHASE 0
+====================================
+
+Date : 2026-09-23
+Périmètre : architecture only, sans frontend et sans opérations métier réelles.
+
+SOURCE LUE
+----------
+- attached_assets/TESS_—_Master_Architecture,_Engineering_Specification_&_Build__1790185084964.pdf
+  (64 pages, même contenu que la copie 1790183978649)
+- artifacts/TESS/attached_assets/*.txt
+- structure et fichiers existants de artifacts/TESS/
+
+LIVRABLES CRÉÉS OU RENFORCÉS
+-----------------------------
+- AGENTS.md : règles de sécurité, frontières, ajout d'agents/intégrations et checks.
+- packages/contracts/python/tess_contracts : contrats Pydantic versionnés.
+- packages/contracts/schemas : JSON Schemas agent/tool.
+- database/migrations/0003_phase0_platform.sql + rollback :
+  profils, devices, sessions, consentements, permissions, policies,
+  approvals, santé agents, tool calls, intégration requests, outbox, DLQ,
+  partitions de mémoire.
+- services/api-gateway : frontière FastAPI santé/readiness/contract-only.
+- services/ai-gateway : frontière provider-neutral, aucune inférence réelle.
+- workers/runtime : cycle de vie et arrêt propre, aucun job faussement terminé.
+- infrastructure/docker/Dockerfile.python-service.
+- infrastructure/docker/compose.phase0.yml :
+  PostgreSQL, Redis, API Gateway, AI Gateway et worker séparés.
+- docs/architecture/phase-0-system.md
+- docs/security/phase-0-controls.md
+- docs/database/phase-0-data-model.md
+- docs/operations/phase-0-runbook.md
+- docs/adr/ADR-011-phase0-contract-first.md
+- infrastructure/ci-cd/phase0-contracts.yml
+- tests/python/test_phase0_contracts.py
+
+GARDE-FOUS APPLIQUÉS
+--------------------
+- mode externe MOCK dans le template ; aucun secret réel ajouté.
+- auth dev bypass désactivé par défaut dans .env.example.
+- les payloads partagés refusent les champs de secret connus.
+- les tools à effet de bord exigent une confirmation.
+- les routes métier répondent 501 en phase 0.
+- aucune confirmation bancaire, médicale, juridique, d'urgence, d'appel ou
+  d'achat n'est simulée comme réelle.
+- le frontend n'a pas été codé ou modifié dans cette phase.
+
+CE QUI N'EST PAS PRÉTENDU COMME TERMINÉ
+---------------------------------------
+- authentification production, OIDC/MFA et rotation KMS réellement branchés ;
+- TESS Core complet et persistance ORM complète ;
+- queue durable, retries distribués et DLQ branchée à un broker ;
+- appels de modèles IA, RAG, vision, voix, embeddings ou fournisseurs ;
+- agents métier actifs ;
+- intégrations bancaires, e-commerce, hôpital, télécom ou urgence ;
+- données géographiques publiées ou vérité juridique ;
+- disaster recovery testé, SLO/RPO/RTO certifiés ;
+- tests de pénétration, charge, chaos et restauration.
+
+PROCHAINE PHASE RECOMMANDÉE
+---------------------------
+Phase 1 — TESS Core : identity, users, profiles, organizations, sessions,
+conversations, missions, tasks, events, notifications, permissions, policies,
+audit et approvals. Chaque module doit consommer les contrats de Phase 0,
+ajouter ses tests, ses logs, ses permissions et sa stratégie de rollback avant
+d'activer la moindre action externe.
+
+VALIDATION EFFECTUÉE
+---------------------
+- `python -m compileall -q packages services workers` : OK
+- `python -m pytest tests/python/test_phase0_contracts.py -q` : 4 tests OK
+- `python tools/validate_agents.py` : OK, 12 agents et 55 tools enregistrés
+- `node tools/validate-architecture.mjs` : OK
+- `node tests/contract/architecture.test.mjs` : 5 tests OK
+- `docker compose ... config --quiet` : OK
+- tests de fumée FastAPI API Gateway et AI Gateway : OK
+- build Docker non exécuté : le runtime actuel n'expose pas de daemon Docker
+
+SUITE EXISTANTE NON RÉÉCRITE
+----------------------------
+La suite `pytest tests -q` collecte 24 tests : 16 passent et 8 tests
+d'intégration restent en erreur parce que le socle historique référence
+`core.api.middleware.auth` et `core.api.middleware.rate_limit`, absents du
+dépôt, ainsi que d'autres modules de compatibilité API. Ces modules relèvent
+de la remise en état de TESS Core/Identity de Phase 1, pas de la livraison
+contract-only de Phase 0 ; aucune opération métier n'a été activée pour masquer
+ces erreurs.

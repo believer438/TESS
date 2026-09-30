@@ -1,0 +1,67 @@
+id: iot-agent
+name: IoTAgent
+domain: maison
+team: Home / IoT
+squad_id: SQUAD_HOME
+version: 0.1.0
+description: Réseau IoT, protocoles, hubs et connectivité des capteurs.
+status: ENABLED
+risk_level: MEDIUM
+permissions:
+- iot:read
+- iot:configure
+tools:
+- scan_iot_network
+- device_connectivity
+- iot_protocol_info
+- sensor_readings
+scope:
+- maison
+- iot
+can:
+- consulter les données du domaine maison
+- préparer une réponse via les tools déclarés
+- classifier l'intention utilisateur
+cannot:
+- accéder directement aux intégrations ou bases externes
+- confirmer achat, paiement, appel ou urgence (Phase 0)
+- contourner PolicyEngine ou permissions
+- exposer des secrets ou identifiants
+dependencies:
+- maison-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- iot
+- capteur
+- sensor
+- hub
+- zigbee
+- z-wave
+- wifi
+- connecté
+- smart home
+- mqtt
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- iot
+- capteur
+- sensor
+- hub
+- zigbee
+- z-wave
+- wifi
+- connecté
+- smart home
+- mqtt
+owner: squad-maison
+health_endpoint: /api/v1/agents/iot-agent/health
+execution_endpoint: /api/v1/agents/iot-agent/execute

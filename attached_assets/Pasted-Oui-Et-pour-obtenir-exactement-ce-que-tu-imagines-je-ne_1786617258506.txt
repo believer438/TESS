@@ -1,0 +1,2160 @@
+Oui. Et pour obtenir exactement ce que tu imagines, je ne créerais pas simplement un **`MapAgent`**. Je créerais un véritable système :
+
+# TESS GEOINTELLIGENCE
+
+Son objectif serait :
+
+> **Construire et maintenir une représentation numérique extrêmement détaillée de Goma, puis estimer la localisation d'un lieu inconnu à partir de toutes les informations disponibles : coordonnées, routes, bâtiments, photos, noms locaux, commerces, repères, images aériennes/satellitaires, traces GPS, contributions terrain et contexte.**
+
+C'est très différent de Google Maps.
+
+À Goma, il existe déjà des cartes très détaillées provenant notamment de travaux cartographiques spécialisés, avec routes secondaires, limites administratives et infrastructures visibles sur imagerie aérienne ; OpenStreetMap RDC dispose également d'une activité de collecte cartographique sur le terrain. Cela signifie que TESS pourrait partir d'une base géographique existante puis construire progressivement sa propre couche locale beaucoup plus riche. ([OpenStreetMap RDC][1])
+
+---
+
+# 1. LE PREMIER CHANGEMENT : TESS NE DOIT PAS "CONNAÎTRE DES ADRESSES"
+
+Il doit connaître **l'espace géographique**.
+
+C'est très différent.
+
+Une base classique dit :
+
+```text
+Boutique X
+latitude: ...
+longitude: ...
+```
+
+TESS doit avoir quelque chose comme :
+
+```text
+Goma
+│
+├── Quartier
+│   ├── avenue
+│   │   ├── route
+│   │   │   ├── bâtiment
+│   │   │   │   ├── commerce
+│   │   │   │   ├── entrée
+│   │   │   │   └── repères
+│   │   │   └── ruelle
+│   │   └── ...
+│   └── ...
+└── ...
+```
+
+Donc TESS ne mémorise pas uniquement des **points**.
+
+Il construit une **représentation spatiale de la ville**.
+
+---
+
+# 2. LE NOM DU SYSTÈME QUE JE TE CONSEILLE
+
+Je l'appellerais :
+
+## TESS Local Geo Knowledge Platform
+
+avec plusieurs composants.
+
+```text
+TESS Geo
+│
+├── Geo Knowledge Graph
+├── Local Place Registry
+├── Road Graph
+├── Building Map
+├── Landmark Registry
+├── Local Address Engine
+├── Image Geolocation Engine
+├── Visual Fingerprint Engine
+├── GPS Intelligence
+├── Local Name Resolver
+├── Map Update Engine
+├── Data Confidence Engine
+└── Geo Search Engine
+```
+
+L'agent principal devient :
+
+# Geo Intelligence Agent
+
+Mais il s'appuie sur tous ces moteurs.
+
+---
+
+# 3. IL FAUT UNE CARTE EN PLUSIEURS COUCHES
+
+C'est probablement **le point le plus important**.
+
+Ne construis pas une seule carte.
+
+Construis plusieurs couches superposées.
+
+```text
+                     TESS GEO
+                        │
+        ┌───────────────┼────────────────┐
+        │               │                │
+      Terrain         Urban           Human
+        │               │                │
+     altitude        bâtiments       commerces
+     lac             routes          écoles
+     volcan          ruelles         marchés
+     végétation      parcelles       hôpitaux
+```
+
+Et encore :
+
+```text
+Infrastructure
+Transportation
+Administrative boundaries
+Services
+Landmarks
+Local names
+Visual signatures
+Temporal changes
+```
+
+---
+
+# 4. COUCHE 1 : TERRAIN
+
+TESS peut connaître :
+
+```text
+lac
+pentes
+altitude
+volcan
+zones rocheuses
+végétation
+cours d'eau
+```
+
+Pourquoi ?
+
+Parce qu'une photo peut contenir des indices géographiques.
+
+Une photo avec :
+
+* une pente particulière ;
+* un relief ;
+* une orientation du lac ;
+* certaines formes de terrain ;
+
+peut éliminer des milliers d'endroits.
+
+---
+
+# 5. COUCHE 2 : ROUTES
+
+Tu ne dois pas enregistrer seulement :
+
+```text
+Avenue X
+```
+
+Tu dois enregistrer le graphe routier.
+
+```text
+Road A
+   │
+   ├── Road B
+   │
+   └── Road C
+         │
+         └── Alley D
+```
+
+Chaque route peut avoir :
+
+```text
+geometry
+name
+aliases
+surface
+width
+road type
+direction
+connections
+accessibility
+known landmarks
+```
+
+---
+
+# 6. COUCHE 3 : BÂTIMENTS
+
+Et là ton idée devient vraiment intéressante.
+
+TESS peut progressivement enregistrer :
+
+```text
+Building #82371
+```
+
+avec :
+
+```text
+footprint
+approximate height
+entrances
+nearby road
+surrounding buildings
+landmarks
+known businesses
+images
+confidence
+```
+
+Pas besoin que Google ait répertorié le bâtiment.
+
+Le bâtiment peut exister dans **TESS Local Map**.
+
+---
+
+# 7. COUCHE 4 : LIEUX LOCAUX
+
+Un lieu peut être :
+
+```text
+Boutique
+Maison
+Atelier
+Garage
+Salon
+Restaurant
+École
+Église
+Marché
+Pharmacie
+Terrain
+Point de rencontre
+```
+
+Et surtout :
+
+> **un lieu peut exister sans posséder une adresse postale formelle.**
+
+---
+
+# 8. LES ADRESSES LOCALES DOIVENT ÊTRE DES OBJETS INTELLIGENTS
+
+Par exemple :
+
+```text
+Place:
+"Chez Papa X"
+```
+
+peut avoir :
+
+```text
+official_name:
+inconnu
+
+local_name:
+Chez Papa X
+
+category:
+boutique
+
+near:
+Avenue X
+
+landmark:
+près de l'école Y
+
+coordinates:
+...
+
+confidence:
+0.92
+```
+
+---
+
+# 9. ALIASES
+
+C'est absolument nécessaire pour Goma.
+
+Un même endroit peut avoir :
+
+```text
+Nom officiel
+Nom populaire
+Nom du propriétaire
+Ancien nom
+Nom utilisé par les chauffeurs
+Nom utilisé par les habitants
+```
+
+Donc TESS doit pouvoir faire :
+
+```text
+"Chez Maman X"
+        ↓
+alias search
+        ↓
+Place #9372
+```
+
+---
+
+# 10. LE KNOWLEDGE GRAPH
+
+Je créerais un vrai graphe :
+
+```text
+Boutique X
+   │
+   ├── located_in → Quartier Y
+   ├── near → École Z
+   ├── near → Route A
+   ├── alias → Chez Papa X
+   ├── photo → Image 938
+   └── owner_public_name → ...
+```
+
+---
+
+# 11. POURQUOI C'EST PUISSANT ?
+
+Parce que si quelqu'un demande :
+
+> « Tu sais où est Chez Maman X ? »
+
+TESS n'a pas besoin de connaître une adresse classique.
+
+Il peut raisonner :
+
+```text
+Chez Maman X
+→ boutique
+→ alias connu
+→ quartier
+→ route proche
+→ point de repère
+→ coordonnées
+```
+
+---
+
+# 12. MAINTENANT LE PLUS DIFFICILE : LA PHOTO
+
+Tu veux :
+
+> « Je donne une photo d'un endroit à TESS et même si le lieu n'est pas sur Maps, TESS peut estimer où c'est. »
+
+Oui, mais **pas avec une seule IA de vision**.
+
+Il faut un pipeline.
+
+---
+
+# 13. IMAGE GEOLOCATION PIPELINE
+
+```text
+PHOTO
+  │
+  ▼
+Image Quality
+  │
+  ▼
+Visual Understanding
+  │
+  ├── OCR
+  ├── objects
+  ├── buildings
+  ├── roads
+  ├── signs
+  ├── terrain
+  ├── landmarks
+  └── visual style
+  │
+  ▼
+Candidate Generation
+  │
+  ▼
+Geospatial Matching
+  │
+  ▼
+Candidate Ranking
+  │
+  ▼
+Confidence
+  │
+  ▼
+TESS RESULT
+```
+
+---
+
+# 14. PREMIÈRE ÉTAPE : EXTRAIRE LES INDICES
+
+Supposons que tu envoies :
+
+```text
+photo.jpg
+```
+
+Le système recherche :
+
+```text
+texte visible
+enseignes
+numéros
+noms
+logos
+routes
+bâtiments
+couleurs
+formes
+montagnes
+lac
+végétation
+panneaux
+architecture
+```
+
+---
+
+# 15. OCR
+
+Si la photo contient :
+
+> « Boutique X »
+
+TESS extrait :
+
+```text
+Boutique X
+```
+
+Puis :
+
+```text
+Local Name Search
+```
+
+dans sa base.
+
+---
+
+# 16. EXEMPLE
+
+Photo :
+
+```text
+"Pharmacie Nzambe"
+```
+
+TESS :
+
+```text
+OCR
+ ↓
+"Pharmacie Nzambe"
+ ↓
+Local Search
+ ↓
+14 résultats
+```
+
+Puis il compare les coordonnées.
+
+---
+
+# 17. MAIS SUPPOSONS QU'IL N'Y AIT PAS DE TEXTE
+
+Là, le système doit fonctionner autrement.
+
+Il doit regarder :
+
+```text
+forme des routes
+position des bâtiments
+forme des intersections
+relief
+architecture
+toits
+murs
+arbres
+pentes
+orientation solaire
+```
+
+---
+
+# 18. VISUAL FINGERPRINT
+
+Je créerais :
+
+# Visual Fingerprint Engine
+
+Chaque zone de Goma peut avoir une empreinte visuelle.
+
+Par exemple :
+
+```text
+Zone A
+ ├── densité bâtiments
+ ├── type de toitures
+ ├── largeur routes
+ ├── architecture
+ ├── végétation
+ ├── texture sol
+ └── géométrie
+```
+
+---
+
+# 19. UNE PHOTO DE RUE DEVIENT UN VECTEUR
+
+Conceptuellement :
+
+```text
+Photo
+ ↓
+Vision Model
+ ↓
+Embedding
+ ↓
+Visual Vector
+```
+
+Puis :
+
+```text
+Visual Vector
+        ↓
+Vector Search
+        ↓
+similar locations
+```
+
+---
+
+# 20. MAIS UN VECTOR SEUL NE SUFFIT PAS
+
+C'est très important.
+
+Une photo d'une route peut ressembler à 20 quartiers.
+
+Donc TESS combine :
+
+```text
+Vision similarity
++
+Road geometry
++
+Map topology
++
+Local landmarks
++
+OCR
++
+Building geometry
++
+Terrain
++
+GPS metadata
++
+User context
+```
+
+---
+
+# 21. CANDIDATE GENERATION
+
+Supposons que TESS trouve :
+
+```text
+Candidate A
+Candidate B
+Candidate C
+Candidate D
+```
+
+Il calcule :
+
+```text
+A = 87 %
+B = 73 %
+C = 52 %
+D = 31 %
+```
+
+Puis :
+
+> « Localisation probable : zone A. Confiance estimée : 87 %. »
+
+---
+
+# 22. IL DOIT SAVOIR DIRE "JE NE SAIS PAS"
+
+C'est absolument obligatoire.
+
+Si :
+
+```text
+A = 42 %
+B = 39 %
+```
+
+TESS ne doit pas dire :
+
+> « C'est A. »
+
+Il doit dire :
+
+> « Je pense que c'est probablement dans l'une de ces deux zones, mais je n'ai pas suffisamment de preuves pour déterminer un lieu précis. »
+
+---
+
+# 23. CONFIANCE À PLUSIEURS NIVEAUX
+
+Je ferais :
+
+```text
+> 95 %
+Très forte
+
+85–95 %
+Forte
+
+65–85 %
+Probable
+
+40–65 %
+Incertaine
+
+< 40 %
+Insuffisante
+```
+
+Les seuils exacts devront être calibrés sur un véritable jeu de données de Goma, pas choisis arbitrairement.
+
+---
+
+# 24. LE "10 MÈTRES CARRÉS"
+
+C'est là qu'il faut être très précis.
+
+Il ne faut pas promettre :
+
+> « TESS pourra toujours localiser une photo à 10 m². »
+
+Ce serait irréaliste.
+
+Par contre, tu peux construire le système pour **chercher une résolution de plus en plus fine quand les preuves le permettent**.
+
+Par exemple :
+
+```text
+Ville
+ ↓
+Quartier
+ ↓
+Zone
+ ↓
+Rue
+ ↓
+Bloc
+ ↓
+Bâtiment
+ ↓
+Entrée
+ ↓
+position estimée
+```
+
+---
+
+# 25. EXEMPLE
+
+Photo d'une boutique.
+
+TESS sait :
+
+```text
+Goma
+ ↓
+Himbi
+ ↓
+Avenue X
+ ↓
+bloc Y
+ ↓
+bâtiment Z
+```
+
+mais il ne sait pas exactement quelle porte.
+
+Il répond :
+
+> « Je localise le bâtiment avec une forte confiance, mais je ne peux pas déterminer l'entrée exacte. »
+
+C'est une réponse beaucoup plus fiable.
+
+---
+
+# 26. COMMENT AMÉLIORER LA PRÉCISION ?
+
+Tu dois construire un dataset local.
+
+C'est probablement **le plus gros investissement** de ton Geo Intelligence.
+
+---
+
+# 27. TESS FIELD MAPPING
+
+Tu peux avoir des équipes équipées de téléphones/GPS qui parcourent Goma.
+
+Ils collectent volontairement et dans un cadre autorisé :
+
+```text
+GPS
+photos
+routes
+points de repère
+commerces
+bâtiments
+noms locaux
+entrées
+infrastructures
+```
+
+---
+
+# 28. TESS MAPPING APP
+
+Je créerais même une application interne :
+
+# TESS Mapper
+
+Un cartographe peut voir :
+
+```text
+┌────────────────────────────┐
+│ TESS MAPPER                │
+│                            │
+│       MAP                  │
+│                            │
+│    ● GPS CURRENT           │
+│                            │
+│ [Ajouter un lieu]          │
+│ [Photo]                    │
+│ [Route]                    │
+│ [Bâtiment]                 │
+│ [Point de repère]          │
+└────────────────────────────┘
+```
+
+---
+
+# 29. CHAQUE COLLECTE DE TERRAIN DOIT ÊTRE GÉO-TAGUÉE
+
+Exemple :
+
+```text
+Photo 8291
+
+GPS:
+-1.xxxxx
+29.xxxxx
+
+timestamp:
+...
+
+orientation:
+...
+
+source:
+TESS Mapper
+
+collector:
+verified worker
+```
+
+Cela devient une donnée extrêmement précieuse.
+
+---
+
+# 30. STREET-LEVEL IMAGERY
+
+À terme, lorsque les conditions juridiques et opérationnelles le permettent, TESS pourrait collecter des images de rue pour créer une sorte de :
+
+> **TESS Street View local**
+
+mais avec des règles strictes de confidentialité.
+
+Il faut notamment éviter de construire une base permettant d'identifier inutilement les personnes ou de suivre leurs déplacements.
+
+---
+
+# 31. MASQUAGE AUTOMATIQUE
+
+Avant stockage :
+
+```text
+face detection
+license plate detection
+sensitive data detection
+```
+
+Puis :
+
+```text
+blur / redact
+```
+
+lorsque nécessaire.
+
+---
+
+# 32. POURQUOI C'EST IMPORTANT ?
+
+Parce que ton objectif est :
+
+> connaître **l'environnement géographique**.
+
+Pas :
+
+> connaître toutes les personnes qui se trouvent dans l'environnement.
+
+Cette distinction doit être inscrite dans l'architecture.
+
+---
+
+# 33. IMAGES SATELLITAIRES / AÉRIENNES
+
+Tu peux également intégrer des sources d'imagerie compatibles avec ton usage et leurs licences.
+
+La ville de Goma dispose déjà de cartographies spécialisées basées sur l'imagerie, y compris à des échelles fines pour certains quartiers.
+
+TESS pourrait utiliser ces données pour :
+
+```text
+building detection
+road detection
+land use
+urban structure
+change detection
+```
+
+---
+
+# 34. CHANGE DETECTION
+
+C'est très important.
+
+La ville change.
+
+Aujourd'hui :
+
+```text
+boutique A
+```
+
+Demain :
+
+```text
+boutique B
+```
+
+Donc TESS doit comparer :
+
+```text
+Image 2026
+vs
+Image 2027
+```
+
+et détecter :
+
+```text
+nouveau bâtiment
+route modifiée
+commerce disparu
+construction
+```
+
+---
+
+# 35. TESS DOIT AVOIR UNE DIMENSION TEMPORELLE
+
+Chaque connaissance devrait éventuellement avoir :
+
+```text
+valid_from
+valid_to
+last_verified
+source
+confidence
+```
+
+Ainsi :
+
+> « Cette boutique était ici en 2026 »
+
+n'est pas confondu avec :
+
+> « Cette boutique est encore ici actuellement. »
+
+---
+
+# 36. LOCAL KNOWLEDGE ACQUISITION
+
+Les habitants peuvent aussi contribuer.
+
+Par exemple :
+
+> « Cette pharmacie est maintenant appelée Pharmacie X. »
+
+Cela devient :
+
+```text
+Observation
+ ↓
+Candidate change
+ ↓
+Validation
+ ↓
+Local Map update
+```
+
+---
+
+# 37. MAIS UNE CONTRIBUTION N'EST PAS IMMÉDIATEMENT LA VÉRITÉ
+
+Le système :
+
+```text
+User says
+```
+
+n'est pas :
+
+```text
+Fact confirmed
+```
+
+Il faut :
+
+```text
+PROPOSED
+ ↓
+VERIFIED
+ ↓
+PUBLISHED
+```
+
+---
+
+# 38. SCORE DE CONFIANCE D'UN LIEU
+
+Chaque lieu peut avoir :
+
+```text
+confidence = 0.91
+```
+
+calculé selon :
+
+```text
+GPS evidence
+multiple independent reports
+official source
+field verification
+image matching
+map consistency
+age of information
+```
+
+---
+
+# 39. PLUSIEURS SOURCES DOIVENT ÊTRE FUSIONNÉES
+
+TESS doit avoir :
+
+```text
+Google / other commercial maps where permitted
+OpenStreetMap
+official geographic data
+local mapping
+satellite/aerial sources
+business data
+user contributions
+TESS field mapping
+```
+
+**sans copier illégalement les données protégées d'un service.**
+
+OpenStreetMap RDC indique précisément mener des activités de collecte et d'enrichissement de données géographiques sur le terrain. ([OpenStreetMap RDC][1])
+
+---
+
+# 40. ET TESS DEVRA AVOIR UNE HIÉRARCHIE DES SOURCES
+
+Par exemple :
+
+```text
+Official verified
+      ↓
+Field verified
+      ↓
+Multiple independent observations
+      ↓
+Trusted organization
+      ↓
+Single user observation
+      ↓
+AI inference
+```
+
+---
+
+# 41. L'IA NE DOIT JAMAIS ÊTRE LA SOURCE PRIMAIRE
+
+Par exemple :
+
+```text
+AI thinks this is building X
+```
+
+doit être marqué :
+
+```text
+INFERENCE
+```
+
+et non :
+
+```text
+FACT
+```
+
+---
+
+# 42. C'EST LE GROS AVANTAGE DE TON ARCHITECTURE
+
+Tu peux avoir :
+
+```text
+FACTS
+OBSERVATIONS
+INFERENCES
+PREDICTIONS
+```
+
+séparés.
+
+---
+
+# 43. Exemple
+
+TESS reçoit une photo.
+
+Il dit :
+
+```text
+Observation:
+route orientée nord-sud
+
+Observation:
+building shape matches candidate X
+
+Inference:
+candidate X likely
+
+Confidence:
+0.82
+```
+
+Cela permet d'expliquer la conclusion.
+
+---
+
+# 44. GEO AGENT + SEARCH ENGINE
+
+L'utilisateur :
+
+> « Où est la boutique qui vend les chaussures près de l'école X ? »
+
+Le système fait :
+
+```text
+NLP
+ ↓
+Place Search
+ ↓
+Local Knowledge Graph
+ ↓
+Spatial filtering
+ ↓
+Candidate ranking
+```
+
+---
+
+# 45. IL COMPRENDRA DES DESCRIPTION HUMAINES
+
+C'est une énorme différence.
+
+Par exemple :
+
+> « Va derrière le marché, après la petite route, près de la maison bleue. »
+
+TESS traduit :
+
+```text
+behind(market)
++
+after(small road)
++
+near(blue house)
+```
+
+Puis cherche dans son graphe spatial.
+
+---
+
+# 46. RELATIONS SPATIALES
+
+Le Geo Knowledge Graph doit comprendre :
+
+```text
+near
+behind
+in_front_of
+next_to
+inside
+outside
+north_of
+south_of
+east_of
+west_of
+between
+opposite
+before
+after
+```
+
+---
+
+# 47. "APRÈS"
+
+Une personne dit :
+
+> « Après le rond-point, prends la deuxième route. »
+
+C'est une instruction de navigation.
+
+TESS transforme cela en :
+
+```text
+intersection
+→ outgoing road
+→ sequence
+```
+
+---
+
+# 48. "PRÈS DE"
+
+Ce n'est pas forcément :
+
+```text
+distance < 100m
+```
+
+Il faut apprendre des contextes locaux.
+
+Pour une personne :
+
+> « à côté de la boutique »
+
+peut signifier quelques mètres.
+
+Pour un véhicule :
+
+> « près de l'aéroport »
+
+peut signifier plusieurs centaines de mètres ou davantage.
+
+Donc le langage doit être interprété avec le contexte.
+
+---
+
+# 49. LOCAL LANGUAGE / SWAHILI
+
+Pour Goma, le moteur doit progressivement apprendre les formulations locales réellement utilisées dans les demandes de localisation.
+
+Par exemple :
+
+```text
+nom local
+surnom du lieu
+repère
+description orale
+```
+
+C'est une partie importante de l'intelligence géographique de TESS.
+
+---
+
+# 50. TESS PERSONAL GEO MEMORY
+
+Tu peux également avoir une mémoire géographique personnelle :
+
+> « Ma maison »
+
+> « Chez maman »
+
+> « Mon université »
+
+> « Ma boutique »
+
+Ces noms deviennent des alias privés pour cet utilisateur.
+
+---
+
+# 51. Exemple
+
+Tu dis :
+
+> « TESS, emmène-moi chez moi. »
+
+TESS utilise :
+
+```text
+Private Place
+"My Home"
+```
+
+et surtout il ne publie pas nécessairement cette adresse dans la carte publique.
+
+---
+
+# 52. PUBLIC VS PRIVATE GEO DATA
+
+Il faut absolument séparer :
+
+```text
+Public Map
+Private User Places
+Restricted Institutional Places
+Sensitive Locations
+```
+
+---
+
+# 53. DONC TON AGENT DEVRAIT ÊTRE DIVISÉ
+
+Je créerais :
+
+```text
+Geo Intelligence Platform
+│
+├── GeoKnowledgeAgent
+├── AddressAgent
+├── NavigationAgent
+├── PlaceSearchAgent
+├── VisualGeolocationAgent
+├── MapUpdateAgent
+├── LocalNameAgent
+├── GeoVerificationAgent
+└── GeoPrivacyAgent
+```
+
+---
+
+# 54. GeoKnowledgeAgent
+
+Il répond :
+
+> « Qu'est-ce qui existe dans cette zone ? »
+
+---
+
+# 55. AddressAgent
+
+Il répond :
+
+> « Où est cette adresse ou ce lieu local ? »
+
+---
+
+# 56. NavigationAgent
+
+Il répond :
+
+> « Comment y aller ? »
+
+---
+
+# 57. VisualGeolocationAgent
+
+Il répond :
+
+> « Cette photo semble provenir d'où ? »
+
+---
+
+# 58. MapUpdateAgent
+
+Il répond :
+
+> « Qu'est-ce qui a changé ? »
+
+---
+
+# 59. LocalNameAgent
+
+Il répond :
+
+> « Les habitants appellent cet endroit comment ? »
+
+---
+
+# 60. GeoVerificationAgent
+
+Il répond :
+
+> « Cette information est-elle suffisamment fiable ? »
+
+---
+
+# 61. GeoPrivacyAgent
+
+Il contrôle :
+
+> « Est-ce que TESS a le droit de partager cette localisation ? »
+
+---
+
+# 62. ARCHITECTURE INTERNE
+
+```text id="0k7kfc"
+                     USER
+                       │
+                       ▼
+                 GEO ORCHESTRATOR
+                       │
+        ┌──────────────┼───────────────┐
+        ▼              ▼               ▼
+   PLACE SEARCH   VISUAL GEO      NAVIGATION
+        │              │               │
+        ▼              ▼               ▼
+ Knowledge Graph   Vision Engine   Road Graph
+        │              │               │
+        └──────────────┼───────────────┘
+                       ▼
+                GEO VERIFICATION
+                       │
+                       ▼
+                 CONFIDENCE SCORE
+                       │
+                       ▼
+                    ANSWER
+```
+
+---
+
+# 63. POUR UNE PHOTO, LE PIPELINE EXACT
+
+Je ferais :
+
+```text id="zg2okf"
+                    PHOTO
+                      │
+                      ▼
+              Metadata Extraction
+                      │
+              ┌───────┴────────┐
+              ▼                ▼
+            GPS?             No GPS
+              │                │
+              │          Visual Analysis
+              │                │
+              └───────┬────────┘
+                      ▼
+                   OCR
+                      │
+                      ▼
+               Landmark Detection
+                      │
+                      ▼
+               Building Detection
+                      │
+                      ▼
+                 Road Geometry
+                      │
+                      ▼
+              Visual Embedding
+                      │
+                      ▼
+           Candidate Generation
+                      │
+                      ▼
+           Geographic Filtering
+                      │
+                      ▼
+            Candidate Re-ranking
+                      │
+                      ▼
+             Confidence Evaluation
+                      │
+                      ▼
+                  RESULT
+```
+
+---
+
+# 64. LE GPS DE LA PHOTO EST UN BONUS
+
+Certaines photos peuvent conserver des métadonnées de localisation.
+
+Si elles sont présentes et fiables :
+
+```text
+EXIF GPS
+```
+
+peut aider énormément.
+
+Mais TESS doit considérer :
+
+```text
+GPS exists
+```
+
+≠
+
+```text
+GPS necessarily truthful/current
+```
+
+et doit appliquer ses contrôles selon le contexte.
+
+---
+
+# 65. COMMENT RÉDUIRE UNE VILLE EN CANDIDATS ?
+
+C'est là que la puissance géospatiale arrive.
+
+Au lieu de comparer la photo avec :
+
+```text
+10 km²
+```
+
+TESS découpe la ville en cellules.
+
+Par exemple conceptuellement :
+
+```text
+Goma
+├── cell 1
+├── cell 2
+├── cell 3
+...
+```
+
+Puis chaque cellule possède une signature :
+
+```text
+roads
+buildings
+terrain
+density
+landmarks
+visual characteristics
+```
+
+---
+
+# 66. GEO TILES
+
+Tu peux utiliser une grille géospatiale ou des systèmes de tuiles pour indexer :
+
+```text
+city
+region
+neighborhood
+block
+```
+
+Cela accélère énormément les recherches.
+
+---
+
+# 67. PLUS TESS CONNAÎT GOMA, PLUS LA RECHERCHE DEVIENT RAPIDE
+
+Photo :
+
+```text
+Candidate space = entire Goma
+```
+
+Puis :
+
+```text
+terrain
+→ 30 %
+```
+
+puis :
+
+```text
+road structure
+→ 5 %
+```
+
+puis :
+
+```text
+building configuration
+→ 0.5 %
+```
+
+puis :
+
+```text
+landmark
+→ 0.01 %
+```
+
+C'est ce processus de filtrage qui permet d'obtenir une estimation fine.
+
+---
+
+# 68. NE PAS VOULOIR "10 MÈTRES" DÈS LE DÉPART
+
+Fais plutôt :
+
+### Niveau 1
+
+Ville.
+
+### Niveau 2
+
+Quartier.
+
+### Niveau 3
+
+Zone.
+
+### Niveau 4
+
+Rue.
+
+### Niveau 5
+
+Bloc.
+
+### Niveau 6
+
+Bâtiment.
+
+### Niveau 7
+
+Entrée.
+
+### Niveau 8
+
+Position précise.
+
+Chaque niveau doit avoir sa propre confiance.
+
+---
+
+# 69. ET SI TESS CONNAÎT DÉJÀ LA POSITION DE L'UTILISATEUR ?
+
+Encore mieux.
+
+Utilisateur :
+
+```text GPS connu
+```
+
+Photo :
+
+```text bâtiment
+```
+
+TESS ne cherche plus toute Goma.
+
+Il cherche autour de :
+
+```text utilisateur ± rayon
+```
+
+---
+
+# 70. CONTEXTE UTILISATEUR
+
+Si l'utilisateur dit :
+
+> « Je suis près de Himbi. »
+
+ça réduit immédiatement le problème.
+
+Donc :
+
+```text Photo
++
+GPS approximatif
++
+texte
++
+contexte conversation
+```
+
+peuvent être fusionnés.
+
+---
+
+# 71. FUSION MULTIMODALE
+
+C'est exactement ce que tu dois construire.
+
+```text
+PHOTO
++
+GPS
++
+VOICE
++
+TEXT
++
+MAP
++
+LOCAL KNOWLEDGE
++
+TIME
++
+CONTEXT
+```
+
+↓
+
+```text GEO REASONING
+```
+
+---
+
+# 72. L'AGENT NE DOIT DONC PAS ÊTRE UN SIMPLE "VISION MODEL"
+
+C'est une erreur importante.
+
+Le modèle vision peut dire :
+
+> « Je vois une route avec des bâtiments en briques et une pente. »
+
+Mais il ne connaît pas forcément Goma.
+
+Le Geo Intelligence Engine prend cette description et la compare avec **la structure géographique de Goma**.
+
+---
+
+# 73. COMMENT L'IA APPREND GOMA ?
+
+Il faut trois choses :
+
+### 1. Données cartographiques
+
+Routes, bâtiments, lieux.
+
+### 2. Données visuelles
+
+Photos, imagerie autorisée, images terrain.
+
+### 3. Données locales structurées
+
+Noms, repères, commerces, relations spatiales.
+
+---
+
+# 74. ET UN DATASET D'ENTRAÎNEMENT LOCAL
+
+Je construirais :
+
+```text
+GOMA GEO DATASET
+```
+
+avec :
+
+```text
+image
+GPS
+neighborhood
+road
+building
+landmark
+place
+aliases
+timestamp
+```
+
+---
+
+# 75. PLUS TU COLLECTES DE PHOTOS GÉO-RÉFÉRENCÉES, PLUS LE SYSTÈME DEVIENT FORT
+
+C'est là que TESS peut créer son avantage.
+
+Google peut avoir :
+
+> une carte.
+
+TESS cherche à avoir :
+
+> **une représentation locale riche + des données visuelles + des noms et repères locaux + des observations récentes.**
+
+---
+
+# 76. MAIS LES DONNÉES DOIVENT ÊTRE LICENCIÉES CORRECTEMENT
+
+Très important.
+
+Tu peux utiliser des sources ouvertes selon leurs licences.
+
+Tu peux utiliser tes propres collectes.
+
+Tu peux utiliser des partenariats.
+
+Mais tu ne peux pas simplement :
+
+> copier toutes les données propriétaires de Google Maps et construire ton propre service dessus.
+
+Chaque fournisseur doit être traité selon ses conditions d'utilisation.
+
+---
+
+# 77. POUR OSM
+
+OSM peut fournir une excellente base collaborative, et OSM RDC indique précisément travailler à l'enrichissement de données cartographiques sur le terrain. ([OpenStreetMap RDC][1])
+
+TESS peut ensuite avoir **sa propre couche locale complémentaire**, selon les licences des données utilisées.
+
+---
+
+# 78. GEO VERSION CONTROL
+
+Chaque changement doit être traçable :
+
+```text
+Place X
+version 1
+version 2
+version 3
+```
+
+Pourquoi ?
+
+Parce que si un utilisateur dit :
+
+> « TESS m'a envoyé au mauvais endroit »
+
+tu peux savoir :
+
+> quelle carte et quelle donnée TESS utilisait à ce moment-là.
+
+---
+
+# 79. GEO AUDIT
+
+Pour chaque résultat :
+
+```text
+query
+candidate locations
+sources
+model version
+map version
+confidence
+final result
+```
+
+---
+
+# 80. CE QUE JE FERAI EN PREMIER POUR GOMA
+
+Je ne commencerais pas par l'IA.
+
+Je commencerais par :
+
+# Phase 1 — construire la carte.
+
+```text
+Routes
+Buildings
+Neighborhoods
+Places
+Landmarks
+Businesses
+Aliases
+```
+
+---
+
+# 81. Phase 2
+
+Construire :
+
+```text
+Geo Knowledge Graph
+```
+
+---
+
+# 82. Phase 3
+
+Construire :
+
+```text
+TESS Mapper
+```
+
+pour enrichir la base depuis le terrain.
+
+---
+
+# 83. Phase 4
+
+Construire :
+
+```text
+Visual Dataset
+```
+
+---
+
+# 84. Phase 5
+
+Construire :
+
+```text
+Visual Geolocation Engine
+```
+
+---
+
+# 85. Phase 6
+
+Combiner :
+
+```text
+Visual
++
+Map
++
+Knowledge Graph
++
+GPS
++
+Context
+```
+
+---
+
+# 86. Phase 7
+
+Construire le :
+
+# Geo Confidence Engine
+
+---
+
+# 87. Phase 8
+
+Connecter cela à TESS.
+
+Alors l'utilisateur pourra dire :
+
+> « TESS, c'est où ? »
+
+Il envoie une photo.
+
+TESS :
+
+```text
+Image analyzed.
+
+Candidate 1:
+Himbi — 86 %
+
+Candidate 2:
+Mikeno — 9 %
+
+Candidate 3:
+Kahembe — 5 %
+
+The strongest match is approximately
+this building/zone.
+```
+
+---
+
+# 88. PUIS TU AJOUTES LA NAVIGATION
+
+Et là :
+
+> « Emmène-moi là-bas. »
+
+devient :
+
+```text
+Photo
+ ↓
+Visual Geolocation
+ ↓
+Coordinates
+ ↓
+Navigation Agent
+ ↓
+Traffic Agent
+ ↓
+Route
+ ↓
+Voice Guidance
+```
+
+C'est exactement la fusion de tes idées précédentes.
+
+---
+
+# 89. Et encore plus puissant :
+
+Une personne peut dire :
+
+> « Je ne connais pas le nom de cette boutique. Elle est près d'une grande école, après une route en pente, avec un bâtiment bleu à côté. »
+
+TESS peut transformer le langage en contraintes :
+
+```text
+near school
++
+after road
++
+road slope
++
+blue building
+```
+
+et chercher dans son graphe.
+
+---
+
+# 90. C'EST ÇA QUE SIGNIFIE "CONNAÎTRE LA VILLE COMME SA PROPRE POCHE"
+
+Ce n'est pas :
+
+> avoir une énorme liste d'adresses.
+
+C'est :
+
+> **connaître la géométrie, la topologie, les lieux, les relations entre lieux, les appellations locales, les repères, les infrastructures, les caractéristiques visuelles et l'évolution temporelle de la ville.**
+
+---
+
+# 91. L'ARCHITECTURE FINALE DE TON AGENT GÉO
+
+Je la ferais ainsi :
+
+```text id="zguubq"
+                    TESS GEO
+                       │
+                 GEO ORCHESTRATOR
+                       │
+       ┌───────────────┼────────────────┐
+       │               │                │
+       ▼               ▼                ▼
+ PLACE ENGINE      IMAGE ENGINE     ROUTING ENGINE
+       │               │                │
+       ▼               ▼                ▼
+Knowledge Graph   Vision Models      Road Graph
+       │               │                │
+       └───────────────┼────────────────┘
+                       │
+               GEO FUSION ENGINE
+                       │
+       ┌───────────────┼────────────────┐
+       │               │                │
+      GPS          Local Data       User Context
+       │               │                │
+       └───────────────┼────────────────┘
+                       ▼
+                CANDIDATE RANKER
+                       │
+                       ▼
+              CONFIDENCE ENGINE
+                       │
+                       ▼
+                 GEO RESPONSE
+```
+
+---
+
+# 92. ET LES WORKERS
+
+Le système aura aussi :
+
+```text
+geo-workers/
+│
+├── map-import-worker
+├── osm-sync-worker
+├── imagery-index-worker
+├── building-detection-worker
+├── road-detection-worker
+├── place-index-worker
+├── image-embedding-worker
+├── geolocation-worker
+├── change-detection-worker
+├── gps-processing-worker
+├── contribution-validation-worker
+└── map-update-worker
+```
+
+---
+
+# 93. LE `GEO KNOWLEDGE DATABASE`
+
+Je créerais notamment :
+
+```text
+places
+buildings
+roads
+intersections
+landmarks
+neighborhoods
+administrative_areas
+businesses
+aliases
+images
+observations
+geometries
+sources
+confidence_scores
+versions
+```
+
+---
+
+# 94. Et une table extrêmement importante :
+
+```text
+observations
+```
+
+Parce qu'une observation n'est pas forcément une vérité.
+
+Exemple :
+
+```text
+User says:
+"This shop is here."
+
+```
+
+↓
+
+```text
+Observation
+```
+
+↓
+
+Validation
+
+↓
+
+```text
+Place
+```
+
+---
+
+# 95. C'est ce mécanisme qui va permettre à TESS d'apprendre continuellement.
+
+```text
+Nouvelle information
+       ↓
+Observation
+       ↓
+Validation
+       ↓
+Knowledge Graph
+       ↓
+Model/index update
+       ↓
+TESS devient plus précis
+```
+
+---
+
+# 96. DONC, POUR RÉSUMER TON OBJECTIF
+
+Tu ne dois pas construire :
+
+> **un agent qui cherche des adresses.**
+
+Tu dois construire :
+
+# **TESS Geo Intelligence — une représentation numérique locale, probabiliste, multimodale et évolutive de Goma.**
+
+Et le principe fondamental est :
+
+```text
+             TESS
+               │
+      "Où est cet endroit ?"
+               │
+               ▼
+      ┌──────────────────┐
+      │ GEO INTELLIGENCE │
+      └────────┬─────────┘
+               │
+   ┌───────────┼──────────────┐
+   │           │              │
+ PHOTO        MAP            GPS
+   │           │              │
+   ▼           ▼              ▼
+VISION     ROAD GRAPH      POSITION
+   │           │              │
+   └───────────┼──────────────┘
+               │
+        LOCAL KNOWLEDGE
+               │
+     ┌─────────┼──────────┐
+     ▼         ▼          ▼
+  Places    Landmarks   Aliases
+     │         │          │
+     └─────────┼──────────┘
+               ▼
+       CANDIDATE SEARCH
+               │
+               ▼
+        GEO RANKING
+               │
+               ▼
+         CONFIDENCE
+               │
+               ▼
+        "probablement ici"
+```
+
+Et **c'est cette architecture qui rend ton idée des « endroits qui n'existent même pas sur Google Maps » réaliste** : TESS n'attend plus que quelqu'un ait créé l'adresse dans une plateforme externe. Il maintient sa propre connaissance locale, alimentée par des données cartographiques autorisées, des relevés terrain, des lieux, des noms locaux, des images, des observations et des relations spatiales.
+
+Pour Goma, il existe déjà une base intéressante sur laquelle construire : une spatiocarte spécialisée représente notamment les routes principales et secondaires et les réseaux de la ville, tandis que des cartes de quartiers comme Himbi, Mikeno et Kahembe descendent à des niveaux de détail bien plus fins.
+
+La vraie ambition serait donc que **Google Maps devienne seulement l'une des sources de TESS**, et non la mémoire de TESS. TESS aurait sa propre **mémoire géographique de Goma**, avec son propre système de confiance, ses propres observations terrain, ses noms locaux et son propre moteur de raisonnement spatial.
+
+[1]: https://openstreetmap.cd/?utm_source=chatgpt.com "OpenStreetMap RDC – Cartographie collaborative libre et données ouvertes"

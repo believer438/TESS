@@ -1,0 +1,76 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${TESS_DB_NAME:-tess_development}
+      POSTGRES_USER: ${TESS_DB_USER:-tess}
+      POSTGRES_PASSWORD: ${TESS_DB_PASSWORD:-CHANGE_ME_LOCAL_ONLY}
+    ports:
+      - "${TESS_DB_PORT:-5432}:5432"
+    volumes:
+      - tess-postgres-phase0:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${TESS_DB_USER:-tess} -d ${TESS_DB_NAME:-tess_development}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${TESS_REDIS_PORT:-6379}:6379"
+    volumes:
+      - tess-redis-phase0:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api-gateway:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.python-service
+    working_dir: /app
+    command: ["uvicorn", "app:app", "--app-dir", "services/api-gateway", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      TESS_SERVICE_VERSION: ${TESS_SERVICE_VERSION:-0.1.0}
+      PORT: 8000
+    ports:
+      - "${TESS_API_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  ai-gateway:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.python-service
+    working_dir: /app
+    command: ["uvicorn", "app:app", "--app-dir", "services/ai-gateway", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      TESS_SERVICE_VERSION: ${TESS_SERVICE_VERSION:-0.1.0}
+      PORT: 8000
+    ports:
+      - "${TESS_AI_GATEWAY_PORT:-8001}:8000"
+    depends_on:
+      - api-gateway
+
+  worker-runtime:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.python-service
+    working_dir: /app
+    command: ["python", "-m", "workers.runtime.worker"]
+    environment:
+      TESS_WORKER_NAME: phase0-runtime
+    depends_on:
+      redis:
+        condition: service_healthy
+
+volumes:
+  tess-postgres-phase0:
+  tess-redis-phase0:
