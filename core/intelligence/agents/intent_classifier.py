@@ -95,6 +95,28 @@ class IntentClassifierLLM:
             getattr(self._llm, "provider_name", None) == "ollama"
             or getattr(self._llm, "primary_provider_name", None) == "ollama"
         )
+        if local_router and conversation_only:
+            # Fast Path contract: an obvious salutation is already classified
+            # safely by IntentEngine. Do not spend a local-model call merely
+            # to restate it; Qwen remains responsible for every non-trivial
+            # turn and for all operational routing.
+            return baseline.model_copy(update={
+                "intent_type": "general_query",
+                "classified_domain": "general",
+                "risk_level": RiskLevel.LOW,
+                "severity": IntentSeverity.INFO,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "action_requested": False,
+                "requested_action": None,
+                "metadata": {
+                    **baseline.metadata,
+                    "conversation_only": True,
+                    "action_not_requested": True,
+                    "fast_path": "casual_conversation",
+                    "conversation_answer": "Bonjour ! Je suis TESS. Comment puis-je vous aider ?",
+                },
+            })
         try:
             # A greeting, a follow-up question or a pure informational turn
             # does not need the registry catalogue. Omitting it saves several

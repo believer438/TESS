@@ -232,6 +232,19 @@ class TestIntentClassifierLLM:
         assert result.risk_level == RiskLevel.LOW
 
     @pytest.mark.asyncio
+    async def test_local_router_uses_zero_llm_calls_for_casual_fast_path(self) -> None:
+        class LocalRouter:
+            provider_name = "llm-gateway"
+            primary_provider_name = "ollama"
+
+            async def complete_json(self, messages, **kwargs):
+                raise AssertionError("la salutation ne doit pas appeler Qwen")
+
+        result = await IntentClassifierLLM(llm=LocalRouter()).classify("salut")
+        assert result.metadata.get("fast_path") == "casual_conversation"
+        assert result.metadata.get("conversation_answer")
+
+    @pytest.mark.asyncio
     async def test_novel_non_keyword_situation_reaches_llm(self) -> None:
         class CountingLLM:
             def __init__(self):
