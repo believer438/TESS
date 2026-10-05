@@ -195,6 +195,12 @@ class AISettings(BaseSettings):
     # Les appels courts (classification et dialogue) ne doivent pas réserver
     # inutilement un grand budget chez un provider facturé au token.
     ai_max_tokens: int = 384
+    ai_prompt_char_budget: int = Field(
+        default=6400,
+        validation_alias=AliasChoices(
+            "TESS_AI_PROMPT_CHAR_BUDGET", "AI_PROMPT_CHAR_BUDGET", "ai_prompt_char_budget"
+        ),
+    )
     ai_temperature: float = 0.2
     # Le LLM est le cerveau par défaut. Le mode heuristique reste disponible
     # uniquement comme dégradation explicite lorsque les fournisseurs sont

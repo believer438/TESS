@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 from core.intelligence.base import LLMProvider
 from core.intelligence.config import AISettings
+from core.intelligence.prompt_budget import bound_messages, estimate_prompt_tokens
 from core.intelligence.types import LLMMessage, LLMResponse, LLMUsage
+
+logger = logging.getLogger(__name__)
 
 
 class OllamaLLMProvider(LLMProvider):
@@ -35,6 +39,13 @@ class OllamaLLMProvider(LLMProvider):
         except ImportError as exc:
             raise RuntimeError("httpx requis pour le provider Ollama") from exc
 
+        messages = bound_messages(messages, max_chars=self._settings.ai_prompt_char_budget)
+        logger.info(
+            "llm_prompt provider=ollama chars=%d estimated_tokens=%d messages=%d",
+            sum(len(item.content) for item in messages),
+            estimate_prompt_tokens(messages),
+            len(messages),
+        )
         options: dict[str, Any] = {
             "temperature": (
                 temperature if temperature is not None else self._settings.ai_temperature

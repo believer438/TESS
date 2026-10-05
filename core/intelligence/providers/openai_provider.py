@@ -10,6 +10,7 @@ from typing import Any
 from core.intelligence.base import EmbeddingProvider, LLMProvider
 from core.intelligence.config import AISettings
 from core.intelligence.providers.heuristic import HeuristicEmbeddingProvider, HeuristicLLMProvider
+from core.intelligence.prompt_budget import bound_messages, estimate_prompt_tokens
 from core.intelligence.types import EmbeddingResult, LLMMessage, LLMResponse, LLMUsage
 
 logger = logging.getLogger(__name__)
@@ -81,6 +82,14 @@ class OpenAILLMProvider(LLMProvider):
                 messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode,
             )
 
+        messages = bound_messages(messages, max_chars=self._settings.ai_prompt_char_budget)
+        logger.info(
+            "llm_prompt provider=%s chars=%d estimated_tokens=%d messages=%d",
+            self._provider_name,
+            sum(len(item.content) for item in messages),
+            estimate_prompt_tokens(messages),
+            len(messages),
+        )
         payload: dict[str, Any] = {
             "model": self._model,
             "messages": [{"role": m.role.value, "content": m.content} for m in messages],
