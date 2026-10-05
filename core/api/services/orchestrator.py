@@ -327,6 +327,10 @@ class OrchestratorService:
             },
             "confirmation_present": bool((request_context or {}).get("confirmed", False)),
             "relevant_memory": relevant_memory,
+            "authoritative_runtime": [
+                item for item in relevant_memory
+                if item.get("metadata", {}).get("source_type") == "runtime_authoritative"
+            ],
             "ecosystem_registry": ecosystem_context,
             "situation_state": (
                 situation_state.model_dump(mode="json")
@@ -783,6 +787,7 @@ class OrchestratorService:
                             "follow_ups": follow_up_results,
                         },
                         "relevant_memory": relevant_memory,
+                        "authoritative_runtime": data.get("authoritative_runtime", []),
                         "ecosystem_registry": ecosystem_context,
                         "coordination_response": data["request_context"].get("coordination_response"),
                         "external_action_executed": bool(
