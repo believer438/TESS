@@ -15,6 +15,7 @@ from core.api.schemas import ChatMessageRequest, ChatMessageResponse, ChatReques
 from core.security.input_safety import detect_prompt_injection, sanitize_untrusted_text
 from core.intelligence.request_budget import request_budget
 from core.intelligence.preprocessor import preprocess_text
+from core.intelligence.agents.intent_classifier import is_casual_conversation
 from fastapi import HTTPException
 
 router = APIRouter()
@@ -64,7 +65,10 @@ async def _process_message(
             )
         except (PermissionError, ValueError):
             logger.exception("Réclamation de l'historique invité refusée")
-    if conversations is not None:
+    # Fast Path : une salutation ne dépend ni de l'historique ni d'une mémoire
+    # distante. Cela évite une lecture réseau avant la réponse immédiate.
+    fast_path = is_casual_conversation(text)
+    if conversations is not None and not fast_path:
         try:
             conversation_history, conversation_summary = await conversations.context_for_user(
                 resolved_user.user_id,
@@ -97,6 +101,7 @@ async def _process_message(
             },
         )
         result.data["llm_budget"] = llm_budget.snapshot()
+        result.data["fast_path"] = fast_path
         result.data["input_profile"] = input_profile.as_dict()
     if conversations is not None:
         try:
@@ -256,7 +261,7 @@ async def stream_chat_message(
             yield f"data: {json.dumps({'type': 'activity', 'activity': {'id': execution.get('task_id') or agent_id, 'title': f'Agent {agent_id}', 'detail': execution.get('error') or execution.get('status'), 'status': 'completed' if execution.get('success') else 'error', 'metadata': {'agent_id': agent_id, 'task_id': execution.get('task_id') or ''}}}, ensure_ascii=False)}\n\n"
             await asyncio.sleep(0)
         yield f"data: {json.dumps({'type': 'delta', 'delta': result.reply}, ensure_ascii=False)}\n\n"
-        yield f"data: {json.dumps({'type': 'meta', 'session_id': result.session_id, 'mission_id': result.mission_id, 'mode': body.mode, 'alert_mode': body.alert_mode, 'analysis_mode': body.analysis_mode, 'long_thinking': body.long_thinking}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'type': 'meta', 'session_id': result.session_id, 'mission_id': result.mission_id, 'mode': body.mode, 'alert_mode': body.alert_mode, 'analysis_mode': body.analysis_mode, 'long_thinking': body.long_thinking, 'llm_budget': (result.data or {}).get('llm_budget'), 'input_profile': (result.data or {}).get('input_profile'), 'fast_path': (result.data or {}).get('fast_path', False)}, ensure_ascii=False)}\n\n"
         yield f"data: {json.dumps({'type': 'status', 'status': 'completed'}, ensure_ascii=False)}\n\n"
         yield "data: [DONE]\n\n"
 

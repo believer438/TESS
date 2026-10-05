@@ -18,6 +18,28 @@ from core.intelligence.capabilities import compact_capability_catalog
 
 logger = logging.getLogger(__name__)
 
+
+def is_casual_conversation(text: str) -> bool:
+    """Recognise only the bounded, no-action Fast Path vocabulary.
+
+    This is a routing optimisation and safety guard, not the conversational
+    brain. Anything outside this deliberately small contract continues through
+    the normal LLM/orchestrator path.
+    """
+    normalized = re.sub(r"[^a-zàâçéèêëîïôûùüÿñæœ'\s?]", " ", text.lower())
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    normalized = re.sub(r"\b(?:tess|assistant)\b", " ", normalized)
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    return bool(re.fullmatch(
+        r"(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
+        r"comment ca va|ça va|ca va|comment vas[- ]tu|comment allez[- ]vous|"
+        r"tu vas bien|qui es[- ]tu)"
+        r"(?:[\s,]+(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
+        r"comment ca va|ça va|ca va|comment vas[- ]tu|comment allez[- ]vous|"
+        r"tu vas bien|qui es[- ]tu))*\s*[?!.]*",
+        normalized,
+    ))
+
 _INTENT_SYSTEM_PROMPT = """Tu es le classificateur d'intentions de TESS.
 Analyse le message et son contexte sans supposer le pays, la ville ou une
 capacité externe. Réponds UNIQUEMENT en JSON avec:
@@ -381,23 +403,7 @@ class IntentClassifierLLM:
 
     @staticmethod
     def _is_casual_conversation(text: str) -> bool:
-        normalized = re.sub(r"[^a-zàâçéèêëîïôûùüÿñæœ'\s?]", " ", text.lower())
-        normalized = re.sub(r"\s+", " ", normalized).strip()
-        # The LLM still receives the message. This local predicate is only a
-        # safety constraint preventing a conversational greeting from being
-        # promoted to an operation when the provider returns an over-specific
-        # label (for example ``Bonjour TESS, comment vas-tu ?``).
-        normalized = re.sub(r"\b(?:tess|assistant)\b", " ", normalized)
-        normalized = re.sub(r"\s+", " ", normalized).strip()
-        return bool(re.fullmatch(
-            r"(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
-            r"comment ca va|ça va|ca va|comment vas[- ]tu|comment allez[- ]vous|"
-            r"tu vas bien|qui es[- ]tu)"
-            r"(?:[\s,]+(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
-            r"comment ca va|ça va|ca va|comment vas[- ]tu|comment allez[- ]vous|"
-            r"tu vas bien|qui es[- ]tu))*\s*[?!.]*",
-            normalized,
-        ))
+        return is_casual_conversation(text)
 
     @staticmethod
     def _is_sensitive_situation(text: str) -> bool:
