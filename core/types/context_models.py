@@ -114,6 +114,9 @@ class IntentResult(BaseModel):
     risk_level: RiskLevel
     severity: IntentSeverity
     requires_confirmation: bool = False
+    action_requested: bool = False
+    requested_action: str | None = None
+    missing_information: list[str] = Field(default_factory=list)
     location_required: bool = False
     required_agents: list[str] = Field(default_factory=list)
     suggested_workflow: str | None = None

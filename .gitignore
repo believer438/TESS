@@ -10,3 +10,4 @@ coverage/
 *.log
 secrets/
 tmp/
+data/runtime/

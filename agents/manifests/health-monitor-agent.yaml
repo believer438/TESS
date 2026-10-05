@@ -4,37 +4,33 @@ domain: surveillance
 team: Security / Infra (SRE)
 squad_id: SQUAD_INFRA
 version: 0.1.0
-description: Surveille status, load, latency, error_rate, last_heartbeat et active_tasks
-  de chaque agent (§79).
+description: Suit les heartbeats, charges, latences et erreurs des agents.
 status: ENABLED
 risk_level: LOW
 permissions:
 - surveillance:read
 - monitoring:health
 tools:
-- get_agent_health
-- list_agent_metrics
-- check_overloaded
+- agent_health
+- record_heartbeat
+- agent_metrics
 scope:
 - surveillance
-- monitoring
+- agents
 can:
-- collecter les métriques de santé par agent
-- détecter surcharge et dégradation
-- exposer un snapshot pour le dashboard TESS Control
+- mesurer l'état d'un agent
+- détecter un heartbeat expiré
 cannot:
-- modifier l'état des agents directement
-- contourner SupervisorAgent pour les escalades
+- modifier un agent
+- exposer des données utilisateur
 dependencies:
 - surveillance-orchestrator
 workflows: []
 capabilities:
 - health
-- santé
-- métriques
-- latency
-- load
 - heartbeat
+- santé
+- agent status
 priority_handling:
 - P0
 - P1
@@ -42,11 +38,9 @@ priority_handling:
 has_mini_orchestrator: false
 keywords:
 - health
-- santé
-- métriques
-- latency
-- load
 - heartbeat
+- santé
+- agent status
 owner: squad-surveillance
 health_endpoint: /api/v1/agents/health-monitor-agent/health
 execution_endpoint: /api/v1/agents/health-monitor-agent/execute

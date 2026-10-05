@@ -18,6 +18,7 @@ Produis un plan JSON: {
   "rationale": "...",
   "steps": [{"step_id": "t1", "action": "...", "agent_hint": "...", "dependencies": [], "parallel_group": 0}]
 }
+Utilise uniquement les identifiants exacts d'agents et de capacités fournis.
 Respecte le principe: policy → permissions → exécution. Pas d'actions sensibles sans confirmation."""
 
 
@@ -49,7 +50,9 @@ class PlanningLLMAgent:
                 [
                     LLMMessage(role=LLMRole.SYSTEM, content=_PLANNING_SYSTEM),
                     LLMMessage(role=LLMRole.USER, content=user_prompt),
-                ]
+                ],
+                temperature=0.0,
+                max_tokens=450,
             )
         except Exception as exc:
             logger.debug("PlanningLLMAgent — erreur LLM: %s", exc)

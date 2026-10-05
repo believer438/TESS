@@ -21,11 +21,18 @@ if TYPE_CHECKING:
     from core.monitoring.service import MonitoringService
     from workflows.engine import WorkflowEngine
     from core.tasks.reminders import ReminderService
+    from core.tasks.followups import FollowUpService
+    from core.memory.service import UserMemoryService
+    from core.notifications.service import NotificationService
     from core.learning.service import LearningService
     from core.autonomy.gatekeeper import AutonomyGatekeeper
     from core.city.service import CityKnowledgeService
     from core.communication.channels import ChannelIngressService
     from core.iot.service import IoTIngestionService
+    from core.conversations.service import ConversationService
+    from core.files.service import FileService
+    from core.ecosystem.service import EcosystemRegistry
+    from core.coordination.service import CoordinationService
 
 
 @dataclass
@@ -45,8 +52,15 @@ class AppState:
     bootstrap: TessBootstrap | None = field(default=None, repr=False)
     monitoring: MonitoringService | None = None
     reminders: ReminderService | None = None
+    followups: FollowUpService | None = None
+    memory: UserMemoryService | None = None
+    notifications: NotificationService | None = None
     learning: LearningService | None = None
     gatekeeper: AutonomyGatekeeper | None = None
     city: CityKnowledgeService | None = None
     channel_ingress: ChannelIngressService | None = None
     iot: IoTIngestionService | None = None
+    conversations: ConversationService | None = None
+    files: FileService | None = None
+    ecosystem: EcosystemRegistry | None = None
+    coordination: CoordinationService | None = None

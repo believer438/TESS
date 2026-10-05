@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
+import logging
+import re
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from core.api.schemas import (
@@ -20,12 +24,25 @@ from core.api.services.mappers import (
     mission_to_schema,
 )
 from core.api.services.response_composer import compose_reply
+from core.cases import CaseRecord, CaseService, CaseStatus, render_case_document
 from core.context.engine import ContextEngine
+from core.intelligence.agents.dialogue import DialogueLLMAgent
+from core.intelligence.base import LLMProvider
+from core.intelligence.capabilities import build_capability_catalog
+from core.intelligence.capabilities import compact_capability_catalog
 from core.intent.engine import IntentEngine
 from core.mission.models import CreateMissionInput
 from core.mission.system import infer_mission_type
+from core.memory.vector_store import VectorDocument
 from core.orchestrator.orchestrator import ProcessMessageInput, TessOrchestrator
 from core.types.common import TraceContext as CoreTraceContext
+from core.ecosystem.service import EcosystemRegistry
+from core.tasks.followups import FollowUp
+
+if TYPE_CHECKING:
+    from core.coordination.service import CoordinationRequest, CoordinationResponse, CoordinationService
+
+logger = logging.getLogger(__name__)
 
 
 class OrchestratorService:
@@ -36,15 +53,108 @@ class OrchestratorService:
         orchestrator: TessOrchestrator,
         context_engine: ContextEngine | None = None,
         intent_engine: IntentEngine | None = None,
+        llm_provider: LLMProvider | None = None,
+        case_service: CaseService | None = None,
+        ecosystem: EcosystemRegistry | None = None,
     ) -> None:
         self._orchestrator = orchestrator
         self._context_engine = context_engine or ContextEngine()
         self._intent_engine = intent_engine or IntentEngine()
+        self._llm_provider = llm_provider
+        self._dialogue_llm = DialogueLLMAgent(llm_provider) if llm_provider is not None else None
+        self._connect_service = None
         self._session_contexts: dict[str, dict] = {}
+        # Guest conversations are intentionally not durable, but an active
+        # safety case must still survive the next message in the same session.
+        self._guest_cases: dict[tuple[str, str], CaseRecord] = {}
+        self._guest_histories: dict[tuple[str, str], list[dict[str, str]]] = {}
+        self._case_service = case_service or CaseService()
+        self._memory_tasks: set[asyncio.Task[None]] = set()
+        self._ecosystem = ecosystem
+        self._coordination: CoordinationService | None = None
 
     @property
     def core(self) -> TessOrchestrator:
         return self._orchestrator
+
+    @property
+    def case_service(self) -> CaseService:
+        return self._case_service
+
+    def bind_connect_service(self, connect_service: object) -> None:
+        """Expose l'état des connecteurs au catalogue LLM, sans donner d'accès d'exécution."""
+        self._connect_service = connect_service
+
+    def bind_ecosystem(self, registry: EcosystemRegistry) -> None:
+        """Expose le contexte vérifié du registre sans exposer son exécution."""
+        self._ecosystem = registry
+
+    def bind_coordination(self, service: CoordinationService) -> None:
+        """Bind the durable planner without giving the LLM execution rights."""
+        self._coordination = service
+
+    async def handle_follow_up_due(self, follow_up: FollowUp) -> None:
+        """Réveille le Core; le watcher ne contient aucune décision métier."""
+        session_id = follow_up.session_id
+        if not session_id and follow_up.case_id:
+            case = await self._case_service.get(follow_up.case_id, follow_up.user_id)
+            session_id = case.session_id if case is not None else None
+        session_id = session_id or f"followup_{follow_up.follow_up_id}"
+        user = UserContext(
+            user_id=follow_up.user_id,
+            session_id=session_id,
+            roles=["user"],
+            permissions=[],
+        )
+        trace = TraceContext(
+            request_id=f"req_{uuid4().hex[:12]}",
+            correlation_id=f"corr_{uuid4().hex[:12]}",
+        )
+        await self.process_message(
+            "Réévalue le dossier suivi à l'échéance et détermine la prochaine étape autorisée.",
+            user,
+            trace,
+            request_context={
+                "mode": "operational",
+                "follow_up_due": follow_up.model_dump(mode="json"),
+                "analysis_mode": True,
+            },
+        )
+
+    async def handle_coordination_response(
+        self,
+        request: CoordinationRequest,
+        response: CoordinationResponse,
+    ) -> None:
+        """Re-evaluate a CASE after a verified response from a participant."""
+        session_id = f"coordination_{request.request_id}"
+        if request.case_id:
+            case = await self._case_service.get(request.case_id, request.user_id)
+            if case is not None:
+                session_id = case.session_id
+        user = UserContext(
+            user_id=request.user_id,
+            session_id=session_id,
+            roles=["user"],
+            permissions=[],
+        )
+        trace = TraceContext(
+            request_id=f"req_{uuid4().hex[:12]}",
+            correlation_id=f"corr_{uuid4().hex[:12]}",
+        )
+        await self.process_message(
+            "Réévalue le dossier après la réponse reçue et détermine la prochaine étape autorisée.",
+            user,
+            trace,
+            request_context={
+                "mode": "operational",
+                "analysis_mode": True,
+                "coordination_response": {
+                    "request": request.model_dump(mode="json"),
+                    "response": response.model_dump(mode="json"),
+                },
+            },
+        )
 
     async def process_message(
         self,
@@ -52,6 +162,7 @@ class OrchestratorService:
         user: UserContext,
         trace: TraceContext,
         authorization: str | None = None,
+        request_context: dict | None = None,
     ) -> ChatMessageResponse:
         if self._context_engine.get(user.session_id) is None:
             self._context_engine.create_default(
@@ -60,19 +171,91 @@ class OrchestratorService:
                 permissions=user.permissions,
             )
 
-        resolved_text, references = self._context_engine.resolve_references(
-            user.session_id, text
+        guest_mode = bool((request_context or {}).get("guest_mode", False))
+        guest_case_key = (user.user_id, user.session_id)
+        guest_history = self._guest_histories.get(guest_case_key, []) if guest_mode else []
+        supplied_history = [
+            item for item in (request_context or {}).get("conversation_history", [])
+            if isinstance(item, dict)
+            and item.get("role") in {"user", "assistant"}
+            and isinstance(item.get("content"), str)
+        ]
+        conversation_history = (guest_history + supplied_history)[-12:]
+        pending_case = (
+            self._guest_cases.get(guest_case_key)
+            if guest_mode
+            else await self._case_service.get_pending(user.user_id, user.session_id)
         )
-        intent_result = self._intent_engine.classify(
-            text, resolved_text=resolved_text
+        effective_text = text
+        if pending_case and pending_case.status == CaseStatus.NEEDS_INFORMATION:
+            # Le nouveau message complète le même dossier; il ne crée pas une
+            # seconde mission indépendante.
+            effective_text = (
+                f"{pending_case.draft_text or ''}\n"
+                f"Précisions utilisateur : {text}"
+            ).strip()
+
+        # Keep ordinary dialogue fast. This is not an intent decision and does
+        # not bypass the LLM: it only avoids expensive memory/registry I/O
+        # before the cognitive classifier has found an operational need.
+        baseline_intent = self._orchestrator.intent_engine.classify(effective_text)
+        safety_follow_up = bool(
+            pending_case is not None
+            and getattr(pending_case, "domain", "") == "safety"
+        )
+        lightweight_dialogue = (
+            (pending_case is None or safety_follow_up)
+            and not bool((request_context or {}).get("alert_mode", False))
+            and not bool((request_context or {}).get("analysis_mode", False))
+            and not bool((request_context or {}).get("long_thinking", False))
+            and baseline_intent.intent_type == "general_query"
+            and not baseline_intent.action_requested
+        )
+
+        resolved_text, references = self._context_engine.resolve_references(
+            user.session_id, effective_text
         )
         tess_ctx = self._context_engine.assemble(user.session_id)
+        retrieve_memory = getattr(self._orchestrator, "_retrieve_relevant_memory", None)
+        if lightweight_dialogue:
+            relevant_memory = []
+            ecosystem_context = {"registry_available": False, "deferred": True}
+        else:
+            relevant_memory = (
+                await retrieve_memory(user_id=user.user_id, query=text)
+                if callable(retrieve_memory)
+                else []
+            )
+            ecosystem_context = (
+                await self._ecosystem.snapshot(user.user_id)
+                if self._ecosystem is not None
+                else {"registry_available": False}
+            )
         merged_context = {
             **(tess_ctx.model_dump(mode="json") if tess_ctx else {}),
             "roles": user.roles,
             "permissions": user.permissions,
-            "intent": intent_result.model_dump(mode="json"),
             "resolved_references": [r.model_dump(mode="json") for r in references],
+            "request_context": {
+                "mode": str((request_context or {}).get("mode", "assistant"))[:32],
+                "analysis_mode": bool((request_context or {}).get("analysis_mode", False)),
+                "long_thinking": bool((request_context or {}).get("long_thinking", False)),
+                "confirmed": bool((request_context or {}).get("confirmed", False)),
+                "alert_mode": bool((request_context or {}).get("alert_mode", False)),
+                "guest_mode": guest_mode,
+                "coordination_response": (request_context or {}).get("coordination_response"),
+                "pending_case": (
+                    pending_case.model_dump(mode="json") if pending_case is not None else None
+                ),
+                "progress_callback": (request_context or {}).get("progress_callback"),
+                "conversation_history": [
+                    {"role": item["role"], "content": item["content"][:4000]}
+                    for item in conversation_history
+                ],
+            },
+            "confirmation_present": bool((request_context or {}).get("confirmed", False)),
+            "relevant_memory": relevant_memory,
+            "ecosystem_registry": ecosystem_context,
         }
         self._context_engine.record_turn(user.session_id, "user", text)
 
@@ -85,7 +268,7 @@ class OrchestratorService:
 
         result = await self._orchestrator.process_message(
             ProcessMessageInput(
-                text=text,
+                text=effective_text,
                 session_id=user.session_id,
                 user_id=user.user_id,
                 trace=core_trace,
@@ -99,16 +282,131 @@ class OrchestratorService:
             "domain": result.intent.classified_domain,
             "last_message": text,
             "active_mission_id": result.mission_id or None,
-            "intent_type": intent_result.intent_type,
-            "workflow_id": intent_result.suggested_workflow,
+            # The Core orchestrator is the single owner of intent
+            # classification. The API facade must not run a second
+            # keyword-based classifier before it reaches the LLM gateway.
+            "intent_type": result.intent.entities.get("intent_type"),
+            "workflow_id": (result.report or {}).get("workflow_id"),
             "phases_completed": [p.value for p in result.phases_completed],
         }
 
         report = result.report or {}
         status = report.get("status", "UNKNOWN")
+        execution_results = report.get("execution_results", [])
+        if status == "FAILED" and self._report_is_unavailable(execution_results):
+            # Un stub ou un connecteur absent n'est pas une panne du service
+            # externe : l'action n'était pas disponible pour être exécutée.
+            status = "UNAVAILABLE"
+            report["status"] = status
+        informational_question = bool(report.get("informational_question"))
+        informational_request = bool(report.get("informational_request"))
+        dialogue_state = report.get("dialogue_state")
+        alert_mode = bool((request_context or {}).get("alert_mode", False))
+        case = report.get("case")
+        saved_case = None
+        case_updates = self._extract_case_updates(
+            text,
+            pending_case=pending_case,
+            request_context=request_context or {},
+        )
+
+        if status == "NEEDS_INFORMATION" and isinstance(case, dict):
+            collected = dict(case.get("collected") or {})
+            collected.update(case_updates.pop("collected", {}) or {})
+            # The case is the durable conversation state. Once a user gives
+            # a meaningful follow-up, mark only the corresponding field as
+            # known; never infer an action or a safety decision here.
+            missing = list(collected.get("missing_information") or case.get("missing_information") or [])
+            known_fields = set(case_updates) | set(collected.get("known_fields") or [])
+            missing = [field for field in missing if field not in known_fields]
+            collected["known_fields"] = sorted(known_fields)
+            collected["missing_information"] = missing
+            case_values = {
+                **case,
+                **case_updates,
+                "collected": collected,
+                "missing_information": missing,
+                "status": CaseStatus.NEEDS_INFORMATION,
+                "draft_text": case.get("draft_text") or effective_text,
+                "title": case.get("title") or self._case_title(effective_text),
+            }
+            if guest_mode:
+                now = datetime.now(UTC)
+                guest_values = {
+                    **case_values,
+                    "case_id": pending_case.case_id if pending_case else case_values["case_id"],
+                    "user_id": user.user_id,
+                    "session_id": user.session_id,
+                    "created_at": pending_case.created_at if pending_case else now,
+                    "updated_at": now,
+                    "draft_document": render_case_document(
+                        CaseRecord.model_validate({
+                            **case_values,
+                            "user_id": user.user_id,
+                            "session_id": user.session_id,
+                            "created_at": pending_case.created_at if pending_case else now,
+                            "updated_at": now,
+                        })
+                    ),
+                }
+                saved_case = CaseRecord.model_validate(guest_values)
+                self._guest_cases[guest_case_key] = saved_case
+            else:
+                draft_case = await self._case_service.create_or_update(
+                    user_id=user.user_id,
+                    session_id=user.session_id,
+                    values=case_values,
+                    existing=pending_case,
+                    event={"type": "NEEDS_INFORMATION", "message": text},
+                )
+                saved_case = await self._case_service.create_or_update(
+                    user_id=user.user_id,
+                    session_id=user.session_id,
+                    values={
+                        "draft_document": render_case_document(draft_case),
+                        "title": draft_case.title or self._case_title(effective_text),
+                    },
+                    existing=draft_case,
+                    event={"type": "DRAFT_PREPARED", "document_type": draft_case.document_type},
+                )
+        elif pending_case and status in {"WAITING_APPROVAL", "WAITING_HUMAN"}:
+            saved_case = await self._case_service.create_or_update(
+                user_id=user.user_id,
+                session_id=user.session_id,
+                values={
+                    **case_updates,
+                    "status": CaseStatus.AWAITING_CONFIRMATION,
+                    "mission_id": result.mission_id or pending_case.mission_id,
+                    "next_question": "Confirmez-vous explicitement cette action ?",
+                },
+                existing=pending_case,
+                event={"type": "AWAITING_CONFIRMATION", "message": text},
+            )
+        elif pending_case and status not in {
+            "NEEDS_INFORMATION",
+            "AWAITING_CONFIRMATION",
+            "CONVERSATIONAL",
+            "UNKNOWN",
+            "DENIED",
+        }:
+            saved_case = await self._case_service.create_or_update(
+                user_id=user.user_id,
+                session_id=user.session_id,
+                values={
+                    **case_updates,
+                    "status": self._case_status_for_report(status),
+                    "mission_id": result.mission_id or pending_case.mission_id,
+                },
+                existing=pending_case,
+                event={"type": status, "message": text},
+            )
         # Pour une demande B-Market, exposer les résultats vérifiés produits
         # par l'agent et non une réponse inventée par le modèle.
-        execution_results = report.get("execution_results", [])
+        execution_errors = [
+            str(item.get("error"))
+            for item in execution_results
+            if isinstance(item, dict) and item.get("error")
+        ]
         waiting_for_user = next(
             (
                 (
@@ -120,20 +418,67 @@ class OrchestratorService:
             ),
             None,
         )
+        waiting_for_user = waiting_for_user or status in {
+            "NEEDS_INFORMATION", "WAITING_APPROVAL", "AWAITING_CONFIRMATION"
+        }
         commerce_results: list[dict] = []
+        local_places: list[dict] = []
+        reminder_results: list[dict] = []
+        follow_up_results: list[dict] = []
         for execution in execution_results:
             output = execution.get("output") or {}
             nested = output.get("sub_result", {}).get("output", {})
             tool_result = nested.get("result", {}) if isinstance(nested, dict) else {}
-            products = (
-                nested.get("results")
-                or tool_result.get("data", {}).get("products", [])
-                or output.get("results")
-                or []
-            )
-            if isinstance(products, list):
-                commerce_results.extend(p for p in products if isinstance(p, dict))
+            if result.intent.classified_domain == "commerce":
+                # Un tool ou son agent peut contenir un payload de fallback
+                # pour le diagnostic; il ne devient jamais un résultat métier
+                # si l'étape d'exécution a échoué.
+                if execution.get("success") is not True:
+                    continue
+                products = (
+                    nested.get("results")
+                    or tool_result.get("data", {}).get("products", [])
+                    or output.get("results")
+                    or []
+                )
+                if isinstance(products, list):
+                    commerce_results.extend(p for p in products if isinstance(p, dict))
+            candidates = output.get("results")
+            if not isinstance(candidates, list) and isinstance(nested, dict):
+                candidates = nested.get("results")
+            if isinstance(candidates, list) and output.get("city") == "Goma":
+                local_places.extend(p for p in candidates if isinstance(p, dict))
+            reminder = nested.get("reminder") if isinstance(nested, dict) else None
+            if not isinstance(reminder, dict):
+                reminder = output.get("reminder")
+            if isinstance(reminder, dict):
+                reminder_results.append(reminder)
+            follow_up = nested.get("follow_up") if isinstance(nested, dict) else None
+            if not isinstance(follow_up, dict):
+                follow_up = output.get("follow_up")
+            if isinstance(follow_up, dict):
+                follow_up_results.append(follow_up)
         data = {"execution_results": execution_results}
+        data["request_context"] = merged_context["request_context"]
+        data["relevant_memory"] = relevant_memory
+        data["plan_source"] = report.get("plan_source", "unknown")
+        data["plan_rationale"] = report.get("plan_rationale", "")
+        if informational_question or informational_request:
+            data["action_not_requested"] = True
+        if dialogue_state:
+            data["dialogue_state"] = dialogue_state
+        if alert_mode:
+            data["alert_mode"] = True
+        if saved_case is not None:
+            data["case"] = saved_case.model_dump(mode="json")
+        elif isinstance(case, dict):
+            data["case"] = case
+        elif pending_case is not None and pending_case.status in {
+            CaseStatus.DRAFT,
+            CaseStatus.NEEDS_INFORMATION,
+            CaseStatus.AWAITING_CONFIRMATION,
+        }:
+            data["case"] = pending_case.model_dump(mode="json")
         if waiting_for_user:
             data["waiting_for_user"] = True
         commerce_payloads: list[dict] = []
@@ -148,6 +493,8 @@ class OrchestratorService:
             data["commerce"] = commerce_payloads[-1]
         if commerce_results:
             data["products"] = commerce_results
+        if follow_up_results:
+            data["follow_ups"] = follow_up_results
 
         reply = compose_reply(
             domain=result.intent.classified_domain,
@@ -156,12 +503,267 @@ class OrchestratorService:
             status=status,
             allowed=result.policy.allowed,
             reason=result.policy.reason,
-            requires_confirmation=result.policy.requires_confirmation,
+            requires_confirmation=(
+                result.policy.requires_confirmation if status != "CONVERSATIONAL" else False
+            ),
             agents=[agent.agent_id for agent in result.routed_agents],
             tasks_executed=int(report.get("tasks_executed", 0)),
             waiting_for_user=str(waiting_for_user) if waiting_for_user else None,
             products=commerce_results,
+            local_places=local_places,
+            reminders=reminder_results,
+            follow_ups=follow_up_results,
+            errors=execution_errors,
+            user_text=text,
+            fallback_mode=(
+                self._llm_provider is None
+                or self._llm_provider.provider_name == "heuristic"
+                or bool(getattr(getattr(self._llm_provider, "last_response", None), "fallback", False))
+            ),
         )
+
+        llm_cognition_enabled = bool(
+            self._dialogue_llm is not None
+            and self._dialogue_llm.provider_name != "heuristic"
+        )
+        if not llm_cognition_enabled:
+            # No generated business reply is allowed when the cognitive
+            # provider is absent. This is deliberately technical and does not
+            # pretend that the heuristic composer is TESS's intelligence.
+            reply = (
+                "TESS est temporairement indisponible : aucun fournisseur LLM "
+                "n’est disponible pour formuler cette réponse. Aucune action "
+                "externe n’a été exécutée."
+            )
+
+        last_llm_response = getattr(self._llm_provider, "last_response", None)
+        intelligence = {
+            "provider": getattr(last_llm_response, "provider", None)
+            or (self._llm_provider.provider_name if self._llm_provider else "heuristic"),
+            "fallback": (
+                self._llm_provider is None
+                or self._llm_provider.provider_name == "heuristic"
+                or bool(getattr(last_llm_response, "fallback", False))
+            ),
+        }
+        # Le LLM formule toute communication utilisateur. L'orchestrateur
+        # transmet l'état vérifié; il ne réécrit plus les alertes, dossiers,
+        # résultats ou indisponibilités avec des phrases métier codées en dur.
+        if (
+            llm_cognition_enabled
+        ):
+            # A deterministic question may remain in the internal report for
+            # persistence/backward compatibility. It is not dialogue output:
+            # do not pass its wording to the LLM for it to repeat.
+            dialogue_case = data.get("case")
+            if isinstance(dialogue_case, dict):
+                dialogue_case = {
+                    key: value
+                    for key, value in dialogue_case.items()
+                    if key not in {"next_question", "clarification_question"}
+                }
+            catalog = compact_capability_catalog(build_capability_catalog(
+                agent_registry=self._orchestrator.agent_registry,
+                tool_registry=self._orchestrator.tool_registry,
+                connect_service=self._connect_service,
+                user_id=user.user_id,
+            ), domain=result.intent.classified_domain, query=text)
+            decision = await self._dialogue_llm.decide(
+                text,
+                history=data["request_context"].get("conversation_history", []),
+                context={
+                    "locale": user.locale,
+                    "timezone": user.timezone,
+                    "mode": data["request_context"].get("mode", "assistant"),
+                    "dialogue_state": dialogue_state,
+                    "_precomputed_answer": (
+                        (
+                            result.intent.entities.get("conversation_answer")
+                            or result.intent.entities.get("clarification_answer")
+                        )
+                        if (
+                            status in {"CONVERSATIONAL", "NEEDS_INFORMATION"}
+                            and not execution_results
+                            and isinstance(result.intent.entities, dict)
+                        )
+                        else None
+                    ),
+                    "outcome": {
+                        "status": status,
+                        "mission_id": result.mission_id or None,
+                        "case": dialogue_case,
+                        "waiting_for_user": bool(waiting_for_user),
+                        "missing_information": (
+                            (dialogue_case or {}).get("collected", {}).get("missing_information", [])
+                            if isinstance(dialogue_case, dict)
+                            else []
+                        ),
+                        "informational_question": informational_question,
+                        "informational_request": informational_request,
+                        "requires_confirmation": result.policy.requires_confirmation,
+                        "tasks_executed": int(report.get("tasks_executed", 0)),
+                        "errors": execution_errors,
+                        "verified_results": {
+                            "products": commerce_results,
+                            "local_places": local_places,
+                            "reminders": reminder_results,
+                            "follow_ups": follow_up_results,
+                        },
+                        "relevant_memory": relevant_memory,
+                        "ecosystem_registry": ecosystem_context,
+                        "coordination_response": data["request_context"].get("coordination_response"),
+                        "external_action_executed": bool(
+                            status in {"SUCCEEDED", "COMPLETED"}
+                            and execution_results
+                            and all(
+                                item.get("success") is True
+                                for item in execution_results
+                                if isinstance(item, dict)
+                            )
+                        ),
+                    },
+                },
+                capabilities=catalog,
+            )
+            ecosystem_resolution: dict = {}
+            if decision is not None and self._ecosystem is not None:
+                ecosystem_resolution = await self._resolve_ecosystem_needs(
+                    decision=decision,
+                    user_id=user.user_id,
+                    case_id=(dialogue_case or {}).get("case_id") if isinstance(dialogue_case, dict) else None,
+                    message=text,
+                )
+                if ecosystem_resolution:
+                    data["ecosystem_resolution"] = ecosystem_resolution
+                    # Une situation nécessitant le registre devient un CASE
+                    # opérationnel même lorsqu'aucun acteur n'est trouvé.
+                    service_gaps = ecosystem_resolution.get("service_gaps", [])
+                    verified_actors = ecosystem_resolution.get("verified_actors", [])
+                    verified_organizations = ecosystem_resolution.get("verified_organizations", [])
+                    coordination_plans = ecosystem_resolution.get("coordination_plans", [])
+                    existing_case = saved_case or pending_case
+                    case_values = {
+                        "description": text,
+                        "title": (existing_case.title if existing_case else None) or "Situation à coordonner",
+                        "status": (
+                            CaseStatus.NEEDS_INFORMATION
+                            if service_gaps
+                            else (existing_case.status if existing_case else CaseStatus.DRAFT)
+                        ),
+                        "required_capabilities": [
+                            str(item.get("capability"))
+                            for item in (getattr(decision, "ecosystem_needs", []) or [])
+                            if isinstance(item, dict) and item.get("capability")
+                        ] or [
+                            str(item.get("capability")) for item in service_gaps if item.get("capability")
+                        ],
+                        "actors_found": verified_actors,
+                        "actors_missing": service_gaps,
+                        "situation_context": {
+                            "source": "llm_ecosystem_resolution",
+                            "request_id": trace.request_id,
+                            "mode": data["request_context"].get("mode", "assistant"),
+                            "verified_organizations": verified_organizations,
+                            "coordination_plans": coordination_plans,
+                        },
+                    }
+                    saved_case = await self._case_service.create_or_update(
+                        user_id=user.user_id,
+                        session_id=user.session_id,
+                        values=case_values,
+                        existing=existing_case,
+                        event={
+                            "type": "ECOSYSTEM_RESOLVED",
+                            "actors_found": len(verified_actors),
+                            "service_gaps": len(service_gaps),
+                        },
+                    )
+                    if self._coordination is not None:
+                        attached_plans = []
+                        for plan in coordination_plans:
+                            request_id = plan.get("request_id") if isinstance(plan, dict) else None
+                            if not request_id:
+                                continue
+                            attached = await self._coordination.attach_case(
+                                str(request_id), user.user_id, saved_case.case_id
+                            )
+                            if attached is not None:
+                                attached_plans.append(attached.model_dump(mode="json"))
+                        if attached_plans:
+                            ecosystem_resolution["coordination_plans"] = attached_plans
+                            saved_case = await self._case_service.create_or_update(
+                                user_id=user.user_id,
+                                session_id=user.session_id,
+                                values={
+                                    "situation_context": {
+                                        **saved_case.situation_context,
+                                        "coordination_plans": attached_plans,
+                                    }
+                                },
+                                existing=saved_case,
+                                event={"type": "COORDINATION_CASE_ATTACHED", "plans": len(attached_plans)},
+                            )
+                    data["case"] = saved_case.model_dump(mode="json")
+                    # Second cognitive pass: the first pass identifies the
+                    # need; this pass receives only verified registry results
+                    # and formulates the user-facing conclusion.
+                    second_context = {
+                        "locale": user.locale,
+                        "timezone": user.timezone,
+                        "mode": data["request_context"].get("mode", "assistant"),
+                        "dialogue_state": dialogue_state,
+                        "outcome": {
+                            "status": status,
+                            "mission_id": result.mission_id or None,
+                            "ecosystem_resolution": ecosystem_resolution,
+                            "coordination_response": data["request_context"].get("coordination_response"),
+                            "case": dialogue_case,
+                            "waiting_for_user": bool(waiting_for_user),
+                            "missing_information": [],
+                            "errors": execution_errors,
+                            "verified_results": {},
+                        },
+                    }
+                    second = await self._dialogue_llm.decide(
+                        text,
+                        history=data["request_context"].get("conversation_history", []),
+                        context=second_context,
+                        capabilities=catalog,
+                    )
+                    if second is not None:
+                        decision = second
+            if decision is not None and decision.answer.strip():
+                reply = decision.answer.strip()
+                data["dialogue_decision"] = decision.model_dump()
+                intelligence["dialogue_structured"] = True
+            else:
+                # Le fournisseur peut être configuré mais indisponible
+                # (quota, réseau, timeout). Ne pas présenter ce cas comme une
+                # réponse LLM réussie et ne jamais inventer un résultat.
+                intelligence["fallback"] = True
+                reply = (
+                    "TESS est temporairement indisponible : le LLM n’a pas pu formuler "
+                    "la réponse. Aucune action externe n’a été exécutée par cette réponse."
+                )
+        data["intelligence"] = intelligence
+
+        self._schedule_memory_persistence(
+            user_id=user.user_id,
+            session_id=user.session_id,
+            request_id=trace.request_id,
+            user_text=text,
+            assistant_text=reply,
+            status=status,
+        )
+
+        if guest_mode:
+            self._guest_histories[guest_case_key] = (
+                conversation_history
+                + [
+                    {"role": "user", "content": text[:4000]},
+                    {"role": "assistant", "content": reply[:4000]},
+                ]
+            )[-12:]
 
         return ChatMessageResponse(
             request_id=trace.request_id,
@@ -169,14 +771,279 @@ class OrchestratorService:
             reply=reply,
             intent_domain=result.intent.classified_domain,
             mission_id=result.mission_id or None,
-            requires_confirmation=result.policy.requires_confirmation,
+            requires_confirmation=(
+                result.policy.requires_confirmation if status != "CONVERSATIONAL" else False
+            ),
             requires_user_input=bool(waiting_for_user),
             policy=result.policy.model_dump(),
             data=data,
         )
 
+    async def _resolve_ecosystem_needs(
+        self,
+        *,
+        decision: object,
+        user_id: str,
+        case_id: str | None,
+        message: str,
+    ) -> dict:
+        """Resolve les besoins proposés par le LLM via le registre vérifié."""
+        needs = getattr(decision, "ecosystem_needs", []) or []
+        if not isinstance(needs, list):
+            return {}
+        resolved: list[dict] = []
+        resolved_organizations: list[dict] = []
+        coordination_plans: list[dict] = []
+        gaps: list[dict] = []
+        for raw in needs[:8]:
+            if not isinstance(raw, dict):
+                continue
+            capability = str(raw.get("capability") or "").strip()
+            if not capability:
+                continue
+            territory = raw.get("territory")
+            responsibility = raw.get("responsibility")
+            actors = await self._ecosystem.find_capable_actors(
+                tenant_id=user_id,
+                capability=capability,
+                territory=str(territory) if territory else None,
+                responsibility=str(responsibility) if responsibility else None,
+            )
+            organizations = await self._ecosystem.find_capable_organizations(
+                tenant_id=user_id,
+                capability=capability,
+                territory=str(territory) if territory else None,
+            )
+            if actors:
+                resolved.extend({
+                    "actor_id": actor.actor_id,
+                    "display_name": actor.display_name,
+                    "actor_type": actor.actor_type,
+                    "responsibilities": actor.responsibilities,
+                    "capabilities": actor.capabilities,
+                    "territories": actor.territories,
+                    "channels": [channel.channel for channel in actor.channels if channel.verified and channel.available],
+                    "verification": actor.identity_status.value,
+                } for actor in actors[:20])
+                if self._coordination is not None:
+                    plan = await self._coordination.create_plan(
+                        user_id=user_id,
+                        case_id=case_id,
+                        capability=capability,
+                        territory=str(territory) if territory else None,
+                        message=message,
+                    )
+                    coordination_plans.append(plan.model_dump(mode="json"))
+            if organizations:
+                resolved_organizations.extend({
+                    "organization_id": organization.organization_id,
+                    "name": organization.name,
+                    "organization_type": organization.organization_type,
+                    "capabilities": organization.capabilities,
+                    "territories": organization.territory_ids,
+                    "channels": [
+                        channel.channel
+                        for channel in organization.channels
+                        if channel.verified and channel.available
+                    ],
+                    "verification": organization.status.value,
+                } for organization in organizations[:20])
+            if actors or organizations:
+                continue
+            gap = await self._ecosystem.ensure_service_gap(
+                tenant_id=user_id,
+                case_id=case_id,
+                capability=capability,
+                territory=str(territory) if territory else None,
+                priority=str(raw.get("priority") or "P2"),
+                context={"responsibility": responsibility, "source": "llm_ecosystem_need"},
+            )
+            gaps.append(gap.model_dump(mode="json"))
+        if not resolved and not resolved_organizations and not gaps:
+            return {}
+        return {
+            "verified_actors": resolved,
+            "verified_organizations": resolved_organizations,
+            "coordination_plans": coordination_plans,
+            "service_gaps": gaps,
+        }
+
+    def _schedule_memory_persistence(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        request_id: str,
+        user_text: str,
+        assistant_text: str,
+        status: str,
+    ) -> None:
+        """Persist a scoped turn asynchronously through the configured vector store.
+
+        Embedding and pgvector writes must not add another provider round-trip
+        to the user-visible response. The task is still real persistence: any
+        failure is logged and never presented as a successful memory write.
+        """
+        try:
+            task = asyncio.create_task(
+                self._persist_memory_turn(
+                    user_id=user_id,
+                    session_id=session_id,
+                    request_id=request_id,
+                    user_text=user_text,
+                    assistant_text=assistant_text,
+                    status=status,
+                )
+            )
+        except RuntimeError:
+            # There is no running loop in a synchronous test/maintenance call.
+            return
+        self._memory_tasks.add(task)
+        task.add_done_callback(self._memory_tasks.discard)
+
+    async def _persist_memory_turn(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        request_id: str,
+        user_text: str,
+        assistant_text: str,
+        status: str,
+    ) -> None:
+        try:
+            vector_store = self._orchestrator.memory.vector
+            content = (
+                f"Utilisateur: {user_text.strip()}\n"
+                f"TESS: {assistant_text.strip()}"
+            )[:6000]
+            await vector_store.upsert(
+                VectorDocument(
+                    id=f"turn:{request_id}",
+                    namespace=f"tenant:{user_id}",
+                    content=content,
+                    metadata={
+                        "source": "conversation",
+                        "user_id": user_id,
+                        "session_id": session_id,
+                        "request_id": request_id,
+                        "status": status,
+                    },
+                )
+            )
+        except Exception as exc:
+            logger.warning("Persistance mémoire vectorielle différée échouée: %s", exc)
+
+    @staticmethod
+    def _case_status_for_report(status: str) -> CaseStatus:
+        mapping = {
+            "SUCCEEDED": CaseStatus.SUCCEEDED,
+            "COMPLETED": CaseStatus.SUCCEEDED,
+            "FAILED": CaseStatus.FAILED,
+            "UNAVAILABLE": CaseStatus.UNAVAILABLE,
+            "CANCELLED": CaseStatus.CANCELLED,
+            "WAITING_APPROVAL": CaseStatus.AWAITING_CONFIRMATION,
+            "AUTHORIZED": CaseStatus.AUTHORIZED,
+            "RUNNING": CaseStatus.RUNNING,
+        }
+        return mapping.get(status, CaseStatus.FAILED)
+
+    @staticmethod
+    def _report_is_unavailable(execution_results: object) -> bool:
+        if not isinstance(execution_results, list) or not execution_results:
+            return False
+        failed = [item for item in execution_results if isinstance(item, dict) and item.get("success") is not True]
+        if not failed:
+            return False
+        return any(
+            (isinstance(item.get("output"), dict) and item["output"].get("stub") is True)
+            or "non implémenté" in str(item.get("error", "")).casefold()
+            or "unavailable" in str(item.get("error", "")).casefold()
+            for item in failed
+        )
+
+    @staticmethod
+    def _case_title(text: str) -> str:
+        normalized = text.strip().replace("\n", " ")
+        return (normalized[:120] or "Dossier TESS").capitalize()
+
+    @staticmethod
+    def _extract_case_updates(
+        text: str,
+        *,
+        pending_case: object | None,
+        request_context: dict,
+    ) -> dict:
+        """Extrait uniquement des faits de suivi déterministes pour le dossier.
+
+        Cette extraction ne décide jamais d'une action. Elle évite seulement de
+        perdre les champs explicitement fournis après une question de TESS,
+        notamment « RDC, Goma, je confirme ».
+        """
+        normalized = re.sub(r"\s+", " ", text.strip(), flags=re.UNICODE)
+        folded = normalized.casefold()
+        updates: dict[str, object] = {}
+
+        country_match = re.search(
+            r"\b(rdc|république démocratique du congo|republique democratique du congo|congo)\b",
+            folded,
+        )
+        if country_match:
+            updates["country"] = normalized[country_match.start():country_match.end()]
+
+        city_match = re.search(
+            r"\b(goma|kinshasa|bukavu|lubumbashi|bunia)\b",
+            folded,
+        )
+        if city_match:
+            updates["location"] = normalized[city_match.start():city_match.end()]
+
+        danger_match = re.search(
+            r"danger\s+(?:immédiat|immediat)\s*(?:[:=]|est)?\s*(oui|non|yes|no)\b",
+            folded,
+        )
+        if danger_match:
+            updates["danger_immediate"] = danger_match.group(1) in {"oui", "yes"}
+
+        if bool(request_context.get("confirmed")) or re.search(
+            r"\bje\s+confirme\b|\bconfirmation\s+explicite\b", folded
+        ):
+            updates["collected"] = {"confirmation_received": True}
+
+        if pending_case is not None:
+            current = getattr(pending_case, "collected", {}) or {}
+            if current or "collected" in updates:
+                updates["collected"] = {
+                    **current,
+                    **(updates.get("collected") or {}),
+                }
+            requested_action = getattr(pending_case, "requested_action", None)
+            if requested_action:
+                updates["requested_action"] = requested_action
+            # Follow-up text is a user claim about the existing case. Preserve
+            # it as a fact for the LLM and the audit trail, but do not parse it
+            # into an action or treat it as proof of anything.
+            if len(normalized) >= 12 and not re.fullmatch(
+                r"(?:rdc|congo|goma|kinshasa|bukavu|lubumbashi|bunia|oui|non|je confirme|confirmation)[\s,!.?]*",
+                folded,
+            ):
+                updates["description"] = normalized
+                updates.setdefault("collected", {})
+                updates["collected"]["facts"] = [
+                    *list((updates["collected"].get("facts") or current.get("facts") or [])),
+                    normalized,
+                ]
+        return updates
+
     async def get_context(self, session_id: str) -> dict | None:
         return self._session_contexts.get(session_id)
+
+    async def list_cases(self, user_id: str) -> list[dict]:
+        return [case.model_dump(mode="json") for case in await self._case_service.list_for_user(user_id)]
+
+    async def get_case(self, case_id: str, user_id: str) -> dict | None:
+        case = await self._case_service.get(case_id, user_id)
+        return case.model_dump(mode="json") if case else None
 
     async def list_missions(
         self, status: ApiMissionStatus | None = None, *, user_id: str | None = None

@@ -34,12 +34,7 @@ dependencies:
 - permission-engine
 - audit-agent
 workflows:
-- id: crop_advisory
-  steps:
-  - intent
-  - weather_lookup
-  - calendar_match
-  - response
+- agriculture_status
 capabilities:
 - agriculture
 - ferme

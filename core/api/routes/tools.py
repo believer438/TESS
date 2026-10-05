@@ -73,6 +73,7 @@ async def invoke_tool(
             tool_id,
             user.user_id,
             body.params,
+            connect_service=getattr(request.app.state.tess, "connect", None),
             agent_id=body.agent_id,
             permissions=user.permissions,
             confirmed=body.confirmed,

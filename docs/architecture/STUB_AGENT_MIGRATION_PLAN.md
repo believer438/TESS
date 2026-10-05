@@ -7,7 +7,7 @@ Le texte de conception demande de migrer progressivement les agents, avec une re
 Dans l'état du dépôt au 24 septembre 2026 :
 
 - 56 agents sont enregistrés lors du bootstrap complet ;
-- 35 agents utilisent encore directement `create_agent_stub` ;
+- 33 agents utilisent encore directement `create_agent_stub` ;
 - `product-search-agent` a déjà été converti en agent métier réel branché sur `ToolRegistry → ConnectService` ;
 - plusieurs agents non issus de la factory sont fonctionnels mais utilisent encore des données mock ou locales ;
 - le noyau Core (raisonnement, planification, sécurité, mémoire, contexte et audit) est exécutable ;
@@ -50,8 +50,6 @@ Le chiffre de 45 du document était donc une estimation architecturale. Le code 
 | Tourisme | `tourism-agent` | lieux, hôtels, activités et guide local | stub |
 | Transport | `transport-agent` | recherche, suivi et réservation de transport | stub |
 | Ville | `infrastructure-agent` | infrastructures et signalement urbain | stub |
-| Ville | `local-knowledge-agent` | connaissance locale, alias et repères | stub |
-| Ville | `mapping-agent` | géocodage, POI, cartes et reverse geocoding | stub |
 | Ville | `mobility-agent` | transport public, vélo, parking et multimodal | stub |
 | Ville | `traffic-agent` | trafic, incidents et itinéraires alternatifs | stub |
 | Ville | `weather-agent` | météo actuelle, prévisions et alertes | stub |
@@ -63,6 +61,7 @@ Le chiffre de 45 du document était donc une estimation architecturale. Le code 
 - Surveillance : health, mission, security, system et watchdog ; la disponibilité réelle des bases/providers doit encore remplacer les indicateurs mock.
 - Orchestration : `TessOrchestrator`, `PlanningAgent`, `WorkflowEngine`, `ActionGate`, `PolicyEngine`, `SupervisorAgent`.
 - Commerce : `product-search-agent` est le premier agent métier migré ; son connecteur est encore en mode `MOCK` tant qu'aucun provider réel n'est configuré.
+- Ville : `local-knowledge-agent` et `mapping-agent` sont désormais des agents lecture seule branchés sur `CityKnowledgeService` et le graphe local Goma. Ils exposent la provenance, la confiance et le mode `PHASE0_SEED` ; aucune donnée externe n'est inventée.
 
 ## Services stub-like à traiter en parallèle
 
@@ -93,7 +92,7 @@ Le chiffre de 45 du document était donc une estimation architecturale. Le code 
 
 ### Phase C — domaine en lecture seule
 
-11. `mapping-agent`, `weather-agent`, `traffic-agent`, `local-knowledge-agent`.
+11. `weather-agent`, `traffic-agent`, `mobility-agent`.
 12. `university-agent`, `school-agent`, `academic-agent`, `student-agent`.
 13. `marketplace-agent`, `delivery-agent`, `analytics-agent`, `tourism-agent`.
 

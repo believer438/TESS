@@ -35,13 +35,7 @@ dependencies:
 - policy-engine
 - permission-engine
 - audit-agent
-workflows:
-- id: offline_sync
-  steps:
-  - queue
-  - network_check
-  - sync
-  - ack
+workflows: []
 capabilities:
 - edge
 - offline
@@ -72,4 +66,3 @@ keywords:
 owner: squad-edge
 health_endpoint: /api/v1/agents/edge-agent/health
 execution_endpoint: /api/v1/agents/edge-agent/execute
-spec_source: agents/specs/edge-agent.yaml

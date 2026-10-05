@@ -2,7 +2,8 @@ import asyncio
 
 import pytest
 
-from workflows.engine import StepStatus, WorkflowEngine
+from workflows.engine import StepResult, StepStatus, WorkflowEngine, WorkflowExecution
+from core.orchestrator.orchestrator import TessOrchestrator
 
 
 @pytest.mark.asyncio
@@ -42,3 +43,39 @@ async def test_workflow_cancellation_stops_remaining_steps(tmp_path):
     gate.set()
     result = await engine.execute("cancel", {"mission_id": "m1"}, cancellation_event=gate)
     assert result.status == "CANCELLED"
+
+
+def test_completed_workflow_rejects_explicit_simulation():
+    execution = WorkflowExecution(
+        execution_id="exec-1",
+        workflow_id="fire_incident",
+        status="COMPLETED",
+        step_results={
+            "contact": StepResult(
+                "contact",
+                "fire-agent",
+                "contact_fire_department",
+                StepStatus.SUCCESS,
+                output={"dispatched": True, "mode": "local_simulation", "verified": False},
+            )
+        },
+    )
+    assert TessOrchestrator._workflow_completion_is_verified(execution) is False
+
+
+def test_completed_workflow_accepts_verified_read_only_result():
+    execution = WorkflowExecution(
+        execution_id="exec-2",
+        workflow_id="traffic_query",
+        status="COMPLETED",
+        step_results={
+            "traffic": StepResult(
+                "traffic",
+                "traffic-agent",
+                "get_traffic_status",
+                StepStatus.SUCCESS,
+                output={"congestion": "moderate", "verified": True},
+            )
+        },
+    )
+    assert TessOrchestrator._workflow_completion_is_verified(execution) is True

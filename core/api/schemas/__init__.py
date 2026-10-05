@@ -92,6 +92,11 @@ class TokenResponse(BaseModel):
 class ChatMessageRequest(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
     session_id: str | None = None
+    mode: str = Field(default="assistant", min_length=1, max_length=32)
+    analysis_mode: bool = False
+    long_thinking: bool = False
+    alert_mode: bool = False
+    confirmed: bool = False
 
 
 class ChatRequest(BaseModel):
@@ -99,6 +104,11 @@ class ChatRequest(BaseModel):
 
     message: str = Field(min_length=1, max_length=8000)
     session_id: str | None = None
+    mode: str = Field(default="assistant", min_length=1, max_length=32)
+    analysis_mode: bool = False
+    long_thinking: bool = False
+    alert_mode: bool = False
+    confirmed: bool = False
 
 
 class ChatMessageResponse(BaseModel):

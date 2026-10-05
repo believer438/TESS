@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import logging
 import math
+import json
+import re
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 
+from core.database import db_manager
 from core.intelligence.config import VectorBackend, get_ai_settings
 from core.intelligence.factory import create_embedding_provider
 
@@ -115,28 +119,69 @@ class InMemoryVectorStore(VectorStore):
 
 
 class PgVectorStore(VectorStore):
-    """
-    Stub pgvector — nécessite extension PostgreSQL + table migrée.
-    Phase ultérieure: asyncpg + pgvector.
+    """Persistent Supabase pgvector store.
+
+    The application owns the database connection and the migration owns the
+    table/index.  There is deliberately no silent in-memory fallback here:
+    when production is configured for pgvector, an unavailable database is an
+    explicit infrastructure error rather than a misleading successful write.
     """
 
-    def __init__(self, table_name: str = "tess_embeddings") -> None:
-        self._table = table_name
-        self._fallback = InMemoryVectorStore()
+    def __init__(self, table_name: str = "tess_embeddings", dimension: int | None = None) -> None:
+        if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", table_name):
+            raise ValueError("Nom de table vectorielle invalide")
+        self._table = f"core.{table_name}"
+        self._dimension = dimension or get_ai_settings().vector_dimension
+        self._embedder = create_embedding_provider()
         self._ready = False
 
     async def _ensure_ready(self) -> None:
         if self._ready:
             return
-        logger.info(
-            "PgVectorStore stub — fallback in-memory (table=%s, migration Phase 1+)",
-            self._table,
-        )
+        if not db_manager.is_connected:
+            raise RuntimeError("PostgreSQL requis pour le backend pgvector mais non connecté")
+        async with db_manager.session() as session:
+            result = await session.execute(
+                text(
+                    "SELECT 1 FROM information_schema.tables "
+                    "WHERE table_schema = 'core' AND table_name = :table"
+                ),
+                {"table": self._table.split(".", 1)[1]},
+            )
+            if result.scalar_one_or_none() != 1:
+                raise RuntimeError(f"Table pgvector absente: {self._table}")
         self._ready = True
 
     async def upsert(self, document: VectorDocument) -> str:
         await self._ensure_ready()
-        return await self._fallback.upsert(document)
+        embedding = (await self._embedder.embed(document.content)).vector
+        if len(embedding) != self._dimension:
+            raise ValueError(
+                f"Dimension embedding invalide: {len(embedding)} au lieu de {self._dimension}"
+            )
+        vector_literal = _vector_literal(embedding)
+        async with db_manager.session() as session:
+            await session.execute(
+                text(
+                    f"""INSERT INTO {self._table}
+                    (id, namespace, content, embedding, metadata)
+                    VALUES (:id, :namespace, :content, CAST(:embedding AS vector), CAST(:metadata AS jsonb))
+                    ON CONFLICT (id) DO UPDATE SET
+                      namespace = EXCLUDED.namespace,
+                      content = EXCLUDED.content,
+                      embedding = EXCLUDED.embedding,
+                      metadata = EXCLUDED.metadata,
+                      updated_at = now()"""
+                ),
+                {
+                    "id": document.id,
+                    "namespace": document.namespace,
+                    "content": document.content,
+                    "embedding": vector_literal,
+                    "metadata": json.dumps(document.metadata, ensure_ascii=False),
+                },
+            )
+        return document.id
 
     async def search(
         self,
@@ -147,17 +192,70 @@ class PgVectorStore(VectorStore):
         min_score: float = 0.0,
     ) -> list[VectorSearchResult]:
         await self._ensure_ready()
-        return await self._fallback.search(
-            query, top_k=top_k, namespace=namespace, min_score=min_score
-        )
+        query_vector = (await self._embedder.embed(query)).vector
+        if len(query_vector) != self._dimension:
+            raise ValueError(
+                f"Dimension embedding invalide: {len(query_vector)} au lieu de {self._dimension}"
+            )
+        clauses = [
+            "(1 - (embedding <=> CAST(:query_embedding AS vector))) >= :min_score"
+        ]
+        params: dict[str, Any] = {
+            "query_embedding": _vector_literal(query_vector),
+            "top_k": max(1, min(top_k, 100)),
+            "min_score": min_score,
+        }
+        if namespace:
+            clauses.append("namespace = :namespace")
+            params["namespace"] = namespace
+        where = f"WHERE {' AND '.join(clauses)}"
+        async with db_manager.session() as session:
+            rows = (
+                await session.execute(
+                    text(
+                        f"""SELECT id, namespace, content, metadata,
+                        (embedding <=> CAST(:query_embedding AS vector)) AS distance
+                        FROM {self._table}
+                        {where}
+                        ORDER BY embedding <=> CAST(:query_embedding AS vector)
+                        LIMIT :top_k"""
+                    ),
+                    params,
+                )
+            ).mappings().all()
+        return [
+            VectorSearchResult(
+                document=VectorDocument(
+                    id=str(row["id"]),
+                    namespace=str(row["namespace"]),
+                    content=str(row["content"]),
+                    metadata=row["metadata"] or {},
+                ),
+                score=max(0.0, min(1.0, 1.0 - float(row["distance"]))),
+                distance=float(row["distance"]),
+            )
+            for row in rows
+        ]
 
     async def delete(self, document_id: str) -> bool:
         await self._ensure_ready()
-        return await self._fallback.delete(document_id)
+        async with db_manager.session() as session:
+            result = await session.execute(
+                text(f"DELETE FROM {self._table} WHERE id = :id"),
+                {"id": document_id},
+            )
+        return result.rowcount > 0
 
     async def count(self, namespace: str | None = None) -> int:
         await self._ensure_ready()
-        return await self._fallback.count(namespace)
+        query = f"SELECT count(*) FROM {self._table}"
+        params: dict[str, Any] = {}
+        if namespace:
+            query += " WHERE namespace = :namespace"
+            params["namespace"] = namespace
+        async with db_manager.session() as session:
+            result = await session.execute(text(query), params)
+        return int(result.scalar_one())
 
 
 def create_vector_store() -> VectorStore:
@@ -165,6 +263,13 @@ def create_vector_store() -> VectorStore:
     if settings.vector_backend == VectorBackend.PGVECTOR:
         return PgVectorStore(table_name=settings.vector_pg_table)
     return InMemoryVectorStore()
+
+
+def _vector_literal(vector: list[float]) -> str:
+    """Encode a finite vector for a typed PostgreSQL ``vector`` parameter."""
+    if not vector or any(not math.isfinite(float(value)) for value in vector):
+        raise ValueError("Embedding vide ou non fini")
+    return "[" + ",".join(format(float(value), ".9g") for value in vector) + "]"
 
 
 def _cosine_distance(a: list[float], b: list[float]) -> float:

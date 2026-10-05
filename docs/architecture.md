@@ -49,8 +49,134 @@ Source unique des modèles ORM PostgreSQL — **9 schémas**, **38 tables** (don
 **Services consommateurs** : Identity (`core/identity/services/`) importe les modèles via `core.database.models` ; les schémas Pydantic runtime (missions, audit in-memory) restent dans `core/mission/models.py` et `core/audit/models.py` — ce ne sont pas des duplicatas ORM.
 
 **Migrations** : Alembic (`migrations/`) — révision `001_initial_schemas`.
+Les contrats runtime sont complétés par les révisions `005` à `009`; la
+révision `009_followups_notifications_preferences` ajoute les tables PostgreSQL
+des suivis, notifications et préférences, avec isolation RLS par utilisateur.
 
 ## Références
 
 - Spec master : `attached_assets/Pasted--TESS-MASTER-ARCHITECTURE-ENGINEERING-SPECIFICATION-BUI_1786616873917.txt`
 - Règles agents : `agents.md`
+
+## Routage et rôle du LLM
+
+Le registre Core actif est la source de vérité du routage des agents. Le moteur
+d'intentions conserve un fallback historique uniquement lorsqu'il est créé
+sans registre (tests ou intégration isolée). Les agents déclarés par domaine et
+par mots-clés dans leurs manifests sont donc routables sans modifier Core.
+Le LLM classe ou enrichit une intention et propose un plan validable; il ne
+choisit pas une capacité absente du catalogue et n'exécute jamais directement
+un tool. Le catalogue transmis au LLM est filtré par domaine et limité aux
+champs nécessaires à la requête.
+
+## Suivis événementiels
+
+Les suivis utilisateur sont gérés par `FollowUpService` (`core/tasks/followups.py`).
+Ils sont corrélés à une `mission_id` ou une `task_id`, isolés par `user_id` et
+déclenchés uniquement par les événements terminaux du bus (`TASK_COMPLETED`,
+`TASK_FAILED`, `MISSION_COMPLETED`, `MISSION_FAILED`). Le service publie
+`FOLLOW_UP_CREATED` puis `FOLLOW_UP_TRIGGERED`; il n'invente jamais la fin d'un
+traitement et ne dépend pas d'un polling externe.
+Quand PostgreSQL est disponible, `PostgresFollowUpStore` persiste les suivis
+dans `core.follow_ups`; sinon, les suivis sont restaurés depuis
+`data/runtime/followups.json` afin de conserver leur état après redémarrage.
+
+Le contrat HTTP est exposé sous `/api/v1/follow-ups` : `POST` crée, `GET`
+liste les suivis de l'utilisateur authentifié et `POST /{id}/cancel` annule un
+suivi en attente. Le `FollowUpAgent` reste branché sur ce service via le
+bootstrap, et l'interface correspondante est `/follow-ups`.
+
+## Streaming conversationnel
+
+`POST /api/v1/chat/stream` est le flux SSE canonique. Il émet des événements
+`status`, `activity` (agent et tâche, sans raisonnement privé), `delta`, `meta`
+et `[DONE]`. Le frontend tente la route applicative historique puis bascule
+vers ce flux SSE canonique si cette route est absente ou indisponible; il ne
+traite jamais un flux SSE comme un objet JSON.
+Le contrat transmet aussi le mode demandé (`assistant`, `document`, `course`,
+`search`, `reflect` ou autre mode déclaré), ainsi que `analysis_mode` et
+`long_thinking`, dans le contexte contrôlé de l'orchestrateur. Leur présence ne
+vaut pas preuve qu'une recherche ou une analyse externe a été exécutée : les
+résultats doivent toujours venir d'un agent ou d'un outil réellement appelé.
+
+La console peut aussi s'abonner à `GET /api/v1/events/stream`. Le flux est
+authentifié, filtré sur le `user_id` courant, envoie des heartbeats et publie
+les événements opérationnels utiles (`NOTIFICATION_CREATED`, rappels, suivis,
+missions et tâches). `MissionSystem` inclut explicitement `payload.user_id`
+dans chaque événement de mission/tâche afin que ce filtrage soit vérifiable.
+Une lecture REST reste la source de vérité si le flux est
+interrompu.
+
+Les agrégats d'observabilité sont exposés par `GET /api/v1/metrics`. La route
+réutilise `MetricsStore`, exige `monitoring:read` (ou une permission
+administrative) et ne renvoie aucun secret ni payload de provider.
+
+## Conversations
+
+`ConversationService` (`core/conversations/service.py`) enregistre les tours
+validés du gateway `/chat` sous l'identifiant de session TESS. Les routes
+`GET /api/v1/conversations`, `GET /api/v1/conversations/{id}/messages` et
+`DELETE /api/v1/conversations/{id}` filtrent systématiquement par `user_id`.
+Quand PostgreSQL est disponible, `PostgresConversationStore` persiste les tours
+dans `core.conversations` et `core.messages`, avec un identifiant déterministe
+par utilisateur et session, et les requêtes restent filtrées par `user_id`.
+Sans PostgreSQL, le développement local utilise
+`data/runtime/conversations.json` avec écriture atomique. Le frontend consomme
+le même contrat dans les deux modes pour l'historique, la recherche et la
+relecture des conversations.
+
+## Mémoire utilisateur
+
+`UserMemoryService` (`core/memory/service.py`) est la façade API de la mémoire
+personnelle. Elle n'accepte que les clés déclarées par `UserMemory` (langue,
+fuseau, accessibilité, lieux privés et préférences de notification), conserve
+un namespace par utilisateur, publie `MEMORY_UPDATED`/`MEMORY_DELETED` et permet
+la suppression explicite. En production avec PostgreSQL, les préférences sont
+stockées dans `core.user_preferences` avec RLS; en développement dégradé, le
+fallback durable est `data/runtime/user-memory.json`. Aucune conversation n'y
+est copiée automatiquement. Le frontend le présente sous `/memory` et les routes sont
+`GET /api/v1/memory`, `GET /allowed-keys`, `PUT /{key}`, `DELETE /{key}`.
+
+## Dossiers conversationnels et cahiers des charges
+
+`CaseService` (`core/cases/service.py`) ouvre automatiquement un dossier quand
+le message décrit un problème réel ou demande une fiche, une plainte ou un
+cahier des charges. Le dossier est enrichi par les tours suivants avec une
+identité immuable, un historique d'événements et un brouillon factuel
+`draft_document`. Le brouillon est sauvegardé mais n'est jamais envoyé à une
+autorité sans demande explicite et confirmation.
+
+Les dossiers sont isolés par `user_id` et consultables via
+`GET /api/v1/cases` et `GET /api/v1/cases/{case_id}`. Une action externe ou un
+envoi administratif ne peut être déclaré réussi que lorsqu'un connecteur réel
+retourne une preuve vérifiable; sinon le dossier reste dans son état d'attente
+ou d'indisponibilité.
+
+## Notifications
+
+`NotificationService` écoute les événements terminaux qui portent un
+`user_id` (`REMINDER_DUE`, `FOLLOW_UP_TRIGGERED`, `MISSION_FAILED` et
+`TASK_FAILED`). Il crée une notification in-app vérifiable et publie
+`NOTIFICATION_CREATED`; la persistance utilise `core.notifications` avec une
+clé d'idempotence `(user_id, source_event_id)` quand PostgreSQL est disponible,
+ou `data/runtime/notifications.json` en mode dégradé. Aucun email, SMS ou push
+externe n'est prétendu sans provider configuré. Les routes authentifiées sont
+`/api/v1/notifications`,
+`POST /read-all`, `POST /{id}/read` et `DELETE /{id}`. La console les expose
+sur `/notifications`.
+
+## Runtime des tâches
+
+`core/tasks/runtime.py` fournit le contrat worker local partagé par les
+invocations d'outils et les futures queues externes. `run()` conserve le
+chemin synchrone idempotent existant; `submit()` place une tâche en arrière-plan
+et permet de suivre son état avec `get()` ou `list()`. Les états exposés sont
+`PENDING`, `RUNNING`, `PAUSED`, `COMPLETED`, `FAILED` et `CANCELLED`.
+
+La pause et l'annulation ne coupent jamais brutalement une intégration déjà en
+cours : elles sont acceptées avant l'exécution, et la reprise réutilise la même
+clé d'idempotence. Cela évite les doublons et les effets externes partiels,
+tout en laissant le contrat remplaçable par Redis ou une queue durable.
+La console `/tasks` affiche en plus les étapes `MissionTask` renvoyées par
+`GET /api/v1/missions` (agent, tool et état), et rafraîchit uniquement les
+missions non terminales toutes les cinq secondes.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any
 
 from core.intelligence.base import EmbeddingProvider, LLMProvider
@@ -13,15 +14,39 @@ from core.intelligence.types import EmbeddingResult, LLMMessage, LLMResponse, LL
 
 logger = logging.getLogger(__name__)
 
+# Les composants TESS créent plusieurs façades LLM (intent, dialogue,
+# planning). Le cooldown doit donc être partagé entre leurs instances, sinon
+# chaque façade répète immédiatement le même appel Groq après un 429.
+_RATE_LIMIT_COOLDOWNS: dict[str, float] = {}
+_RATE_LIMIT_NOTICE_AT: dict[str, float] = {}
+
 
 class OpenAILLMProvider(LLMProvider):
-    def __init__(self, settings: AISettings) -> None:
+    def __init__(
+        self,
+        settings: AISettings,
+        *,
+        provider_name: str = "openai",
+        api_key: str | None = None,
+        base_url: str | None = None,
+        model: str | None = None,
+        fallback: LLMProvider | None = None,
+        fallback_to_heuristic: bool = True,
+    ) -> None:
         self._settings = settings
-        self._fallback = HeuristicLLMProvider()
+        self._provider_name = provider_name
+        self._api_key = api_key if api_key is not None else settings.ai_api_key
+        self._base_url = base_url if base_url is not None else settings.ai_base_url
+        self._model = model if model is not None else settings.ai_model
+        self._fallback = fallback if fallback is not None else (
+            HeuristicLLMProvider() if fallback_to_heuristic else None
+        )
+        self._fallback_to_heuristic = fallback_to_heuristic
+        self._cooldown_key = f"{provider_name}:{self._base_url}:{self._model}"
 
     @property
     def provider_name(self) -> str:
-        return "openai"
+        return self._provider_name
 
     async def complete(
         self,
@@ -31,19 +56,20 @@ class OpenAILLMProvider(LLMProvider):
         max_tokens: int | None = None,
         json_mode: bool = False,
     ) -> LLMResponse:
+        now = time.monotonic()
+        if now < _RATE_LIMIT_COOLDOWNS.get(self._cooldown_key, 0.0):
+            return await self._on_unavailable(
+                messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode,
+            )
         try:
             import httpx
         except ImportError:
-            logger.warning("httpx absent — fallback heuristique OpenAI LLM")
-            return await self._fallback.complete(
-                messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                json_mode=json_mode,
+            return await self._on_unavailable(
+                messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode,
             )
 
         payload: dict[str, Any] = {
-            "model": self._settings.ai_model,
+            "model": self._model,
             "messages": [{"role": m.role.value, "content": m.content} for m in messages],
             "temperature": temperature if temperature is not None else self._settings.ai_temperature,
             "max_tokens": max_tokens or self._settings.ai_max_tokens,
@@ -52,26 +78,54 @@ class OpenAILLMProvider(LLMProvider):
             payload["response_format"] = {"type": "json_object"}
 
         headers = {
-            "Authorization": f"Bearer {self._settings.ai_api_key}",
+            "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
         }
 
         try:
             async with httpx.AsyncClient(timeout=self._settings.ai_timeout_seconds) as client:
                 response = await client.post(
-                    "https://api.openai.com/v1/chat/completions",
+                    f"{self._base_url.rstrip('/')}/chat/completions",
                     headers=headers,
                     json=payload,
                 )
                 response.raise_for_status()
                 data = response.json()
         except Exception as exc:
-            logger.warning("OpenAI LLM indisponible (%s) — fallback heuristique", exc)
-            return await self._fallback.complete(
+            status_code = getattr(locals().get("response", None), "status_code", None)
+            reason = f"HTTP {status_code}" if status_code else type(exc).__name__
+            response = locals().get("response")
+            if response is not None:
+                try:
+                    error_payload = response.json()
+                    provider_message = error_payload.get("error", {}).get("message")
+                    if isinstance(provider_message, str) and provider_message.strip():
+                        reason = f"{reason}: {provider_message.strip()[:240]}"
+                except Exception:
+                    # The provider may return a non-JSON gateway error. Keep
+                    # the safe status-only diagnostic in that case.
+                    pass
+            if status_code == 429:
+                # Un 429 ne doit pas être relancé sur chaque étape du pipeline.
+                cooldown = 60.0
+                _RATE_LIMIT_COOLDOWNS[self._cooldown_key] = time.monotonic() + cooldown
+                notice_at = _RATE_LIMIT_NOTICE_AT.get(self._cooldown_key, 0.0)
+                if time.monotonic() >= notice_at:
+                    logger.warning(
+                        "%s limité par le fournisseur (%s) — cooldown de %.0fs",
+                        self._provider_name,
+                        reason,
+                        cooldown,
+                    )
+                    _RATE_LIMIT_NOTICE_AT[self._cooldown_key] = time.monotonic() + cooldown
+            else:
+                logger.warning("%s LLM indisponible — fallback heuristique actif", self._provider_name)
+            return await self._on_unavailable(
                 messages,
                 temperature=temperature,
                 max_tokens=max_tokens,
                 json_mode=json_mode,
+                reason=reason,
             )
 
         choice = data["choices"][0]["message"]["content"]
@@ -85,7 +139,7 @@ class OpenAILLMProvider(LLMProvider):
 
         return LLMResponse(
             content=choice,
-            model=data.get("model", self._settings.ai_model),
+            model=data.get("model", self._model),
             provider=self.provider_name,
             usage=LLMUsage(
                 prompt_tokens=usage_raw.get("prompt_tokens", 0),
@@ -96,15 +150,46 @@ class OpenAILLMProvider(LLMProvider):
             fallback=False,
         )
 
+    async def _on_unavailable(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float | None,
+        max_tokens: int | None,
+        json_mode: bool,
+        reason: str | None = None,
+    ) -> LLMResponse:
+        if self._fallback is not None:
+            return await self._fallback.complete(
+                messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                json_mode=json_mode,
+            )
+        suffix = f" ({reason})" if reason else ""
+        raise RuntimeError(f"LLM provider {self._provider_name} indisponible{suffix}")
+
 
 class OpenAIEmbeddingProvider(EmbeddingProvider):
-    def __init__(self, settings: AISettings) -> None:
+    def __init__(
+        self,
+        settings: AISettings,
+        *,
+        provider_name: str = "openai",
+        api_key: str | None = None,
+        base_url: str | None = None,
+        model: str | None = None,
+    ) -> None:
         self._settings = settings
+        self._provider_name = provider_name
+        self._api_key = api_key if api_key is not None else settings.ai_api_key
+        self._base_url = base_url if base_url is not None else settings.ai_base_url
+        self._model = model if model is not None else settings.ai_embedding_model
         self._fallback = HeuristicEmbeddingProvider(settings.vector_dimension)
 
     @property
     def provider_name(self) -> str:
-        return "openai"
+        return self._provider_name
 
     async def embed(self, text: str) -> EmbeddingResult:
         try:
@@ -113,15 +198,19 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
             return await self._fallback.embed(text)
 
         headers = {
-            "Authorization": f"Bearer {self._settings.ai_api_key}",
+            "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
         }
-        payload = {"model": self._settings.ai_embedding_model, "input": text}
+        payload = {
+            "model": self._model,
+            "input": text,
+            "dimensions": self._settings.vector_dimension,
+        }
 
         try:
             async with httpx.AsyncClient(timeout=self._settings.ai_timeout_seconds) as client:
                 response = await client.post(
-                    "https://api.openai.com/v1/embeddings",
+                    f"{self._base_url.rstrip('/')}/embeddings",
                     headers=headers,
                     json=payload,
                 )
@@ -134,7 +223,7 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         vector = data["data"][0]["embedding"]
         return EmbeddingResult(
             vector=vector,
-            model=data.get("model", self._settings.ai_embedding_model),
+            model=data.get("model", self._model),
             provider=self.provider_name,
             fallback=False,
         )

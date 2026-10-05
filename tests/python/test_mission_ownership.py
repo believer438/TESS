@@ -48,10 +48,10 @@ async def test_owner_can_update_and_delete_mission() -> None:
         )
     )
 
-    updated = await system.update_status(
-        mission.mission_id, MissionStatus.COMPLETED, user_id="owner"
-    )
-    assert updated is mission
-    assert mission.status == MissionStatus.COMPLETED
+    with pytest.raises(ValueError, match="preuve d'exécution"):
+        await system.update_status(
+            mission.mission_id, MissionStatus.COMPLETED, user_id="owner"
+        )
+    assert mission.status == MissionStatus.CREATED
     assert await system.delete(mission.mission_id, user_id="owner") is True
     assert system.get(mission.mission_id) is None

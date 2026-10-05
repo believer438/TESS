@@ -1,0 +1,217 @@
+"""Gestionnaire durable des dossiers conversationnels TESS.
+
+Le dossier est la source de vérité du dialogue avant la création d'une
+mission. Le fallback JSON est transactionnel et isolé par utilisateur; une
+implémentation PostgreSQL pourra respecter le même contrat plus tard.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
+
+
+class CaseStatus(StrEnum):
+    DRAFT = "DRAFT"
+    NEEDS_INFORMATION = "NEEDS_INFORMATION"
+    AWAITING_CONFIRMATION = "AWAITING_CONFIRMATION"
+    AUTHORIZED = "AUTHORIZED"
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+    UNAVAILABLE = "UNAVAILABLE"
+    CANCELLED = "CANCELLED"
+
+
+class CaseRecord(BaseModel):
+    case_id: str
+    user_id: str
+    session_id: str
+    type: str = "incident"
+    domain: str = "general"
+    title: str | None = None
+    document_type: str = "incident_report"
+    description: str | None = None
+    location: str | None = None
+    country: str | None = None
+    danger_immediate: bool | None = None
+    requested_action: str | None = None
+    situation_context: dict[str, Any] = Field(default_factory=dict)
+    required_capabilities: list[str] = Field(default_factory=list)
+    actors_found: list[dict[str, Any]] = Field(default_factory=list)
+    actors_missing: list[dict[str, Any]] = Field(default_factory=list)
+    communications: list[dict[str, Any]] = Field(default_factory=list)
+    tasks: list[dict[str, Any]] = Field(default_factory=list)
+    responses: list[dict[str, Any]] = Field(default_factory=list)
+    evidence: list[dict[str, Any]] = Field(default_factory=list)
+    decisions: list[dict[str, Any]] = Field(default_factory=list)
+    deadlines: list[dict[str, Any]] = Field(default_factory=list)
+    follow_up_ids: list[str] = Field(default_factory=list)
+    escalations: list[dict[str, Any]] = Field(default_factory=list)
+    status: CaseStatus = CaseStatus.DRAFT
+    next_question: str | None = None
+    mission_id: str | None = None
+    draft_text: str | None = None
+    draft_document: str | None = None
+    submission_status: str = "NOT_SENT"
+    intended_recipients: list[str] = Field(default_factory=list)
+    collected: dict[str, Any] = Field(default_factory=dict)
+    events: list[dict[str, Any]] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class CaseService:
+    """Stockage durable des dossiers, avec contrôle de propriétaire.
+
+    PostgreSQL is the authoritative backend when a store is supplied.  The
+    JSON file remains an explicit degraded-mode fallback for local startup
+    without a database, never a second source of truth in production.
+    """
+
+    def __init__(self, *, path: str | Path | None = None, store: Any | None = None) -> None:
+        self.path = Path(path or os.getenv("TESS_CASES_PATH", "data/runtime/cases.json"))
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.store = store
+        self._records: dict[str, dict[str, Any]] = {}
+        self._lock = asyncio.Lock()
+        if self.store is None:
+            self._load()
+
+    def _load(self) -> None:
+        if not self.path.is_file():
+            return
+        try:
+            payload = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(payload, dict):
+            self._records = payload
+
+    async def get_pending(self, user_id: str, session_id: str) -> CaseRecord | None:
+        async with self._lock:
+            if self.store is not None:
+                return await self.store.get_pending(user_id, session_id)
+            candidates = [
+                self._parse(value)
+                for value in self._records.values()
+                if value.get("user_id") == user_id
+                and value.get("session_id") == session_id
+                and value.get("status") in {
+                    CaseStatus.DRAFT.value,
+                    CaseStatus.NEEDS_INFORMATION.value,
+                    CaseStatus.AWAITING_CONFIRMATION.value,
+                }
+            ]
+            candidates = [item for item in candidates if item is not None]
+            return max(candidates, key=lambda item: item.updated_at) if candidates else None
+
+    async def upsert(self, case: CaseRecord) -> CaseRecord:
+        async with self._lock:
+            now = datetime.now(UTC)
+            case.updated_at = now
+            if self.store is not None:
+                await self.store.save(case)
+            else:
+                self._records[case.case_id] = case.model_dump(mode="json")
+                await self._persist()
+            return case
+
+    async def create_or_update(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        values: dict[str, Any],
+        existing: CaseRecord | None = None,
+        event: dict[str, Any] | None = None,
+    ) -> CaseRecord:
+        now = datetime.now(UTC)
+        base = existing.model_dump(mode="python") if existing else {
+            "case_id": f"case_{uuid4().hex[:12]}",
+            "user_id": user_id,
+            "session_id": session_id,
+            "created_at": now,
+            "events": [],
+            "collected": {},
+        }
+        base.update(values)
+        if existing is not None:
+            # L'identité d'un dossier est immuable : une réponse suivante
+            # enrichit le même dossier et ne crée jamais un doublon.
+            base["case_id"] = existing.case_id
+        base["user_id"] = user_id
+        base["session_id"] = session_id
+        base["updated_at"] = now
+        if event:
+            base.setdefault("events", []).append({"at": now.isoformat(), **event})
+        return await self.upsert(CaseRecord.model_validate(base))
+
+    async def get(self, case_id: str, user_id: str) -> CaseRecord | None:
+        async with self._lock:
+            if self.store is not None:
+                return await self.store.get(case_id, user_id)
+            value = self._records.get(case_id)
+            if not value or value.get("user_id") != user_id:
+                return None
+            return self._parse(value)
+
+    async def list_for_user(self, user_id: str) -> list[CaseRecord]:
+        """Retourne les dossiers de l'utilisateur, sans exposer ceux d'autrui."""
+        async with self._lock:
+            if self.store is not None:
+                return await self.store.list_for_user(user_id)
+            records = [
+                item
+                for value in self._records.values()
+                if value.get("user_id") == user_id
+                for item in [self._parse(value)]
+                if item is not None
+            ]
+            return sorted(records, key=lambda item: item.updated_at, reverse=True)
+
+    async def _persist(self) -> None:
+        temporary = self.path.with_suffix(self.path.suffix + ".tmp")
+        temporary.write_text(
+            json.dumps(self._records, ensure_ascii=False, sort_keys=True),
+            encoding="utf-8",
+        )
+        os.replace(temporary, self.path)
+
+    @staticmethod
+    def _parse(value: dict[str, Any]) -> CaseRecord | None:
+        try:
+            return CaseRecord.model_validate(value)
+        except (TypeError, ValueError):
+            return None
+
+
+def render_case_document(case: CaseRecord) -> str:
+    """Produit un brouillon factuel sauvegardable, jamais une plainte envoyée."""
+    title = case.title or "Dossier de signalement"
+    description = case.description or case.draft_text or "À compléter avec les faits observés."
+    return (
+        f"CAHIER DES CHARGES — {title}\n\n"
+        "1. Objet\n"
+        f"Préparer un dossier factuel concernant : {description}\n\n"
+        "2. Faits à documenter\n"
+        "- Date et heure de chaque incident\n"
+        "- Lieu et personnes concernées\n"
+        "- Description précise des faits observés\n"
+        "- Témoins et pièces disponibles\n\n"
+        "3. Demande\n"
+        "Faire examiner les faits par l'autorité compétente et demander une réponse écrite.\n\n"
+        "4. État\n"
+        "Brouillon enregistré par TESS. Non envoyé à une autorité."
+    )
+
+
+__all__ = ["CaseRecord", "CaseService", "CaseStatus", "render_case_document"]

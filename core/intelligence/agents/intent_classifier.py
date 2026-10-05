@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import json
+import re
+from collections.abc import Callable
 from typing import Any
 
 from core.intent.engine import IntentEngine
@@ -11,14 +14,27 @@ from core.intelligence.factory import create_llm_provider
 from core.intelligence.types import LLMMessage, LLMRole
 from core.types.common import RiskLevel
 from core.types.context_models import IntentResult, IntentSeverity
+from core.intelligence.capabilities import compact_capability_catalog
 
 logger = logging.getLogger(__name__)
 
-_INTENT_SYSTEM_PROMPT = """Tu es le classificateur d'intentions TESS pour Goma (RDC).
-Analyse la demande utilisateur et réponds UNIQUEMENT en JSON avec:
-intent_type, domain, risk_level (LOW|MEDIUM|HIGH|CRITICAL),
-entities (liste), confidence (0-1), reasoning (courte phrase).
-Ne propose jamais d'actions exécutées — classification seulement."""
+_INTENT_SYSTEM_PROMPT = """Tu es le classificateur d'intentions de TESS.
+Analyse le message et son contexte sans supposer le pays, la ville ou une
+capacité externe. Réponds UNIQUEMENT en JSON avec:
+intent_type, domain, risk_level (LOW|MEDIUM|HIGH|CRITICAL), entities (liste),
+confidence (0-1), reasoning (courte phrase), action_requested (booléen),
+needs_clarification (booléen), missing_information (liste), required_agents
+(liste d'identifiants choisis uniquement dans le catalogue), suggested_workflow
+ (identifiant du workflow ou null), conversation_answer (chaîne ou null),
+clarification_answer (chaîne ou null).
+Pour intent_type=general_query, renseigne conversation_answer avec une réponse
+naturelle et concise directement adressée à l'utilisateur. Pour une demande
+opérationnelle, laisse conversation_answer à null. Pour une clarification,
+renseigne clarification_answer avec une question concrète fondée sur
+missing_information.
+Une question sur une action n'est pas une demande d'exécution. Un signalement
+incomplet doit rester une demande de précisions. Ne propose et n'annonce
+jamais d'action exécutée : tu fais uniquement la classification."""
 
 
 class IntentClassifierLLM:
@@ -28,27 +44,446 @@ class IntentClassifierLLM:
         self,
         intent_engine: IntentEngine | None = None,
         llm: LLMProvider | None = None,
+        capability_provider: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self._engine = intent_engine or IntentEngine()
         self._llm = llm or create_llm_provider()
+        self._capability_provider = capability_provider
 
-    async def classify(self, text: str, *, resolved_text: str | None = None) -> IntentResult:
+    async def classify(
+        self,
+        text: str,
+        *,
+        resolved_text: str | None = None,
+        capability_catalog: dict[str, Any] | None = None,
+        alert_mode: bool = False,
+    ) -> IntentResult:
         baseline = self._engine.classify(text, resolved_text=resolved_text)
+        # Local heuristics are safety constraints only. They no longer own
+        # the cognitive decision: every non-empty message reaches the LLM
+        # gateway, including greetings, capability questions and novel
+        # situations. The constraints below are reapplied after validation
+        # so a hallucinated LLM intent cannot create an operation.
+        conversation_only = self._is_casual_conversation(text) or self._is_explanation_follow_up(text)
+        informational_question = self._is_informational_action_question(text)
+        informational_request = self._is_information_request(text, baseline)
+        capability_question = self._is_capability_question(text)
+        action_clarification = self._clarification_for_sensitive_action(text, baseline)
+        clarification = self._clarification_for_incomplete_report(text, baseline)
+        llm_result = None
         try:
+            if capability_catalog is None and self._capability_provider is not None:
+                capability_catalog = self._capability_provider()
+            capability_catalog = compact_capability_catalog(
+                capability_catalog or {},
+                domain=baseline.classified_domain,
+                query=resolved_text or text,
+            )
             llm_result = await self._llm.complete_json(
                 [
-                    LLMMessage(role=LLMRole.SYSTEM, content=_INTENT_SYSTEM_PROMPT),
+                    LLMMessage(
+                        role=LLMRole.SYSTEM,
+                        content=(
+                            _INTENT_SYSTEM_PROMPT
+                            + "\nLe catalogue ci-dessous est la seule source des capacités réelles. "
+                            "Une capacité absente ou indisponible ne doit pas être proposée comme exécutable.\n"
+                            + ("Le mode Alerte est activé, mais il ne transforme pas une conversation en incident. "
+                               "Classe un incident uniquement si le message contient réellement un fait, un danger "
+                               "ou une demande de signalement/action. Une salutation, une question de politesse ou "
+                               "une demande d'explication reste general_query.\n" if alert_mode else "")
+                            + json.dumps({
+                                "conversation_only": conversation_only,
+                                "informational_question": informational_question,
+                                "informational_request": informational_request or capability_question,
+                                "safety_missing_information": (
+                                    (action_clarification or clarification).missing_information
+                                    if (action_clarification or clarification) is not None
+                                    else []
+                                ),
+                            }, ensure_ascii=False)
+                            + "\n"
+                            + json.dumps(capability_catalog, ensure_ascii=False)[:6000]
+                        ),
+                    ),
                     LLMMessage(role=LLMRole.USER, content=resolved_text or text),
                 ]
             )
         except Exception as exc:
             logger.debug("IntentClassifierLLM — LLM indisponible: %s", exc)
-            return baseline
+            # Keep the safety constraints below even when the provider is
+            # unavailable. The response layer will expose the technical LLM
+            # outage; classification must still never authorize an action.
 
-        if not llm_result.structured:
-            return baseline
+        merged = (
+            self._merge(baseline, llm_result.structured, llm_result.fallback)
+            if llm_result.structured
+            else baseline
+        )
+        # A structured response that says both ``general_query`` and
+        # ``action_requested=true`` is internally contradictory. Preserve the
+        # operational lane established by the validated baseline so a request
+        # such as "cherche un sac" cannot be turned into a purely conversational
+        # answer before the orchestrator gets a chance to route the capability.
+        # The LLM still supplies entities, reasoning and wording; this only
+        # rejects an unsafe/incoherent state transition.
+        if (
+            merged.intent_type == "general_query"
+            and merged.action_requested
+            and baseline.intent_type not in {"general_query", "clarification_required"}
+            and not informational_question
+            and not informational_request
+            and not capability_question
+        ):
+            merged = merged.model_copy(update={
+                "intent_type": baseline.intent_type,
+                "classified_domain": baseline.classified_domain,
+                "required_agents": list(baseline.required_agents),
+                "suggested_workflow": baseline.suggested_workflow,
+                "action_requested": True,
+                "requested_action": baseline.requested_action,
+            })
+        if conversation_only:
+            merged = merged.model_copy(update={
+                "intent_type": "general_query",
+                "classified_domain": "general",
+                "risk_level": RiskLevel.LOW,
+                "severity": IntentSeverity.INFO,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "action_requested": False,
+                "requested_action": None,
+                "metadata": {
+                    **merged.metadata,
+                    "conversation_only": True,
+                    "action_not_requested": True,
+                },
+            })
+        elif informational_question or informational_request or capability_question:
+            merged = merged.model_copy(update={
+                "intent_type": "general_query",
+                "classified_domain": "general",
+                "risk_level": RiskLevel.LOW,
+                "severity": IntentSeverity.INFO,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "action_requested": False,
+                "requested_action": None,
+                "metadata": {
+                    **merged.metadata,
+                    "informational_question": informational_question,
+                    "informational_request": informational_request or capability_question,
+                    "action_not_requested": True,
+                },
+            })
+        elif action_clarification is not None or clarification is not None:
+            guard = action_clarification or clarification
+            merged = merged.model_copy(update={
+                "intent_type": guard.intent_type,
+                "classified_domain": guard.classified_domain,
+                "risk_level": guard.risk_level,
+                "severity": guard.severity,
+                "requires_confirmation": guard.requires_confirmation,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "action_requested": guard.action_requested,
+                "requested_action": guard.requested_action,
+                "missing_information": guard.missing_information,
+                "metadata": {**merged.metadata, **guard.metadata},
+            })
+        elif self._is_sensitive_situation(text):
+            # A concrete safety disclosure is not ordinary conversation even
+            # when the person has not yet asked TESS to contact anyone. Keep it
+            # in intake: the LLM must ask for the missing facts and the API
+            # persists the resulting case for an authenticated user.
+            merged = merged.model_copy(update={
+                "intent_type": "clarification_required",
+                "classified_domain": "safety",
+                "risk_level": RiskLevel.CRITICAL if merged.risk_level == RiskLevel.CRITICAL else RiskLevel.HIGH,
+                "severity": IntentSeverity.ELEVATED,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "action_requested": False,
+                "requested_action": "collect_safety_report",
+                "missing_information": [
+                    "description", "location", "danger_immediate",
+                    "people_affected", "requested_action",
+                ],
+                "metadata": {
+                    **merged.metadata,
+                    "dialogue_state": "safety_intake",
+                    "case_domain": "safety",
+                    "document_type": "safety_report",
+                    "requested_action": "collect_safety_report",
+                    "safety_disclosure": True,
+                },
+            })
+        # La confirmation est une barrière de sécurité locale : le fournisseur
+        # LLM ne peut pas la retirer lorsqu'une action sensible est demandée.
+        if self._has_sensitive_action_context(text) and self._has_explicit_action_request(text):
+            merged = merged.model_copy(update={
+                "requires_confirmation": True,
+                "action_requested": True,
+            })
+        if alert_mode and merged.intent_type != "general_query":
+            merged = self._mark_alert_intake(merged, text)
+        return merged
 
-        return self._merge(baseline, llm_result.structured, llm_result.fallback)
+    @staticmethod
+    def _mark_alert_intake(result: IntentResult, text: str) -> IntentResult:
+        """Applique le contrat d'alerte après l'analyse, jamais avant elle."""
+        return result.model_copy(update={
+            "intent_type": "clarification_required",
+            "classified_domain": result.classified_domain if result.classified_domain != "general" else "emergency",
+            "required_agents": [],
+            "suggested_workflow": None,
+            "action_requested": False,
+            "requested_action": "collect_alert_report",
+            "missing_information": ["description", "location", "when", "people_affected", "danger_immediate", "requested_action"],
+            "metadata": {
+                **result.metadata,
+                "alert_mode": True,
+                "dialogue_state": "alert_intake",
+                "draft_text": text,
+                "case_domain": result.classified_domain if result.classified_domain != "general" else "emergency",
+                "document_type": "alert_report",
+                "requested_action": "collect_alert_report",
+                "missing_information": [
+                    "description", "location", "when", "people_affected",
+                    "danger_immediate", "requested_action",
+                ],
+            },
+        })
+
+    @staticmethod
+    def _is_casual_conversation(text: str) -> bool:
+        normalized = re.sub(r"[^a-zàâçéèêëîïôûùüÿñæœ'\s?]", " ", text.lower())
+        normalized = re.sub(r"\s+", " ", normalized).strip()
+        # The LLM still receives the message. This local predicate is only a
+        # safety constraint preventing a conversational greeting from being
+        # promoted to an operation when the provider returns an over-specific
+        # label (for example ``Bonjour TESS, comment vas-tu ?``).
+        normalized = re.sub(r"\b(?:tess|assistant)\b", " ", normalized)
+        normalized = re.sub(r"\s+", " ", normalized).strip()
+        return bool(re.fullmatch(
+            r"(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
+            r"comment ca va|ça va|ca va|comment vas[- ]tu|comment allez[- ]vous|"
+            r"tu vas bien|qui es[- ]tu)"
+            r"(?:[\s,]+(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
+            r"comment ca va|ça va|ca va|comment vas[- ]tu|comment allez[- ]vous|"
+            r"tu vas bien|qui es[- ]tu))*\s*[?!.]*",
+            normalized,
+        ))
+
+    @staticmethod
+    def _is_sensitive_situation(text: str) -> bool:
+        """Detect a safety disclosure without deciding an external action."""
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        danger_terms = (
+            "couteau", "arme", "me frappe", "frappe tout", "m'agresse",
+            "m agresse", "me menace", "violence", "violent", "violente",
+            "sous le lit", "je me cache", "j'ai peur", "ai peur", "en danger",
+            "danger immédiat", "danger immediat", "personne derrière",
+            "personne derriere", "quelqu'un derrière", "quelqu'un derriere",
+            "personne inconnue", "intrus", "cambrioleur", "se cache",
+            "me suit",
+        )
+        relationship_or_threat = (
+            "mari", "conjoint", "femme", "homme chez moi", "chez moi",
+            "agresseur", "menace", "ma maison", "mon domicile", "derrière ma maison",
+            "derriere ma maison",
+        )
+        return any(term in normalized for term in danger_terms) and any(
+            term in normalized for term in relationship_or_threat
+        )
+
+    @staticmethod
+    def _is_explanation_follow_up(text: str) -> bool:
+        normalized = re.sub(r"[^a-zàâçéèêëîïôûùüÿñæœ'\s?]", " ", text.lower())
+        normalized = re.sub(r"\s+", " ", normalized).strip()
+        normalized = normalized.rstrip("?!.").strip()
+        return bool(re.fullmatch(
+            r"(?:(?:a|ah) bon\s+)?(?:mais\s+)?pourquoi(?:\s+(?:ça|ca|alors|donc))?",
+            normalized,
+        ))
+
+    @staticmethod
+    def _has_explicit_action_request(text: str) -> bool:
+        normalized = re.sub(r"\s+", " ", text.lower()).strip()
+        action_phrases = (
+            "fais-moi", "fais moi", "lance", "crée", "cree", "cherche", "trouve",
+            "analyse", "envoie", "appelle", "rappelle", "planifie", "prépare", "prepare",
+            "exécute", "execute", "effectue", "achète", "achete", "réserve", "reserve",
+            "active", "désactive", "desactive", "signale", "organise", "génère", "genere",
+        )
+        return any(phrase in normalized for phrase in action_phrases)
+
+    @staticmethod
+    def _is_informational_action_question(text: str) -> bool:
+        normalized = re.sub(r"\s+", " ", text.lower()).strip()
+        is_question = normalized.endswith("?") or bool(re.match(
+            r"^(est[- ]ce que|peut[- ]on|peux[- ]tu|pouvons[- ]nous|"
+            r"est[- ]il possible|comment|quelle|quels|quelles|"
+            r"qu'est[- ]ce que)", normalized,
+        ))
+        action_topic = any(
+            token in normalized
+            for token in ("appeler", "appelle", "police", "pompiers", "signaler", "ambulance", "contacter")
+        )
+        return is_question and action_topic
+
+    @staticmethod
+    def _is_information_request(text: str, baseline: IntentResult) -> bool:
+        normalized = re.sub(r"\s+", " ", text.lower()).strip()
+        information_phrases = (
+            "que faire", "quoi faire", "comment réagir", "comment reagir",
+            "seulement savoir", "juste savoir", "à titre informatif",
+            "a titre informatif", "donne-moi des informations",
+            "donne moi des informations",
+        )
+        return (
+            any(phrase in normalized for phrase in information_phrases)
+            and not IntentClassifierLLM._has_explicit_action_request(normalized)
+            and baseline.intent_type != "general_query"
+        )
+
+    @staticmethod
+    def _is_capability_question(text: str) -> bool:
+        """Recognize a capability question without routing it to an agent."""
+        normalized = re.sub(r"\s+", " ", text.lower()).strip()
+        return bool(re.match(
+            r"^(?:qu['’]est[- ]ce que tu peux|que peux[- ]tu|que sais[- ]tu|"
+            r"comment peux[- ]tu m['’]aider|quelles? capacités?|what can you)\b",
+            normalized,
+        ))
+
+    @staticmethod
+    def _clarification_for_sensitive_action(
+        text: str,
+        baseline: IntentResult,
+    ) -> IntentResult | None:
+        normalized = re.sub(r"\s+", " ", text.lower()).strip()
+        sensitive_target = any(
+            token in normalized
+            for token in ("police", "pompiers", "pompier", "ambulance", "secours")
+        )
+        explicit_call = any(
+            phrase in normalized
+            for phrase in ("appelle", "appeler", "appelle-moi", "contacte", "contacter", "alerte")
+        )
+        if not (sensitive_target and explicit_call):
+            return None
+        has_location = any(
+            token in normalized
+            for token in (
+                " à ", " a ", "adresse", "ville", "quartier", "rue", "pays",
+                "rdc", "république démocratique du congo", "republique democratique du congo",
+                "congo", "goma", "kinshasa",
+            )
+        )
+        has_confirmation = any(
+            phrase in normalized
+            for phrase in ("je confirme", "confirme", "confirmation", "oui, lance", "oui lance")
+        )
+        if has_location and has_confirmation:
+            return None
+        missing: list[str] = []
+        if not has_location:
+            missing.extend(["country", "city_or_location"])
+        if not has_confirmation:
+            missing.append("explicit_confirmation")
+        return baseline.model_copy(
+            update={
+                "intent_type": "clarification_required",
+                "classified_domain": "general",
+                "risk_level": RiskLevel.LOW,
+                "severity": IntentSeverity.INFO,
+                "requires_confirmation": True,
+                "action_requested": True,
+                "requested_action": baseline.intent_type,
+                "missing_information": missing,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "metadata": {
+                    **baseline.metadata,
+                    "dialogue_state": "awaiting_action_details",
+                    "missing_information": missing,
+                    "requested_action": baseline.intent_type,
+                    "action_not_executed": True,
+                },
+            }
+        )
+
+    @staticmethod
+    def _has_sensitive_action_context(text: str) -> bool:
+        normalized = re.sub(r"\s+", " ", text.lower()).strip()
+        return (
+            any(token in normalized for token in ("police", "pompiers", "pompier", "ambulance", "secours"))
+            and any(phrase in normalized for phrase in ("appelle", "appeler", "appelle-moi", "contacte", "contacter", "alerte"))
+        )
+    @staticmethod
+    def _clarification_for_incomplete_report(
+        text: str,
+        baseline: IntentResult,
+    ) -> IntentResult | None:
+        normalized = re.sub(r"\s+", " ", text.lower()).strip()
+        explicit_report = bool(re.search(
+            r"\b(?:je vais|je veux|je souhaite|j'aimerais|il faut)\s+signaler\b",
+            normalized,
+        )) or "signaler quelque chose" in normalized
+        institution_case = any(
+            phrase in normalized
+            for phrase in (
+                "petit problème à", "petit probleme a", "problème à l'école",
+                "probleme a l'ecole", "problème à notre école", "probleme a notre ecole",
+                "avec le dg",
+                "directeur général", "directeur general", "chasse des étudiant",
+                "chasse des etudiant", "expulse des étudiant", "expulse des etudiant",
+                "comportement abusif", "traitement injuste", "discrimination",
+            )
+        ) or (
+            bool(re.search(r"\b(?:probl|rprobl)\w*", normalized))
+            and any(token in normalized for token in ("école", "ecole", "institution", "dg", "étudiant", "etudiant"))
+        )
+        document_request = any(
+            phrase in normalized
+            for phrase in (
+                "cahier des charges", "fiche", "plainte", "dossier", "déposition",
+                "deposition", "rendre aux autorités", "rendre aux autorites",
+            )
+        )
+        concrete_details = any(
+            token in normalized
+            for token in (
+                "incendie", "feu", "accident", "agression", "danger", "urgence",
+                "hôpital", "hopital", "blessé", "blesse", "à goma", "a goma",
+                "à l'adresse", "a l'adresse",
+            )
+        )
+        incomplete = explicit_report or institution_case or document_request
+        if not incomplete or (concrete_details and not institution_case and not document_request):
+            return None
+        return baseline.model_copy(
+            update={
+                "intent_type": "clarification_required",
+                "classified_domain": "legal" if (institution_case or document_request) else "general",
+                "required_agents": [],
+                "suggested_workflow": None,
+                "action_requested": False,
+                "requested_action": None,
+                "missing_information": ["description", "location", "danger_immediate", "requested_action"],
+                "metadata": {
+                    **baseline.metadata,
+                    "missing_information": [
+                        "description", "location", "danger_immediate", "requested_action",
+                    ],
+                    "dialogue_state": "awaiting_report_details",
+                    "draft_text": text,
+                    "case_domain": "legal" if (institution_case or document_request) else "general",
+                    "document_type": "cahier_des_charges" if document_request else "incident_report",
+                    "requested_action": "prepare_document" if document_request else "collect_report",
+                },
+            }
+        )
 
     def classify_heuristic(self, text: str, *, resolved_text: str | None = None) -> IntentResult:
         return self._engine.classify(text, resolved_text=resolved_text)
@@ -67,15 +502,32 @@ class IntentClassifierLLM:
             if fallback
             else str(llm_data.get("intent_type") or baseline.intent_type)
         )
+        candidate_domain = str(
+            llm_data.get("domain") or baseline.classified_domain
+        ).strip().lower()
+        known_domains = set(self._engine.domain_agents) | {
+            "emergency", "medical", "commerce", "communication", "general",
+        }
         domain = (
             baseline.classified_domain
-            if fallback
-            else str(llm_data.get("domain") or baseline.classified_domain)
+            if fallback or candidate_domain not in known_domains
+            else candidate_domain
         )
         risk_raw = str(llm_data.get("risk_level", baseline.risk_level.value)).upper()
         try:
             risk = RiskLevel[risk_raw]
         except KeyError:
+            risk = baseline.risk_level
+
+        # LLM enrichment may add context, but it must never downgrade a
+        # locally detected safety level (e.g. CRITICAL incendie -> HIGH).
+        risk_rank = {
+            RiskLevel.LOW: 0,
+            RiskLevel.MEDIUM: 1,
+            RiskLevel.HIGH: 2,
+            RiskLevel.CRITICAL: 3,
+        }
+        if risk_rank[risk] < risk_rank[baseline.risk_level]:
             risk = baseline.risk_level
 
         llm_conf = float(llm_data.get("confidence", baseline.confidence))
@@ -86,12 +538,35 @@ class IntentClassifierLLM:
         metadata["llm_fallback"] = fallback
         metadata["llm_reasoning"] = llm_data.get("reasoning")
         metadata["llm_entities"] = llm_data.get("entities", [])
+        conversation_answer = llm_data.get("conversation_answer")
+        if isinstance(conversation_answer, str) and conversation_answer.strip():
+            metadata["conversation_answer"] = conversation_answer.strip()
+        clarification_answer = llm_data.get("clarification_answer")
+        if isinstance(clarification_answer, str) and clarification_answer.strip():
+            metadata["clarification_answer"] = clarification_answer.strip()
+        requested_action = llm_data.get("requested_action") or llm_data.get("action")
+        missing_information = llm_data.get("missing_information", baseline.missing_information)
+        if not isinstance(missing_information, list):
+            missing_information = baseline.missing_information
+        action_requested = bool(
+            llm_data.get("action_requested", baseline.action_requested)
+        ) or baseline.intent_type not in {"general_query", "clarification_required"}
 
-        agents = list(baseline.required_agents)
-        if domain != baseline.classified_domain:
-            domain_agents = self._engine.DOMAIN_AGENTS.get(domain)
-            if domain_agents:
-                agents = domain_agents
+        if fallback:
+            # The heuristic provider is an explicit degraded mode used by
+            # offline tests and local development. Preserve its registry
+            # classification, but never use it when a real LLM answered.
+            agents = list(baseline.required_agents)
+            suggested_workflow = baseline.suggested_workflow
+        else:
+            raw_agents = llm_data.get("required_agents", [])
+            agents = (
+                [str(agent_id) for agent_id in raw_agents if str(agent_id).strip()]
+                if isinstance(raw_agents, list)
+                else []
+            )
+            suggested_workflow = llm_data.get("suggested_workflow")
+            suggested_workflow = str(suggested_workflow).strip() if suggested_workflow else None
 
         return baseline.model_copy(
             update={
@@ -100,6 +575,11 @@ class IntentClassifierLLM:
                 "risk_level": risk,
                 "severity": self._engine._risk_to_severity(risk, domain),
                 "confidence": min(confidence, 1.0),
+                "action_requested": action_requested,
+                "requested_action": str(requested_action) if requested_action else baseline.requested_action,
+                "suggested_workflow": suggested_workflow,
+                "missing_information": [str(item) for item in missing_information],
+                "requires_confirmation": bool(llm_data.get("requires_confirmation", False)) or baseline.requires_confirmation,
                 "required_agents": agents,
                 "metadata": metadata,
             }

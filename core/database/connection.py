@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from core.database.config import DatabaseSettings
 
@@ -46,13 +47,30 @@ class DatabaseManager:
 
     def connect(self, **engine_kwargs: Any) -> None:
         """Crée le moteur async et la factory de sessions."""
+        # Supabase's transaction pooler (PgBouncer) does not preserve
+        # asyncpg prepared statements between backend connections.  Disable
+        # asyncpg's statement cache for every pooled connection; otherwise a
+        # perfectly healthy database intermittently raises
+        # DuplicatePreparedStatementError under concurrent requests.
+        connect_args = dict(engine_kwargs.pop("connect_args", {}) or {})
+        connect_args.setdefault("statement_cache_size", 0)
+        # The API is exercised by ASGI/TestClient lifecycles that can create
+        # more than one asyncio loop.  A normal asyncpg pool binds checked-out
+        # connections to the loop that created them and then fails with
+        # ``Future attached to a different loop`` when a later loop reuses
+        # them.  NullPool is also the safe default for Supabase's transaction
+        # pooler: each unit of work gets a fresh short-lived connection and no
+        # connection can leak across loops.
+        engine_options = dict(
+            echo=self._settings.echo,
+            pool_pre_ping=True,
+            poolclass=NullPool,
+            connect_args=connect_args,
+            **engine_kwargs,
+        )
         self._engine = create_async_engine(
             self._settings.async_url,
-            echo=self._settings.echo,
-            pool_size=self._settings.pool_size,
-            max_overflow=self._settings.max_overflow,
-            pool_pre_ping=True,
-            **engine_kwargs,
+            **engine_options,
         )
         self._session_factory = async_sessionmaker(
             bind=self._engine,

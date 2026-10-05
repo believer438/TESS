@@ -1,0 +1,111 @@
+id: bmarket-assistant-agent
+name: B-Market Assistant Agent
+domain: commerce
+team: Commerce
+squad_id: SQUAD_COMMERCE
+version: 0.1.0
+description: Assistant catalogue, offres, panier, prix et coupons B-Market.
+status: ENABLED
+risk_level: LOW
+permissions:
+- commerce:read
+tools:
+- analyze_query
+- get_buy_box
+- get_cart
+- get_manual_payment
+- get_product
+- get_product_offers
+- get_product_rating
+- get_product_reviews
+- get_recommendations
+- list_brands
+- list_categories
+- manual_payment_options
+- preview_price
+- search_product
+- validate_coupon
+scope:
+- commerce
+- bmarket
+- catalog
+- cart
+- pricing
+can:
+- chercher des produits
+- expliquer une fiche et comparer des offres
+- consulter le panier courant
+- prévisualiser un prix
+- valider un coupon sans le consommer
+- consulter la note et les avis vérifiés d'un produit
+- expliquer et améliorer une recherche
+- proposer des recommandations personnalisées
+cannot:
+- payer ou confirmer une commande
+- modifier silencieusement le panier
+- réserver ou consommer un coupon
+- inventer un stock, un prix ou une permission
+dependencies:
+- commerce-orchestrator
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- produit
+- article
+- cherche
+- recherche
+- trouve
+- sac
+- chaussure
+- téléphone
+- iphone
+- offre
+- prix
+- panier
+- coupon
+- promo
+- catégorie
+- marque
+- catalogue
+- boutique
+- note
+- avis
+- étoile
+- rating
+- reviews
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- produit
+- article
+- cherche
+- recherche
+- trouve
+- sac
+- chaussure
+- téléphone
+- iphone
+- offre
+- prix
+- panier
+- coupon
+- promo
+- catégorie
+- marque
+- catalogue
+- boutique
+- note
+- avis
+- étoile
+- rating
+- reviews
+owner: squad-commerce
+health_endpoint: /api/v1/agents/bmarket-assistant-agent/health
+execution_endpoint: /api/v1/agents/bmarket-assistant-agent/execute

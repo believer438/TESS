@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Protocol
@@ -12,6 +13,9 @@ from uuid import uuid4
 from pydantic import BaseModel, Field
 
 from core.events.bus import AsyncEventBus, EventType, create_event_envelope
+from core.memory.vector_store import VectorDocument
+
+logger = logging.getLogger(__name__)
 from core.security.input_safety import redact_secrets
 
 
@@ -68,9 +72,11 @@ class LearningService:
         self,
         event_bus: AsyncEventBus | None = None,
         store: LearningStore | None = None,
+        knowledge_index: Any | None = None,
     ) -> None:
         self.event_bus = event_bus
         self.store = store
+        self.knowledge_index = knowledge_index
         self._feedback: dict[str, FeedbackEntry] = {}
         self._knowledge: dict[str, PromotedKnowledge] = {}
         self._lock = asyncio.Lock()
@@ -131,6 +137,7 @@ class LearningService:
             await self.store.save_feedback(entry)
             if promoted is not None:
                 await self.store.save_knowledge(promoted)
+                await self._index_promoted_knowledge(entry, promoted)
             await self._publish_review(entry, promoted)
             return entry, promoted
         async with self._lock:
@@ -158,6 +165,9 @@ class LearningService:
                 )
                 self._knowledge[promoted.knowledge_id] = promoted
 
+        if promoted is not None:
+            await self._index_promoted_knowledge(entry, promoted)
+
         if self.event_bus is not None:
             event_type = (
                 EventType.LEARNING_KNOWLEDGE_PROMOTED
@@ -176,6 +186,34 @@ class LearningService:
                 )
             )
         return entry, promoted
+
+    async def _index_promoted_knowledge(
+        self,
+        entry: FeedbackEntry,
+        knowledge: PromotedKnowledge,
+    ) -> None:
+        """Make reviewed knowledge retrievable without bypassing review."""
+        if self.knowledge_index is None:
+            return
+        try:
+            await self.knowledge_index.upsert(
+                VectorDocument(
+                    id=f"knowledge:{knowledge.knowledge_id}",
+                    namespace=f"tenant:{entry.user_id}",
+                    content=knowledge.content,
+                    metadata={
+                        "source": "human_review",
+                        "knowledge_id": knowledge.knowledge_id,
+                        "feedback_id": entry.feedback_id,
+                        "domain": knowledge.domain,
+                        "reviewer_id": knowledge.metadata.get("reviewer_id"),
+                    },
+                )
+            )
+        except Exception as exc:
+            # Approval remains durable, but an unindexed item must not be
+            # presented as available RAG context.
+            logger.warning("Indexation pgvector du savoir approuvé échouée: %s", exc)
 
     async def list_knowledge(self, domain: str | None = None) -> list[PromotedKnowledge]:
         if self.store is not None:

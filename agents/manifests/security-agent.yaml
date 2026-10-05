@@ -3,8 +3,8 @@ name: Security Agent
 domain: core
 team: Core / Platform
 squad_id: SQUAD_CORE
-version: 0.2.0
-description: Évaluation des risques, authentification et contrôle d'accès.
+version: 0.1.0
+description: Évaluation des risques, identité, permissions et policy.
 status: ENABLED
 risk_level: MEDIUM
 permissions:
@@ -17,13 +17,13 @@ scope:
 - core
 - security
 can:
-- évaluer le niveau de risque d'une action
-- vérifier les permissions requises
-- exiger confirmation ou escalade humaine
+- évaluer le risque
+- vérifier l'identité et le tenant
+- exiger confirmation ou escalade
 cannot:
 - accorder des permissions permanentes
 - contourner l'audit
-- exécuter des actions sensibles sans policy
+- exécuter sans policy
 dependencies: []
 workflows: []
 capabilities:

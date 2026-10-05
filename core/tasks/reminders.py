@@ -85,6 +85,15 @@ class ReminderService:
             self._reminders[reminder.reminder_id] = reminder
         if self.store is not None:
             await self.store.save(reminder)
+        if self.event_bus is not None:
+            await self.event_bus.publish(
+                create_event_envelope(
+                    EventType.REMINDER_CREATED,
+                    "tess-reminder-service",
+                    mission_id or reminder.reminder_id,
+                    reminder.model_dump(mode="json"),
+                )
+            )
         return reminder
 
     async def list_for_user(self, user_id: str) -> list[Reminder]:

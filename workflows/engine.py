@@ -264,6 +264,12 @@ class WorkflowEngine:
                 execution.step_results[result.step_id] = result
                 ctx.setdefault("steps", {})[result.step_id] = result.output
 
+            waiting = [r for r in results if r.status == StepStatus.WAITING_APPROVAL]
+            if waiting:
+                execution.status = "WAITING_APPROVAL"
+                execution.completed_at = datetime.utcnow().isoformat()
+                return execution
+
             failed = [
                 r for r in results
                 if r.status == StepStatus.FAILED
@@ -274,7 +280,28 @@ class WorkflowEngine:
                 execution.completed_at = datetime.utcnow().isoformat()
                 return execution
 
-        execution.status = "COMPLETED"
+            skipped_required = [
+                r for r in results
+                if r.status == StepStatus.SKIPPED
+                and not step_map[r.step_id].optional
+            ]
+            if skipped_required:
+                execution.status = "FAILED"
+                execution.completed_at = datetime.utcnow().isoformat()
+                return execution
+
+        # A workflow is complete only when every non-optional step really
+        # returned SUCCESS.  SKIPPED, WAITING_APPROVAL and CANCELLED are not
+        # successful external execution.
+        required_steps = [step for step in workflow.steps if not step.optional]
+        if any(
+            execution.step_results.get(step.id) is None
+            or execution.step_results[step.id].status != StepStatus.SUCCESS
+            for step in required_steps
+        ):
+            execution.status = "FAILED"
+        else:
+            execution.status = "COMPLETED"
         execution.completed_at = datetime.utcnow().isoformat()
         return execution
 
@@ -346,6 +373,39 @@ class WorkflowEngine:
                 output = await asyncio.wait_for(loop.run_in_executor(self._executor, self._agent_handler, step.agent, step.action, ctx), timeout=step.timeout_ms / 1000)
                 if not isinstance(output, dict):
                     raise TypeError("Le handler doit retourner un objet JSON")
+                output_status = str(output.get("status", "")).upper()
+                if output_status == "WAITING_APPROVAL":
+                    return StepResult(
+                        step.id,
+                        step.agent,
+                        step.action,
+                        StepStatus.WAITING_APPROVAL,
+                        output=output,
+                        error="Confirmation explicite requise",
+                        started_at=started,
+                        completed_at=datetime.utcnow().isoformat(),
+                    )
+                if (
+                    output.get("executed") is False
+                    or output_status in {"NOT_EXECUTED", "UNAVAILABLE", "SIMULATED"}
+                    or (
+                        self._requires_verified_result(step.action)
+                        and (
+                            output.get("verified") is False
+                            or output.get("mode") in {"MOCK", "SIMULATED", "local_simulation", "emergency_workflow"}
+                        )
+                    )
+                ):
+                    return StepResult(
+                        step.id,
+                        step.agent,
+                        step.action,
+                        StepStatus.FAILED,
+                        output=output,
+                        error="Résultat non vérifié : aucune exécution réelle confirmée",
+                        started_at=started,
+                        completed_at=datetime.utcnow().isoformat(),
+                    )
                 return StepResult(step.id, step.agent, step.action, StepStatus.SUCCESS, output=output, started_at=started, completed_at=datetime.utcnow().isoformat())
             except asyncio.TimeoutError:
                 last_error = f"Timeout après {step.timeout_ms}ms"
@@ -355,6 +415,19 @@ class WorkflowEngine:
                 await asyncio.sleep(self.retry_backoff_seconds * (2 ** (attempt - 1)))
         status = StepStatus.SKIPPED if step.optional else StepStatus.FAILED
         return StepResult(step.id, step.agent, step.action, status, error=last_error, started_at=started, completed_at=datetime.utcnow().isoformat())
+
+    @staticmethod
+    def _requires_verified_result(action: str) -> bool:
+        """Return true for actions that claim an external side effect."""
+        normalized = action.lower()
+        return any(
+            token in normalized
+            for token in (
+                "contact", "dispatch", "send", "call", "sms", "notify",
+                "request", "transfer", "payment", "purchase", "control",
+                "report", "submit", "broadcast", "activate", "deactivate",
+            )
+        )
 
     @staticmethod
     def _evaluate_condition(condition: str, ctx: dict[str, Any]) -> bool:

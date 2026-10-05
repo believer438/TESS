@@ -77,9 +77,9 @@ class StubAgent(BaseAgent):
         return self._definition
 
     async def handle(self, input: AgentHandleInput) -> AgentHandleResult:
-        message = (
-            self._options.accept_message
-            or f"{self._definition.name} a reçu la demande et prépare une réponse."
+        message = self._options.accept_message or (
+            f"{self._definition.name} n’est pas implémenté : aucune action réelle "
+            "n’a été exécutée."
         )
         return AgentHandleResult(
             agent_id=self._definition.id,
@@ -92,6 +92,13 @@ class StubAgent(BaseAgent):
                 "phase": "PHASE_0",
             },
         )
+
+    async def health(self) -> dict[str, str | bool]:
+        return {
+            "status": "degraded",
+            "implemented": False,
+            "details": "Agent déclaré mais logique métier non implémentée",
+        }
 
 
 def create_agent_stub(options: CreateAgentStubOptions) -> StubAgent:

@@ -37,6 +37,11 @@ _CAPABILITY_TO_TOOL = {
     "product_rating": "get_product_rating",
     "get_product_reviews": "get_product_reviews",
     "product_reviews": "get_product_reviews",
+    "manual_payment_options": "manual_payment_options",
+    "payment.get_manual_options": "manual_payment_options",
+    "get_manual_payment": "get_manual_payment",
+    "manual_payment_status": "get_manual_payment",
+    "payment.get_manual_submission": "get_manual_payment",
 }
 
 _REQUIRED_INPUTS = {
@@ -47,6 +52,7 @@ _REQUIRED_INPUTS = {
     "validate_coupon": ("offer_id", "coupon_code"),
     "get_product_rating": ("product_id",),
     "get_product_reviews": ("product_id",),
+    "get_manual_payment": ("submission_id",),
 }
 
 
@@ -142,7 +148,7 @@ class BMarketAssistantAgent(BaseAgent):
             params["_authorization"] = input.context["_authorization"]
         for key in (
             "product_id", "offer_id", "coupon_code", "quantity", "currency",
-            "country_code", "region_code", "limit",
+            "country_code", "region_code", "limit", "submission_id",
         ):
             if key in input.context and key not in params:
                 params[key] = input.context[key]
@@ -169,6 +175,8 @@ class BMarketAssistantAgent(BaseAgent):
                     params["coupon_code"] = coupon_match.group(0)
         elif tool_id in {"get_product_rating", "get_product_reviews"}:
             params.setdefault("product_id", _extract_id(input.intent, ("prod_", "product_", "product-")))
+        elif tool_id == "get_manual_payment":
+            params.setdefault("submission_id", _extract_id(input.intent, ("man_", "manual_", "submission_", "submission-")))
         params = {key: value for key, value in params.items() if value is not None}
 
         missing = [key for key in _REQUIRED_INPUTS.get(tool_id, ()) if not params.get(key)]
@@ -178,6 +186,7 @@ class BMarketAssistantAgent(BaseAgent):
                 "product_id": "Quel est l’identifiant du produit à consulter ?",
                 "offer_id": "Quel est l’identifiant de l’offre concernée ?",
                 "coupon_code": "Quel est le code coupon à vérifier ?",
+                "submission_id": "Quel est l’identifiant de la demande de paiement ?",
             }
             return AgentHandleResult(
                 agent_id=self.definition.id,
@@ -212,6 +221,27 @@ class BMarketAssistantAgent(BaseAgent):
                 status="REJECTED",
                 message=f"Outil B-Market refusé ou indisponible: {exc}",
                 output={"error_type": type(exc).__name__, "tool_id": tool_id},
+            )
+
+        # A connector result is authoritative.  A mock fixture, an
+        # unverified result, or a failed provider is never a completed B-Market
+        # operation and must not be turned into a successful agent response.
+        result_status = str(result.get("status", "")).upper()
+        if (
+            result_status != "SUCCESS"
+            or result.get("verified") is not True
+            or result.get("mode") in {"MOCK", "SIMULATED"}
+        ):
+            return AgentHandleResult(
+                agent_id=self.definition.id,
+                status="REJECTED",
+                message="B-Market réel indisponible : aucune donnée vérifiée n’a été récupérée.",
+                output={
+                    "provider_state": "UNAVAILABLE",
+                    "executed": False,
+                    "tool_id": tool_id,
+                    "result": result,
+                },
             )
 
         return AgentHandleResult(

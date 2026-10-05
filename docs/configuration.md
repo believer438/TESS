@@ -47,13 +47,13 @@ Tous les modules sont chargés automatiquement via `core/config/env.py` → `env
 | Variable | Défaut | Description |
 |----------|--------|-------------|
 | `TESS_ENV` | `development` | Environnement (`development`, `staging`, `production`) |
-| `TESS_EXTERNAL_MODE` | `MOCK` | Mode global des intégrations : `MOCK`, `SANDBOX`, `PRODUCTION` |
+| `TESS_EXTERNAL_MODE` | `PRODUCTION` | Mode global des intégrations : `SANDBOX` ou `PRODUCTION`; les fixtures `MOCK` sont réservées aux tests |
 | `TESS_LOG_LEVEL` | `info` | Niveau de log (`debug`, `info`, `warning`, `error`) |
 | `TESS_SERVICE` | `tess-platform` | Nom du service (health checks, observabilité) |
 | `TESS_APP_NAME` | `TESS Platform API` | Nom affiché de l'API Gateway |
 | `TESS_DEBUG` | `false` | Mode debug FastAPI |
 | `TESS_AUTH_REQUIRED` | `true` | Exiger authentification sur les routes protégées |
-| `TESS_AUTH_DEV_BYPASS` | `true` | Bypass auth en dev (désactiver en production) |
+| `TESS_AUTH_DEV_BYPASS` | `false` | Bypass auth de développement (à activer explicitement et uniquement localement) |
 | `TESS_API_KEYS` | `[]` | Clés API au format `key_id=secret|scope1,scope2` (préférer un secret manager) |
 | `TESS_ORCHESTRATOR_URL` | `http://localhost:8001` | URL service orchestrateur |
 | `TESS_IDENTITY_URL` | `http://localhost:8002` | URL service identité |
@@ -100,8 +100,9 @@ Préfixe principal : `TESS_` (AI Gateway)
 
 | Variable | Défaut | Description |
 |----------|--------|-------------|
-| `TESS_AI_PROVIDER` | `heuristic` | Provider LLM : `heuristic`, `openai`, `azure_openai`, `anthropic` |
+| `TESS_AI_PROVIDER` | `heuristic` | Provider LLM : `heuristic`, `openai`, `groq`, `azure_openai`, `anthropic` |
 | `TESS_AI_API_KEY` | *(vide)* | Clé API cloud. Alias legacy : `AI_API_KEY` |
+| `TESS_AI_BASE_URL` | `https://api.openai.com/v1` | Endpoint compatible OpenAI (`https://api.groq.com/openai/v1` pour Groq) |
 | `TESS_AI_MODEL` | `gpt-4o-mini` | Modèle OpenAI chat |
 | `TESS_AI_EMBEDDING_MODEL` | `text-embedding-3-small` | Modèle embeddings OpenAI |
 | `TESS_AI_ANTHROPIC_MODEL` | `claude-3-5-haiku-20241022` | Modèle Anthropic Claude |

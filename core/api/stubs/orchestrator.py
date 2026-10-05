@@ -51,58 +51,17 @@ class OrchestratorStub:
         user: UserContext,
         trace: TraceContext,
     ) -> ChatMessageResponse:
-        domain = self._classify_domain(text)
-        risk = self._classify_risk(text)
-
-        policy = await self._policy.evaluate(
-            action=f"process:{domain}",
-            agent_id="supervisor-agent",
-            user_permissions=user.permissions,
-            risk_level=risk,
-            domain=domain,
-        )
-
-        mission_id = f"msn_{uuid4().hex[:12]}"
-        now = datetime.now(UTC)
-        mission = MissionSchema(
-            mission_id=mission_id,
-            title=f"Mission {domain}",
-            description=text,
-            priority=MissionPriority.P0 if risk == "CRITICAL" else MissionPriority.P3,
-            status=MissionStatus.RUNNING,
-            intent_id=f"int_{uuid4().hex[:8]}",
-            assigned_agents=["supervisor-agent"],
-            created_at=now,
-            updated_at=now,
-        )
-        self._missions[mission_id] = mission
-
-        self._contexts[user.session_id] = {
-            "session_id": user.session_id,
-            "domain": domain,
-            "last_message": text,
-            "active_mission_id": mission_id,
-        }
-
-        requires_confirmation = policy.get("requires_confirmation", False)
-        reply = (
-            f"[Phase 0] Intent classifié : domaine={domain}, risque={risk}. "
-            f"Mission {mission_id} créée. "
-            + (
-                "Confirmation requise avant exécution."
-                if requires_confirmation
-                else "Traitement simulé — aucune action externe exécutée."
-            )
-        )
-
+        # This compatibility object is deliberately fail-closed. The live
+        # application uses TessOrchestrator + LLM Gateway; this legacy stub
+        # must never invent an intent, mission, or simulated completion.
         return ChatMessageResponse(
             request_id=trace.request_id,
             session_id=user.session_id,
-            reply=reply,
-            intent_domain=domain,
-            mission_id=mission_id,
-            requires_confirmation=requires_confirmation,
-            policy=policy,
+            reply="TESS est temporairement indisponible : ce chemin legacy ne fournit pas de cerveau LLM connecté. Aucune action externe n’a été exécutée.",
+            mission_id=None,
+            requires_confirmation=False,
+            policy={"allowed": False, "reason": "LEGACY_ORCHESTRATOR_STUB"},
+            data={"legacy_stub": True, "status": "UNAVAILABLE"},
         )
 
     async def get_context(self, session_id: str) -> dict | None:

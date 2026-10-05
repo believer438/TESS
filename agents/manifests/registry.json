@@ -1,6 +1,6 @@
 {
   "generated_by": "tools/generate_manifests.py",
-  "agent_count": 62,
+  "agent_count": 65,
   "agents": [
     {
       "id": "agriculture-agent",
@@ -13,6 +13,12 @@
       "domain": "analytics",
       "team": "QA / Evaluation",
       "manifest": "agents/manifests/analytics-agent.yaml"
+    },
+    {
+      "id": "bmarket-assistant-agent",
+      "domain": "commerce",
+      "team": "Commerce",
+      "manifest": "agents/manifests/bmarket-assistant-agent.yaml"
     },
     {
       "id": "commerce-orchestrator",
@@ -207,6 +213,12 @@
       "manifest": "agents/manifests/payment-agent.yaml"
     },
     {
+      "id": "follow-up-agent",
+      "domain": "followups",
+      "team": "Transverse",
+      "manifest": "agents/manifests/follow-up-agent.yaml"
+    },
+    {
       "id": "government-agent",
       "domain": "government",
       "team": "Domain Experts",
@@ -283,6 +295,12 @@
       "domain": "platform",
       "team": "Core / Platform",
       "manifest": "agents/manifests/detail-agent.yaml"
+    },
+    {
+      "id": "reminder-agent",
+      "domain": "reminders",
+      "team": "Transverse",
+      "manifest": "agents/manifests/reminder-agent.yaml"
     },
     {
       "id": "health-monitor-agent",

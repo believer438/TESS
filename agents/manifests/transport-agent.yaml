@@ -33,12 +33,7 @@ dependencies:
 - policy-engine
 - permission-engine
 - audit-agent
-workflows:
-- id: route_search
-  steps:
-  - origin_dest
-  - line_lookup
-  - eta_estimate
+workflows: []
 capabilities:
 - transport
 - bus
@@ -71,4 +66,3 @@ keywords:
 owner: squad-transport
 health_endpoint: /api/v1/agents/transport-agent/health
 execution_endpoint: /api/v1/agents/transport-agent/execute
-spec_source: agents/specs/transport-agent.yaml

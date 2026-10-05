@@ -52,6 +52,7 @@ async def run_medical_emergency_workflow(ctx: EmergencyOrchestratorContext) -> d
     results: list[dict[str, Any]] = []
     previous_event_id: str | None = None
     triage_severity: str | None = None
+    workflow_status = "COMPLETED"
 
     for step in MEDICAL_EMERGENCY_STEPS:
         if step.condition and triage_severity is not None:
@@ -63,7 +64,8 @@ async def run_medical_emergency_workflow(ctx: EmergencyOrchestratorContext) -> d
                         "reason": f"Condition non satisfaite: {step.condition}",
                     }
                 )
-                continue
+                workflow_status = "FAILED"
+                break
 
         agent = ctx.registry.get(step.agent_id)
         if not agent:
@@ -89,6 +91,25 @@ async def run_medical_emergency_workflow(ctx: EmergencyOrchestratorContext) -> d
             },
         )
 
+        confirmed = bool(
+            ctx.base_context.get("confirmation_present")
+            or ctx.base_context.get("confirmed")
+            or ctx.base_context.get("auto_confirm")
+        )
+        if step.requires_confirmation and not confirmed:
+            results.append(
+                {
+                    "step_id": step.id,
+                    "agent_id": step.agent_id,
+                    "action": step.action,
+                    "status": "WAITING_APPROVAL",
+                    "message": "Confirmation explicite requise; aucune demande externe n'a été envoyée.",
+                    "output": {"requires_confirmation": True, "executed": False},
+                }
+            )
+            workflow_status = "WAITING_APPROVAL"
+            break
+
         result = await agent.handle(handle_input)
         if step.id == "triage" and result.output:
             triage_severity = str(result.output.get("severity", "MEDIUM"))
@@ -102,6 +123,14 @@ async def run_medical_emergency_workflow(ctx: EmergencyOrchestratorContext) -> d
             "output": result.output,
         }
         results.append(step_output)
+
+        if result.status in {"REJECTED", "FAILED"} or str(result.output.get("status", "")).upper() in {
+            "WAITING_APPROVAL",
+            "NOT_EXECUTED",
+            "UNAVAILABLE",
+        }:
+            workflow_status = "WAITING_APPROVAL" if str(result.output.get("status", "")).upper() == "WAITING_APPROVAL" else "FAILED"
+            break
 
         if ctx.event_bus:
             from core.events.bus import create_event_envelope
@@ -121,5 +150,5 @@ async def run_medical_emergency_workflow(ctx: EmergencyOrchestratorContext) -> d
         "mission_id": ctx.mission_id,
         "steps_completed": len(results),
         "results": results,
-        "status": "COMPLETED",
+        "status": workflow_status,
     }

@@ -50,6 +50,7 @@ async def run_fire_incident_workflow(ctx: EmergencyOrchestratorContext) -> dict[
     results: list[dict[str, Any]] = []
     previous_event_id: str | None = None
     resolved_location: str | None = None
+    workflow_status = "COMPLETED"
 
     for step in FIRE_INCIDENT_STEPS:
         agent = ctx.registry.get(step.agent_id)
@@ -61,7 +62,8 @@ async def run_fire_incident_workflow(ctx: EmergencyOrchestratorContext) -> dict[
                     "reason": f"Agent non enregistré: {step.agent_id}",
                 }
             )
-            continue
+            workflow_status = "FAILED"
+            break
 
         extra: dict[str, Any] = {
             "workflow": "fire_incident",
@@ -75,6 +77,24 @@ async def run_fire_incident_workflow(ctx: EmergencyOrchestratorContext) -> dict[
         }
         if resolved_location:
             extra["location"] = resolved_location
+
+        confirmed = bool(
+            ctx.base_context.get("confirmation_present")
+            or ctx.base_context.get("confirmed")
+            or ctx.base_context.get("auto_confirm")
+        )
+        if step.requires_confirmation and not confirmed:
+            step_output = {
+                "step_id": step.id,
+                "agent_id": step.agent_id,
+                "action": step.action,
+                "status": "WAITING_APPROVAL",
+                "message": "Confirmation explicite requise; aucune alerte externe n'a été envoyée.",
+                "output": {"requires_confirmation": True, "executed": False},
+            }
+            results.append(step_output)
+            workflow_status = "WAITING_APPROVAL"
+            break
 
         handle_input = ctx.build_input(action=step.action, extra=extra)
 
@@ -90,6 +110,14 @@ async def run_fire_incident_workflow(ctx: EmergencyOrchestratorContext) -> dict[
             "output": result.output,
         }
         results.append(step_output)
+
+        if result.status in {"REJECTED", "FAILED"} or str(result.output.get("status", "")).upper() in {
+            "WAITING_APPROVAL",
+            "NOT_EXECUTED",
+            "UNAVAILABLE",
+        }:
+            workflow_status = "WAITING_APPROVAL" if str(result.output.get("status", "")).upper() == "WAITING_APPROVAL" else "FAILED"
+            break
 
         if ctx.event_bus:
             from core.events.bus import create_event_envelope
@@ -109,5 +137,5 @@ async def run_fire_incident_workflow(ctx: EmergencyOrchestratorContext) -> dict[
         "mission_id": ctx.mission_id,
         "steps_completed": len(results),
         "results": results,
-        "status": "COMPLETED",
+        "status": workflow_status,
     }

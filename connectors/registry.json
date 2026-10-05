@@ -34,7 +34,7 @@
       "id": "ecommerce",
       "mode": "MOCK",
       "description": "Commerce en ligne",
-        "operations": ["search_products", "analyze_query", "get_recommendations", "get_product", "get_product_offers", "get_buy_box", "list_categories", "list_brands", "get_cart", "preview_price", "validate_coupon", "get_product_rating", "get_product_reviews", "add_to_cart", "prepare_order"]
+        "operations": ["search_products", "analyze_query", "get_recommendations", "get_product", "get_product_offers", "get_buy_box", "list_categories", "list_brands", "get_cart", "preview_price", "validate_coupon", "get_product_rating", "get_product_reviews", "manual_payment_options", "get_manual_payment", "add_to_cart", "prepare_order"]
     },
     {
       "id": "telecom",

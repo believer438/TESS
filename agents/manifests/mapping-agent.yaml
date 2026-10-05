@@ -4,7 +4,7 @@ domain: ville
 team: Geo / Ville
 squad_id: SQUAD_GEO
 version: 0.1.0
-description: Cartographie, géocodage, POI et tuiles cartographiques locales (Goma).
+description: Cartographie et géocodage des lieux connus de Goma.
 status: ENABLED
 risk_level: LOW
 permissions:
@@ -19,14 +19,13 @@ scope:
 - mapping
 - geo
 can:
-- consulter les données du domaine ville
-- préparer une réponse via les tools déclarés
-- classifier l'intention utilisateur
+- géocoder un lieu présent dans le graphe local
+- retourner des coordonnées et une provenance
+- signaler honnêtement un lieu inconnu
 cannot:
-- accéder directement aux intégrations ou bases externes
-- confirmer achat, paiement, appel ou urgence (Phase 0)
-- contourner PolicyEngine ou permissions
-- exposer des secrets ou identifiants
+- interroger directement une base externe
+- inventer une adresse ou une coordonnée
+- modifier la carte ou déclencher une action externe
 dependencies:
 - ville-orchestrator
 - policy-engine

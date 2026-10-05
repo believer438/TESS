@@ -33,6 +33,29 @@ def test_health_public(client: TestClient) -> None:
     assert response.headers["X-Correlation-Id"].startswith("corr_")
 
 
+def test_canonical_chat_stream_emits_structured_progress(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    response = client.post(
+        "/api/v1/chat/stream",
+        json={
+            "message": "Préviens-moi quand cette tâche sera terminée.",
+            "mode": "reflect",
+            "analysis_mode": True,
+            "long_thinking": True,
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert '"type": "status"' in response.text
+    assert '"type": "activity"' in response.text
+    assert '"agent_id": "follow-up-agent"' in response.text
+    assert '"type": "delta"' in response.text
+    assert "[DONE]" in response.text
+    assert '"mode": "reflect"' in response.text
+
+
 def test_internal_event_dispatch_requires_signature_and_is_idempotent(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -249,12 +272,18 @@ def test_login_stub_token_valid(client: TestClient, auth_headers: dict[str, str]
     assert me.status_code in (200, 401)
 
 
-def test_unauthenticated_chat_rejected(client: TestClient) -> None:
+def test_unauthenticated_chat_uses_restricted_guest_mode(client: TestClient) -> None:
     response = client.post(
         "/api/v1/chat/message",
         json={"text": "Accès non autorisé"},
     )
-    assert response.status_code == 401
+    # Chat is intentionally public for low-risk conversation. The dependency
+    # supplies a restricted guest identity; protected routes still require a
+    # bearer token and guest requests cannot execute privileged actions.
+    assert response.status_code == 200
+    body = response.json()
+    assert body["session_id"].startswith("guest_")
+    assert body["policy"]["requires_authentication"] is False
 
 
 def test_fire_emergency_pipeline(client: TestClient, auth_headers: dict[str, str]) -> None:

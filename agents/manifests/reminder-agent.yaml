@@ -1,0 +1,56 @@
+id: reminder-agent
+name: ReminderAgent
+domain: reminders
+team: Transverse
+squad_id: SQUAD_TRANSVERSE
+version: 0.1.0
+description: Crée, consulte et termine les rappels utilisateur via ReminderService.
+status: ENABLED
+risk_level: LOW
+permissions:
+- reminders:read
+- reminders:create
+- reminders:manage
+tools:
+- reminder.create
+- reminder.list
+- reminder.complete
+- reminder.cancel
+scope:
+- reminders
+- follow_up
+can:
+- créer un rappel avec une échéance explicite
+- retourner l’état réel d’un rappel
+cannot:
+- envoyer un SMS, email ou appel sans provider et confirmation
+- modifier le code ou les permissions
+dependencies:
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- rappelle-moi
+- rappel
+- souviens-moi
+- souviens-toi
+- échéance
+- reminder
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- rappelle-moi
+- rappel
+- souviens-moi
+- souviens-toi
+- échéance
+- reminder
+owner: squad-reminders
+health_endpoint: /api/v1/agents/reminder-agent/health
+execution_endpoint: /api/v1/agents/reminder-agent/execute

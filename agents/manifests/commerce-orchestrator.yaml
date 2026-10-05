@@ -4,7 +4,7 @@ domain: commerce
 team: Commerce
 squad_id: SQUAD_COMMERCE
 version: 0.1.0
-description: Coordonne MarketplaceAgent, ProductSearchAgent, OrderAgent et DeliveryAgent.
+description: Coordonne ProductSearchAgent, MarketplaceAgent, OrderAgent et DeliveryAgent.
 status: ENABLED
 risk_level: HIGH
 permissions:

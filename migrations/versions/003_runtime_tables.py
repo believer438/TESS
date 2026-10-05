@@ -8,27 +8,33 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Complete the ORM tables created by revision 001.
+
+    Revision 001 calls ``Base.metadata.create_all``.  Therefore a plain
+    ``CREATE TABLE IF NOT EXISTS`` here does not add columns when the ORM
+    already created the table.  Keep this migration additive so a fresh
+    database and an existing installation follow the same contract.
+    """
     op.execute("CREATE SCHEMA IF NOT EXISTS core")
-    op.execute("""CREATE TABLE IF NOT EXISTS core.memory_records (
-        id UUID PRIMARY KEY,
-        tenant_id UUID NOT NULL,
-        namespace VARCHAR(255) NOT NULL,
-        source_id VARCHAR(255), source_type VARCHAR(64), citation TEXT,
-        content TEXT NOT NULL, embedding JSONB,
-        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        deleted_at TIMESTAMPTZ
-    )""")
+    # ``memory_records`` already exists from the ORM model in 001.  These
+    # fields are the durable RAG contract and are added without destroying
+    # data from an older deployment.
+    op.execute("ALTER TABLE core.memory_records ADD COLUMN IF NOT EXISTS namespace VARCHAR(255) NOT NULL DEFAULT 'default'")
+    op.execute("ALTER TABLE core.memory_records ADD COLUMN IF NOT EXISTS source_id VARCHAR(255)")
+    op.execute("ALTER TABLE core.memory_records ADD COLUMN IF NOT EXISTS source_type VARCHAR(64)")
+    op.execute("ALTER TABLE core.memory_records ADD COLUMN IF NOT EXISTS citation TEXT")
+    op.execute("ALTER TABLE core.memory_records ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb")
     op.execute("CREATE INDEX IF NOT EXISTS memory_records_tenant_namespace_idx ON core.memory_records (tenant_id, namespace)")
-    op.execute("""CREATE TABLE IF NOT EXISTS core.task_runs (
-        id UUID PRIMARY KEY, tenant_id UUID NOT NULL,
-        idempotency_key VARCHAR(255) NOT NULL, task_type VARCHAR(128) NOT NULL,
-        status VARCHAR(32) NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
-        result JSONB, error TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE (tenant_id, idempotency_key)
-    )""")
+    # Same compatibility rule for task_runs.  The ORM table has the core
+    # fields already; these ALTERs cover databases created from an older
+    # migration set without replacing task history.
+    op.execute("ALTER TABLE core.task_runs ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(255) NOT NULL DEFAULT 'legacy'")
+    op.execute("ALTER TABLE core.task_runs ADD COLUMN IF NOT EXISTS task_type VARCHAR(128) NOT NULL DEFAULT 'legacy'")
+    op.execute("ALTER TABLE core.task_runs ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'PENDING'")
+    op.execute("ALTER TABLE core.task_runs ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0")
+    op.execute("ALTER TABLE core.task_runs ADD COLUMN IF NOT EXISTS result JSONB")
+    op.execute("ALTER TABLE core.task_runs ADD COLUMN IF NOT EXISTS error TEXT")
+    op.execute("CREATE UNIQUE INDEX IF NOT EXISTS task_runs_tenant_idempotency_idx ON core.task_runs (tenant_id, idempotency_key)")
 
 
 def downgrade() -> None:

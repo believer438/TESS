@@ -33,7 +33,28 @@ async def get_current_user(request: Request) -> UserContext:
     )
 
 
+async def get_chat_user(request: Request) -> UserContext:
+    """Return the authenticated user or a restricted, non-persistent guest.
+
+    Conversation itself is public, but guest requests must never inherit user
+    permissions or become eligible for authenticated operations.  The chat
+    route decides whether durable user history may be read/written.
+    """
+    user = getattr(request.state, "user", None)
+    if isinstance(user, UserContext):
+        return user
+
+    session_id = request.headers.get("X-Session-Id", f"guest_{uuid4().hex[:12]}")
+    return UserContext(
+        user_id=f"guest_{session_id}",
+        session_id=session_id,
+        roles=["guest"],
+        permissions=[],
+    )
+
+
 UserDep = Annotated[UserContext, Depends(get_current_user)]
+ChatUserDep = Annotated[UserContext, Depends(get_chat_user)]
 
 
 def get_trace_context(
@@ -56,4 +77,11 @@ def get_trace_from_request(request: Request) -> TraceContext:
 
 TraceDep = Annotated[TraceContext, Depends(get_trace_from_request)]
 
-__all__ = ["TraceDep", "UserDep", "get_current_user", "get_trace_context"]
+__all__ = [
+    "ChatUserDep",
+    "TraceDep",
+    "UserDep",
+    "get_chat_user",
+    "get_current_user",
+    "get_trace_context",
+]

@@ -47,7 +47,12 @@ class StubAgent(AgentPlugin):
         )
 
     async def health(self) -> dict[str, Any]:
-        return {"status": "healthy", "agent_id": self._definition.agent_id}
+        return {
+            "status": "degraded",
+            "agent_id": self._definition.agent_id,
+            "implemented": False,
+            "details": "Agent de démonstration non exécutable en production",
+        }
 
 
 def register_demo_agents(registry: AgentRegistry) -> None:

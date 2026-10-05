@@ -61,9 +61,12 @@ async def update_mission_status(
     request: Request,
     user: UserDep,
 ) -> MissionSchema:
-    mission = await request.app.state.tess.orchestrator.update_mission_status(
-        mission_id, status, user_id=user.user_id
-    )
+    try:
+        mission = await request.app.state.tess.orchestrator.update_mission_status(
+            mission_id, status, user_id=user.user_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if mission is None:
         raise HTTPException(status_code=404, detail="Mission introuvable")
     return mission

@@ -2,21 +2,29 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+import asyncio
+import json
+import logging
+from collections.abc import Awaitable, Callable
 
-from core.api.dependencies import TraceDep, UserDep
+from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
+
+from core.api.dependencies import ChatUserDep, TraceDep
 from core.api.schemas import ChatMessageRequest, ChatMessageResponse, ChatRequest
 from core.security.input_safety import detect_prompt_injection, sanitize_untrusted_text
 from fastapi import HTTPException
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 async def _process_message(
     body: ChatMessageRequest,
-    user: UserDep,
+    user: ChatUserDep,
     trace: TraceDep,
     request: Request,
+    progress_callback: Callable[[str], Awaitable[None]] | None = None,
 ) -> ChatMessageResponse:
     try:
         text = sanitize_untrusted_text(body.text)
@@ -26,18 +34,67 @@ async def _process_message(
         raise HTTPException(status_code=400, detail="Tentative de contournement des politiques détectée")
     session_id = body.session_id or user.session_id
     resolved_user = user.model_copy(update={"session_id": session_id})
-    return await request.app.state.tess.orchestrator.process_message(
+    conversation_history: list[dict[str, str]] = []
+    conversations = getattr(request.app.state.tess, "conversations", None)
+    is_guest = "guest" in user.roles
+    if conversations is not None and not is_guest:
+        try:
+            previous_messages = await conversations.messages_for_user(user.user_id, session_id)
+            if previous_messages:
+                conversation_history = [
+                    {
+                        "role": message.role if message.role in {"user", "assistant"} else "user",
+                        "content": message.content[:4000],
+                    }
+                    for message in previous_messages[-12:]
+                    if message.content.strip()
+                ]
+        except (PermissionError, ValueError):
+            # Une conversation inaccessible ne doit jamais être réutilisée.
+            conversation_history = []
+    result = await request.app.state.tess.orchestrator.process_message(
         text,
         resolved_user,
         trace,
         authorization=request.headers.get("Authorization"),
+        request_context={
+            "mode": body.mode,
+            "analysis_mode": body.analysis_mode,
+            "long_thinking": body.long_thinking,
+            "alert_mode": body.alert_mode and not is_guest,
+            "confirmed": body.confirmed and not is_guest,
+            "guest_mode": is_guest,
+            "conversation_history": conversation_history,
+            "progress_callback": progress_callback,
+        },
     )
+    if conversations is not None and not is_guest:
+        try:
+            await conversations.append_turn(
+                user_id=user.user_id,
+                session_id=result.session_id,
+                role="user",
+                content=text,
+                mode=body.mode,
+                title=text,
+            )
+            await conversations.append_turn(
+                user_id=user.user_id,
+                session_id=result.session_id,
+                role="assistant",
+                content=result.reply,
+                mode=body.mode,
+            )
+        except Exception:
+            # Conversation history must not make a valid assistant response fail.
+            logger.exception("Conversation history append failed")
+    return result
 
 
 @router.post("/message", response_model=ChatMessageResponse)
 async def send_message(
     body: ChatMessageRequest,
-    user: UserDep,
+    user: ChatUserDep,
     trace: TraceDep,
     request: Request,
 ) -> ChatMessageResponse:
@@ -47,13 +104,130 @@ async def send_message(
 @router.post("", response_model=ChatMessageResponse)
 async def create_chat_message(
     body: ChatRequest,
-    user: UserDep,
+    user: ChatUserDep,
     trace: TraceDep,
     request: Request,
 ) -> ChatMessageResponse:
     return await _process_message(
-        ChatMessageRequest(text=body.message, session_id=body.session_id),
+        ChatMessageRequest(
+            text=body.message,
+            session_id=body.session_id,
+            mode=body.mode,
+            analysis_mode=body.analysis_mode,
+            long_thinking=body.long_thinking,
+            alert_mode=body.alert_mode,
+            confirmed=body.confirmed,
+        ),
         user,
         trace,
         request,
     )
+
+
+@router.post("/stream")
+async def stream_chat_message(
+    body: ChatRequest,
+    user: ChatUserDep,
+    trace: TraceDep,
+    request: Request,
+) -> StreamingResponse:
+    """Flux SSE canonique : progression opérationnelle puis réponse validée.
+
+    L'orchestrateur actuel produit une réponse atomique ; le contrat SSE permet
+    déjà au frontend de recevoir les états et agents sans exposer le raisonnement
+    privé. Un provider LLM réellement token-streaming pourra remplacer uniquement
+    la dernière phase ``response.delta``.
+    """
+    async def events():
+        phase_titles = {
+            "UNDERSTAND": ("Compréhension du contexte", "Le pipeline TESS prépare le contexte pour le LLM."),
+            "CONTEXT": ("Contexte et mémoire", "Les faits, permissions et capacités disponibles sont assemblés."),
+            "RISK": ("Évaluation des contraintes", "Les risques et les règles de sécurité sont vérifiés."),
+            "VERIFY": ("Vérification des autorisations", "La policy décide ce qui peut réellement être exécuté."),
+            "PLAN": ("Planification", "Le LLM propose une stratégie structurée, validée par TESS."),
+            "ORCHESTRATE": ("Coordination", "Les agents et outils autorisés sont coordonnés."),
+            "SUPERVISE": ("Vérification du résultat", "TESS contrôle les résultats réellement retournés."),
+            "REPORT": ("Synthèse de la réponse", "Le LLM formule la réponse à partir de l’état vérifié."),
+        }
+        queue: asyncio.Queue[str] = asyncio.Queue()
+
+        async def progress(phase: str) -> None:
+            await queue.put(phase)
+
+        body_for_processing = ChatMessageRequest(
+            text=body.message,
+            session_id=body.session_id,
+            mode=body.mode,
+            analysis_mode=body.analysis_mode,
+            long_thinking=body.long_thinking,
+            alert_mode=body.alert_mode,
+            confirmed=body.confirmed,
+        )
+        task = asyncio.create_task(
+            _process_message(body_for_processing, user, trace, request, progress_callback=progress)
+        )
+        yield f"data: {json.dumps({'type': 'status', 'status': 'processing'}, ensure_ascii=False)}\n\n"
+        active_phase: str | None = None
+
+        def activity(phase: str, status: str, detail: str | None = None) -> str:
+            title, default_detail = phase_titles.get(phase, (phase.title(), "Étape du pipeline TESS."))
+            payload = {
+                "type": "activity",
+                "activity": {
+                    "id": phase.lower(),
+                    "title": title,
+                    "status": status,
+                    "detail": detail or default_detail,
+                },
+            }
+            return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+        # Do not manufacture a lifecycle step before the orchestrator has
+        # classified the message. A greeting or ordinary question can finish
+        # through the dialogue lane without any visible activity panel.
+        while not task.done():
+            try:
+                phase = await asyncio.wait_for(queue.get(), timeout=1.0)
+            except asyncio.TimeoutError:
+                # Keep the browser/proxy connection alive while the real LLM
+                # or an integration is working. This is transport-level
+                # liveness, not a fabricated reasoning step.
+                yield ":keep-alive\n\n"
+                continue
+            if phase == active_phase:
+                continue
+            if active_phase:
+                yield activity(active_phase, "completed")
+            active_phase = phase
+            yield activity(phase, "running")
+
+        try:
+            result = await task
+        except Exception:
+            logger.exception("Chat stream processing failed request_id=%s", trace.request_id)
+            yield f"data: {json.dumps({'type': 'error', 'message': 'TESS n’a pas pu terminer ce traitement.'}, ensure_ascii=False)}\n\n"
+            yield "data: [DONE]\n\n"
+            return
+
+        while not queue.empty():
+            phase = await queue.get()
+            if phase != active_phase:
+                if active_phase:
+                    yield activity(active_phase, "completed")
+                active_phase = phase
+                yield activity(phase, "running")
+        if active_phase:
+            yield activity(active_phase, "completed")
+
+        for execution in (result.data or {}).get("execution_results", []):
+            agent_id = execution.get("agent_id")
+            if not agent_id:
+                continue
+            yield f"data: {json.dumps({'type': 'activity', 'activity': {'id': execution.get('task_id') or agent_id, 'title': f'Agent {agent_id}', 'detail': execution.get('error') or execution.get('status'), 'status': 'completed' if execution.get('success') else 'error', 'metadata': {'agent_id': agent_id, 'task_id': execution.get('task_id') or ''}}}, ensure_ascii=False)}\n\n"
+            await asyncio.sleep(0)
+        yield f"data: {json.dumps({'type': 'delta', 'delta': result.reply}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'type': 'meta', 'session_id': result.session_id, 'mission_id': result.mission_id, 'mode': body.mode, 'alert_mode': body.alert_mode, 'analysis_mode': body.analysis_mode, 'long_thinking': body.long_thinking}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'type': 'status', 'status': 'completed'}, ensure_ascii=False)}\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

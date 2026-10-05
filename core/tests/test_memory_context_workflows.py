@@ -86,6 +86,19 @@ class TestIntentEngine:
         assert result.classified_domain == "banking"
         assert result.requires_confirmation is True
 
+    def test_local_goma_query_routes_to_local_knowledge_agent(self) -> None:
+        result = IntentEngine().classify("Où se trouve le quartier Katindo à Goma ?")
+        assert result.intent_type == "local_place_query"
+        assert result.classified_domain == "local_knowledge"
+        assert result.required_agents == ["local-knowledge-agent"]
+
+    def test_explicit_call_wins_over_follow_up_location(self) -> None:
+        result = IntentEngine().classify(
+            "Appelle la police maintenant\nPrécisions utilisateur : RDC, Goma, je confirme"
+        )
+        assert result.intent_type == "call_contact"
+        assert result.requires_confirmation is True
+
 
 class TestWorkflowEngine:
     def test_all_workflows_loaded(self) -> None:
@@ -115,9 +128,11 @@ class TestWorkflowEngine:
             {"permissions": ["location:read"]},
             auto_confirm=True,
         )
-        assert result.status == "COMPLETED"
+        # auto_confirm authorizes the attempt, but the local handler is not a
+        # real emergency provider and must therefore fail honestly.
+        assert result.status == "FAILED"
         assert result.step_results["classify"].status == StepStatus.SUCCESS
-        assert result.step_results["alert"].status == StepStatus.SUCCESS
+        assert result.step_results["alert"].status == StepStatus.FAILED
 
     @pytest.mark.asyncio
     async def test_medical_conditional_step(self) -> None:
@@ -127,8 +142,9 @@ class TestWorkflowEngine:
             {"permissions": ["location:read"], "symptoms": ["chest_pain"]},
             auto_confirm=True,
         )
-        assert result.status == "COMPLETED"
+        assert result.status == "FAILED"
         assert "request_ambulance" in result.step_results
+        assert result.step_results["request_ambulance"].status == StepStatus.FAILED
 
 
 class TestOrchestratorPipeline:
@@ -157,7 +173,9 @@ class TestOrchestratorPipeline:
 
         assert result.intent.risk_level == RiskLevel.CRITICAL
         assert result.report.get("workflow_id") == "fire_incident"
-        assert result.report.get("workflow_status") == "COMPLETED"
+        # The alert step is sensitive and remains pending until explicit
+        # confirmation; it must not be reported as completed.
+        assert result.report.get("workflow_status") == "WAITING_APPROVAL"
 
         mission_state = orchestrator.memory.mission.get_mission_state(result.mission_id)
         assert mission_state.get("workflow_id") == "fire_incident"

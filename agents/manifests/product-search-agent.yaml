@@ -1,31 +1,28 @@
 id: product-search-agent
-name: ProductSearchAgent
+name: Product Search Agent
 domain: commerce
 team: Commerce
 squad_id: SQUAD_COMMERCE
 version: 0.1.0
-description: Recherche produits, comparaison prix et disponibilité.
+description: Recherche et comparaison de produits en lecture seule.
 status: ENABLED
 risk_level: LOW
 permissions:
 - commerce:read
 tools:
 - search_product
-- compare_prices
-- product_details
-- availability_check
 scope:
 - commerce
 - products
 can:
-- consulter les données du domaine commerce
-- préparer une réponse via les tools déclarés
-- classifier l'intention utilisateur
+- rechercher un catalogue
+- normaliser une requête
+- retourner des résultats sourcés
 cannot:
-- accéder directement aux intégrations ou bases externes
-- confirmer achat, paiement, appel ou urgence (Phase 0)
-- contourner PolicyEngine ou permissions
-- exposer des secrets ou identifiants
+- acheter
+- payer
+- modifier une commande
+- exposer des secrets
 dependencies:
 - commerce-orchestrator
 - policy-engine
@@ -38,10 +35,22 @@ capabilities:
 - acheter
 - prix
 - recherche
+- cherche
+- trouve
+- catalogue
+- offre
 - disponibilité
+- disponible
 - comparer
 - article
-- shop
+- sac
+- chaussure
+- téléphone
+- iphone
+- android
+- ordinateur
+- shopping
+- panier
 priority_handling:
 - P0
 - P1
@@ -55,10 +64,22 @@ keywords:
 - acheter
 - prix
 - recherche
+- cherche
+- trouve
+- catalogue
+- offre
 - disponibilité
+- disponible
 - comparer
 - article
-- shop
+- sac
+- chaussure
+- téléphone
+- iphone
+- android
+- ordinateur
+- shopping
+- panier
 owner: squad-commerce
 health_endpoint: /api/v1/agents/product-search-agent/health
 execution_endpoint: /api/v1/agents/product-search-agent/execute

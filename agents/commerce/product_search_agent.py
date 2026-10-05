@@ -73,18 +73,24 @@ class ProductSearchAgent(BaseAgent):
             # par utilisateur, mais conserve le contrôle de permission du tool.
             user_id = str(input.context.get("user_id", "system"))
             service = get_connect_service().get_service(user_id, "ecommerce")
-            if service is None or service.status.value in {"Disconnected", "Requires authentication"}:
-                # Le catalogue B-Market est la source commerce de cette route.
-                # En production le provider utilise son URL/API key; sans
-                # configuration il reste explicitement en fixture MOCK.
-                get_connect_service().connect(
-                    user_id,
-                    "ecommerce",
-                    auth_token_ref=(
-                        "bmarket-server-integration"
-                        if os.getenv("TESS_CONNECTOR_ECOMMERCE_API_URL")
-                        else "bmarket-mock-fixture"
-                    ),
+            if "commerce:read" not in permissions and "commerce:*" not in permissions and "admin:*" not in permissions and "*" not in permissions:
+                return AgentHandleResult(
+                    agent_id=self.definition.id,
+                    status="REJECTED",
+                    message="Permission commerce:read requise.",
+                    output={"error_type": "PermissionError"},
+                )
+            if service is None or service.status.value != "Connected":
+                return AgentHandleResult(
+                    agent_id=self.definition.id,
+                    status="REJECTED",
+                    message="Catalogue commerce indisponible : aucun connecteur PRODUCTION connecté.",
+                    output={
+                        "status": "UNAVAILABLE",
+                        "verified": False,
+                        "available_for_real_execution": False,
+                        "error_code": "ECOMMERCE_CONNECTOR_UNAVAILABLE",
+                    },
                 )
             raw = self._tool_registry.execute(
                 "search_product",

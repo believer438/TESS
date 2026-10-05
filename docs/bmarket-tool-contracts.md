@@ -47,3 +47,24 @@ résout le chauffeur depuis le token et refuse l'accès si le profil n'est pas
 autorisé. Pour modifier une étape de livraison ou enregistrer une preuve,
 l'interface chauffeur utilise les routes d'exécution dédiées et l'état confirmé
 par le backend ; la lecture de cette liste ne vaut pas confirmation de livraison.
+
+## `payment.get_manual_options`
+
+- Operation B-Market : `GET /api/v1/payments/manual/options?currency=CDF`
+- Permission TESS : `payments:read`
+- Effet de bord : aucun
+- Entrée : `{ "currency": "CDF" }`
+- Sortie : méthodes et instructions non secrètes uniquement
+
+TESS utilise cet outil pour expliquer les méthodes configurées. Il ne déduit
+jamais qu'une preuve est payée et ne transmet aucun secret de fournisseur.
+
+## `payment.get_manual_submission`
+
+- Operation B-Market : `GET /api/v1/payments/manual/{submission_id}`
+- Permission TESS : `payments:read`
+- Effet de bord : aucun
+- Entrée : `{ "submission_id": "..." }`
+
+B-Market vérifie que la demande appartient à l'utilisateur authentifié. TESS
+ne peut ni approuver, ni rejeter, ni consommer un paiement par cette lecture.

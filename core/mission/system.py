@@ -114,12 +114,22 @@ class MissionSystem:
         return [m for m in missions if m.status == status]
 
     async def update_status(
-        self, mission_id: str, status: MissionStatus, *, user_id: str | None = None
+        self,
+        mission_id: str,
+        status: MissionStatus,
+        *,
+        user_id: str | None = None,
+        verified_completion: bool = False,
     ) -> Mission | None:
         async with self._lock:
             mission = self._missions.get(mission_id)
             if mission is None or (user_id is not None and mission.user_id != user_id):
                 return None
+            if status == MissionStatus.COMPLETED and not verified_completion:
+                raise ValueError(
+                    "Une mission ne peut devenir COMPLETED qu'après une "
+                    "preuve d'exécution vérifiée par l'orchestrateur"
+                )
             mission.status = status
             mission.updated_at = datetime.now(timezone.utc).isoformat()
 
@@ -215,6 +225,8 @@ class MissionSystem:
     ) -> None:
         payload: dict[str, Any] = {
             "mission_id": mission.mission_id,
+            # Portée d'autorisation nécessaire aux consommateurs temps réel.
+            "user_id": mission.user_id,
             "status": mission.status.value,
             "priority": mission.priority.value,
             "type": mission.type.value,

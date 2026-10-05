@@ -119,7 +119,13 @@ class IdentityService:
 
         claims = safe_decode_access_token(token)
         if not claims:
-            return None
+            # A transient database/auth-provider failure may have returned a
+            # token from the explicitly configured in-memory degraded backend
+            # during login.  Validate it through that same backend instead of
+            # treating the fallback token as an invalid JWT.  IdentityStub
+            # checks its own token map, so arbitrary ``tok_*`` values remain
+            # rejected.
+            return await self._stub.validate_token(token)
 
         try:
             async with db_manager.session() as db:

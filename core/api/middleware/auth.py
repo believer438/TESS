@@ -10,7 +10,23 @@ from core.api.config import Settings
 from core.security.api_keys import authenticate_api_key
 
 _PUBLIC_PATHS = frozenset(
-    {"/", "/docs", "/redoc", "/openapi.json", "/api/v1/health", "/auth/login", "/auth/refresh"}
+    {
+        "/",
+        "/docs",
+        "/redoc",
+        "/openapi.json",
+        "/api/v1/health",
+        "/api/v1/health/live",
+        "/api/v1/health/ready",
+        "/auth/login",
+        "/auth/refresh",
+        "/api/v1/auth/register",
+        "/api/v1/auth/login",
+        "/api/v1/auth/refresh",
+        "/api/v1/chat",
+        "/api/v1/chat/message",
+        "/api/v1/chat/stream",
+    }
 )
 
 
@@ -27,11 +43,25 @@ class AuthMiddleware(BaseHTTPMiddleware):
         self.settings = settings
 
     async def dispatch(self, request: Request, call_next) -> Response:
+        path = request.url.path
+        chat_public = path in {
+            "/api/v1/chat",
+            "/api/v1/chat/message",
+            "/api/v1/chat/stream",
+        }
+        # Chat is intentionally usable as a restricted guest, but a supplied
+        # bearer token must still be validated. The old early return treated
+        # every chat request as anonymous, which silently disabled durable
+        # history and authenticated permissions even for logged-in users.
+        public_without_auth = (
+            path in _PUBLIC_PATHS
+            and not chat_public
+        )
         if (
             not self.settings.auth_required
-            or request.url.path in _PUBLIC_PATHS
-            or request.url.path.startswith("/api/v1/webhooks/")
-            or request.url.path == "/internal/v1/events/dispatch"
+            or public_without_auth
+            or path.startswith("/api/v1/webhooks/")
+            or path == "/internal/v1/events/dispatch"
             or request.method == "OPTIONS"
         ):
             return await call_next(request)
@@ -50,7 +80,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if identity is not None:
                 user = await identity.validate_token(token)
 
-        if user is None and self.settings.auth_dev_bypass:
+        if user is None and (self.settings.auth_dev_bypass or chat_public):
             request.state.user = None
             return await call_next(request)
 

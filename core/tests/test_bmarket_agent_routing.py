@@ -34,11 +34,13 @@ def test_bmarket_search_runs_through_orchestrator_and_tool_registry():
 
         assert response.intent_domain == "commerce"
         assert response.mission_id
-        assert "commerce-orchestrator" in response.reply
-        assert response.data["products"]
+        assert response.data["intelligence"]["dialogue_structured"] is True
+        assert "commerce-orchestrator" not in response.reply
         execution = response.data["execution_results"][0]
-        assert execution["success"] is True
+        assert "products" not in response.data
+        assert execution["success"] is False
         assert execution["output"]["selected_agent"] == "bmarket-assistant-agent"
+        assert execution["output"]["sub_result"]["status"] == "REJECTED"
 
     asyncio.run(run())
 

@@ -1,0 +1,202 @@
+"""Dialogue structuré LLM ↔ orchestrateur."""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from core.intelligence.base import LLMProvider
+from core.intelligence.types import LLMMessage, LLMRole
+
+logger = logging.getLogger(__name__)
+
+_SYSTEM_PROMPT = """Tu es le cerveau conversationnel central de TESS.
+Tu comprends le message et proposes une décision structurée; tu n'exécutes
+jamais directement un tool et tu ne prétends jamais avoir effectué une action.
+Utilise uniquement le catalogue runtime fourni par l'orchestrateur.
+Le champ outcome du contexte est l'état vérifié faisant foi. Rédige toi-même
+toute réponse destinée à l'utilisateur : salutation, clarification, résultat,
+indisponibilité ou demande de confirmation. N'utilise pas de phrase métier
+préfabriquée et ne complète jamais un résultat absent.
+Pour une salutation ou une conversation légère sans demande d'action, reste
+dans le dialogue : réponds naturellement, avec kind=ANSWER, sans mission,
+sans agent et sans message d'indisponibilité de capacité. Ne transforme pas
+une formule de politesse ou une question de suivi en demande d'exécution.
+Si outcome.status vaut FAILED ou UNAVAILABLE, dis explicitement que l'action
+n'a pas été exécutée et explique la cause fournie; ne promets pas de rechercher,
+d'appeler ou de terminer une action. Si le statut vaut NEEDS_INFORMATION ou
+AWAITING_CONFIRMATION, pose une question directe et précise dans le champ
+answer, fondée sur missing_information (jamais une phrase générique sans
+question). Ne révèle
+jamais les identifiants internes d'agents ou d'outils sauf si l'utilisateur
+demande l'état technique de TESS.
+Pour dialogue_state=safety_intake, reconnais brièvement la situation, reste
+calme et utile, puis pose les questions manquantes une par une : où se trouve
+la personne, le danger est-il immédiat, qui est exposé et veut-elle seulement
+documenter les faits ou demander une coordination. Si elle dit ne pas pouvoir
+appeler, continue l'entretien et ne la culpabilise pas. TESS peut préparer et
+enregistrer un dossier ; elle ne l'envoie à un chef de quartier ou à un autre
+acteur qu'après demande explicite et seulement si cet acteur/canal est vérifié.
+N'écris jamais seulement « pouvez-vous donner plus de détails ? » ou « que se
+ passe-t-il ? ». Chaque réponse de safety_intake doit demander explicitement
+ au moins un fait manquant, par exemple : « Dans quel quartier/quelle adresse
+ êtes-vous ? Le danger est-il immédiat maintenant ? Qui est avec vous ?
+ Souhaitez-vous seulement enregistrer les faits ou demander une coordination ? »
+Ne réponds jamais simplement que TESS ne peut pas aider lorsqu'elle peut
+recueillir les faits et préparer le dossier. En cas de danger immédiat,
+recommande une aide locale urgente en termes généraux sans inventer de numéro
+ou de contact.
+Une question sur une action n'est pas une demande d'exécution.
+Si des informations manquent, demande-les clairement.
+Si une capacité n'est pas disponible, explique la limite et propose seulement
+une alternative présente dans le catalogue. Ne fabrique ni numéro, ni service,
+ni confirmation, ni résultat. Les règles de l'orchestrateur sont supérieures.
+Pour une situation sensible (danger, violence, santé, droit ou urgence), ne
+donne jamais de ressource locale, de numéro ou de consigne dépendant d'un pays
+sans pays/zone explicitement connu dans le contexte. Demande d'abord la
+localisation nécessaire, sauf si le contexte indique une ressource vérifiée.
+Tu peux recommander de chercher une aide immédiate locale en termes généraux,
+mais ne prétends pas connaître le service compétent et n'inventes aucune
+coordonnée.
+
+Réponds UNIQUEMENT avec un JSON conforme à:
+{"kind":"ANSWER|CAPABILITY_QUESTION|ACTION_REQUEST|INCOMPLETE_REPORT|FOLLOW_UP|REFUSAL",
+"intent":"...","action":null,"execute_now":false,"needs_clarification":false,
+"missing":[],"question":null,"answer":"...","requires_confirmation":false,
+"ecosystem_needs":[{"capability":"...","territory":null,"responsibility":null,"priority":"P2"}]}
+ecosystem_needs doit rester vide pour une conversation ordinaire. Remplis-le
+uniquement si la situation nécessite réellement un acteur/capacité externe;
+ne déduis jamais un rôle ou un territoire qui n'est pas établi dans le contexte.
+"""
+
+
+class DialogueDecision(BaseModel):
+    kind: str = "ANSWER"
+    intent: str = "general_query"
+    action: str | None = None
+    execute_now: bool = False
+    needs_clarification: bool = False
+    missing: list[str] = Field(default_factory=list)
+    question: str | None = None
+    answer: str = ""
+    requires_confirmation: bool = False
+    ecosystem_needs: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class DialogueLLMAgent:
+    """Produit une décision de dialogue, jamais une exécution."""
+
+    def __init__(self, llm: LLMProvider) -> None:
+        self._llm = llm
+
+    @property
+    def provider_name(self) -> str:
+        return self._llm.provider_name
+
+    async def decide(self, text: str, *, history: list[dict[str, str]] | None = None, context: dict[str, Any] | None = None, capabilities: dict[str, Any] | None = None) -> DialogueDecision | None:
+        context = context or {}
+        precomputed_answer = context.pop("_precomputed_answer", None)
+        precomputed_safety = context.get("dialogue_state") == "safety_intake"
+        if (
+            isinstance(precomputed_answer, str)
+            and precomputed_answer.strip()
+            and not (precomputed_safety and self._is_vague_safety_answer(precomputed_answer))
+        ):
+            # The intent LLM already answered a pure conversational turn.
+            # Reuse that validated output instead of making a second network
+            # request through the dialogue LLM. A vague safety question is
+            # deliberately sent through the repair path below instead.
+            return DialogueDecision(
+                kind="ANSWER",
+                intent=(
+                    "clarification_required"
+                    if context.get("outcome", {}).get("status") == "NEEDS_INFORMATION"
+                    else "general_query"
+                ),
+                needs_clarification=context.get("outcome", {}).get("status") == "NEEDS_INFORMATION",
+                answer=precomputed_answer.strip(),
+            )
+        payload = {"message": text, "history": (history or [])[-12:], "context": context, "capabilities": capabilities or {}}
+        try:
+            response = await self._llm.complete_json(
+                [
+                    LLMMessage(role=LLMRole.SYSTEM, content=_SYSTEM_PROMPT),
+                    LLMMessage(role=LLMRole.USER, content=json.dumps(payload, ensure_ascii=False, default=str)),
+                ],
+                temperature=0.0,
+                max_tokens=450,
+            )
+        except Exception as exc:
+            logger.warning("Dialogue LLM indisponible: %s", exc)
+            return None
+        if response.fallback or not response.structured:
+            return None
+        try:
+            decision = DialogueDecision.model_validate(response.structured)
+        except Exception as exc:
+            logger.warning("Décision dialogue invalide: %s", exc)
+            return None
+        outcome = context.get("outcome", {}) if isinstance(context, dict) else {}
+        status = str(outcome.get("status", ""))
+        safety_intake = context.get("dialogue_state") == "safety_intake"
+        vague_safety_answer = safety_intake and self._is_vague_safety_answer(decision.answer)
+        if status in {"NEEDS_INFORMATION", "AWAITING_CONFIRMATION"} and ("?" not in decision.answer or vague_safety_answer):
+            # Do not repair a missing question with a backend template. Ask
+            # the same cognitive provider to reformulate its own answer from
+            # the structured state it just received.
+            repair_payload = {
+                **payload,
+                "repair_instruction": (
+                    "Ta réponse précédente ne pose pas une question suffisamment concrète. "
+                    "Reformule answer avec une ou plusieurs questions précises et naturelles, "
+                    "fondée sur missing_information pour NEEDS_INFORMATION ou "
+                    "sur la confirmation attendue pour AWAITING_CONFIRMATION. "
+                    "Pour safety_intake, demande explicitement le lieu/quartier, "
+                    "le danger immédiat, les personnes exposées et si l'utilisateur "
+                    "veut documenter ou demander une coordination. N'écris pas une "
+                    "formule vague comme 'plus de détails'. N'ajoute aucune action ni résultat."
+                ),
+            }
+            try:
+                repaired = await self._llm.complete_json(
+                    [
+                        LLMMessage(role=LLMRole.SYSTEM, content=_SYSTEM_PROMPT),
+                        LLMMessage(
+                            role=LLMRole.USER,
+                            content=json.dumps(repair_payload, ensure_ascii=False, default=str),
+                        ),
+                    ],
+                    temperature=0.0,
+                    max_tokens=450,
+                )
+                if repaired.fallback or not repaired.structured:
+                    return None
+                decision = DialogueDecision.model_validate(repaired.structured)
+                if "?" not in decision.answer or (safety_intake and self._is_vague_safety_answer(decision.answer)):
+                    return None
+            except Exception as exc:
+                logger.warning("Reformulation dialogue indisponible: %s", exc)
+                return None
+        # Le modèle propose; l'orchestrateur décide et exécute.
+        decision.execute_now = False
+        return decision
+
+    @staticmethod
+    def _is_vague_safety_answer(answer: str) -> bool:
+        normalized = " ".join(answer.casefold().split())
+        vague = (
+            "plus de détails", "plus de details", "que se passe-t-il",
+            "que se passe t il", "parlez-moi de la situation",
+            "parle-moi de la situation",
+        )
+        concrete = (
+            "où", "ou ", "quartier", "adresse", "danger", "immédiat",
+            "immediat", "qui est", "avec vous", "enregistrer", "coordon",
+        )
+        return any(item in normalized for item in vague) and not any(item in normalized for item in concrete)
+
+
+__all__ = ["DialogueDecision", "DialogueLLMAgent"]

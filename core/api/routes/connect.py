@@ -85,6 +85,8 @@ async def start_oauth(
         )
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     return OAuthConnectResponse(**result)
 
 
@@ -142,7 +144,12 @@ async def execute_service(
     user: UserDep,
     request: Request,
 ) -> dict:
-    result = _connect(request).execute_via_connector(
-        user.user_id, service_id, body.operation, body.params
-    )
+    try:
+        result = _connect(request).execute_via_connector(
+            user.user_id, service_id, body.operation, body.params
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"service_id": service_id, "operation": body.operation, "result": result}

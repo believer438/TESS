@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+from pathlib import Path
 from abc import ABC, abstractmethod
 
 from core.audit.models import AuditLogEntry
@@ -30,6 +33,37 @@ class InMemoryAuditBackend(AuditBackend):
 
     async def flush(self) -> None:
         return None
+
+
+class LocalJsonAuditBackend(AuditBackend):
+    """Journal local durable utilisé quand PostgreSQL n'est pas disponible.
+
+    Le format JSONL permet une reprise simple, une lecture append-only et une
+    migration ultérieure vers PostgreSQL sans perdre les décisions de sécurité
+    prises pendant le mode dégradé.
+    """
+
+    def __init__(self, path: str | Path | None = None) -> None:
+        configured = path or os.getenv("TESS_LOCAL_AUDIT_PATH", "data/runtime/audit.jsonl")
+        self.path = Path(configured)
+        self._buffer: list[AuditLogEntry] = []
+
+    async def write(self, entry: AuditLogEntry) -> None:
+        self._buffer.append(entry)
+        await self.flush()
+
+    async def flush(self) -> None:
+        if not self._buffer:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as stream:
+            for entry in self._buffer:
+                record = entry.to_record()
+                record["when"] = entry.when.isoformat()
+                stream.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        self._buffer.clear()
 
 
 def _entry_to_orm(entry: AuditLogEntry) -> AuditLog:
@@ -74,7 +108,9 @@ class PostgresAuditBackend(AuditBackend):
 
 
 def resolve_audit_backend() -> AuditBackend:
-    """PostgreSQL si db_manager connecté, sinon mémoire (Phase 0)."""
+    """PostgreSQL connecté, sinon journal local durable, sinon mémoire explicite."""
     if db_manager.is_connected:
         return PostgresAuditBackend(db_manager)
+    if os.getenv("TESS_AUDIT_MEMORY_ONLY", "false").lower() != "true":
+        return LocalJsonAuditBackend()
     return InMemoryAuditBackend()

@@ -111,5 +111,7 @@ def test_tool_send_emergency_alert_alias():
         {"incident_type": "fire", "location": "Goma"},
         connect_service=connect,
     )
-    assert result["status"] == "SUCCESS"
+    assert result["status"] == "UNAVAILABLE"
+    assert result["verified"] is False
+    assert result["data"]["status"] == "NOT_EXECUTED"
     assert result["operation"] == "report_incident"

@@ -37,13 +37,7 @@ dependencies:
 - policy-engine
 - permission-engine
 - audit-agent
-workflows:
-- id: live_incident
-  steps:
-  - auth_check
-  - stream
-  - detect
-  - escalate_if_critical
+workflows: []
 capabilities:
 - live
 - vidéo
@@ -72,4 +66,3 @@ keywords:
 owner: squad-live
 health_endpoint: /api/v1/agents/tess-live-agent/health
 execution_endpoint: /api/v1/agents/tess-live-agent/execute
-spec_source: agents/specs/tess-live-agent.yaml

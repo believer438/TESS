@@ -33,13 +33,7 @@ cannot:
 - exposer des secrets ou identifiants
 - modifier le registre Core ou activer un agent en production
 dependencies: []
-workflows:
-- id: enrich_spec
-  steps:
-  - load_yaml
-  - validate
-  - enrich
-  - return
+workflows: []
 capabilities:
 - spec
 - specification
@@ -66,4 +60,3 @@ keywords:
 owner: squad-platform
 health_endpoint: /api/v1/agents/detail-agent/health
 execution_endpoint: /api/v1/agents/detail-agent/execute
-spec_source: agents/specs/detail-agent.yaml

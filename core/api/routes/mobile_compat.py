@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request
 
-from core.api.dependencies import UserDep, get_trace_context
+from core.api.dependencies import ChatUserDep, UserDep, get_trace_context
 from core.api.routes.chat import send_message
 from core.api.routes.connect import list_connected_accounts
 from core.api.routes.marketplace import _load_marketplace_items
@@ -14,7 +14,7 @@ router = APIRouter()
 @router.post("/chat")
 async def chat_legacy_alias(
     body: dict,
-    user: UserDep,
+    user: ChatUserDep,
     request: Request,
 ) -> dict:
     """Accepte `{message}` au lieu de `{text}` — délègue à /chat/message."""

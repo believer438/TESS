@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from core.config.env import env_module_paths
@@ -21,10 +21,12 @@ class PlatformSettings(BaseSettings):
         env_file=_ENV_FILES,
         env_prefix="TESS_",
         extra="ignore",
+        populate_by_name=True,
     )
 
     env: str = "development"
-    external_mode: str = "MOCK"
+    external_mode: str = "PRODUCTION"
+    allow_mock_connectors: bool = False
     log_level: str = "info"
     service: str = "tess-platform"
 
@@ -99,7 +101,9 @@ class IdentitySettings(BaseSettings):
 
 
 class AIProviderName(StrEnum):
+    OPENROUTER = "openrouter"
     OPENAI = "openai"
+    GROQ = "groq"
     AZURE_OPENAI = "azure_openai"
     ANTHROPIC = "anthropic"
     HEURISTIC = "heuristic"
@@ -117,21 +121,102 @@ class AISettings(BaseSettings):
         env_file=_ENV_FILES,
         env_prefix="TESS_",
         extra="ignore",
+        populate_by_name=True,
     )
 
-    ai_provider: AIProviderName = AIProviderName.HEURISTIC
-    ai_api_key: str | None = Field(default=None, validation_alias="AI_API_KEY")
-    ai_model: str = "gpt-4o-mini"
-    ai_embedding_model: str = "text-embedding-3-small"
+    def __init__(self, **values):
+        # Pydantic Settings treats validation aliases as the canonical input
+        # names. Map explicit Python constructor arguments to those aliases so
+        # tests and embedded callers are not unexpectedly overridden by .env.
+        explicit = {
+            field_name: values[field_name]
+            for field_name in (
+                "ai_provider",
+                "ai_api_key",
+                "ai_base_url",
+                "ai_model",
+                "ai_embedding_model",
+            )
+            if field_name in values
+        }
+        for field_name in explicit:
+            if field_name in values:
+                values[field_name.upper()] = values.pop(field_name)
+        super().__init__(**values)
+        for field_name, value in explicit.items():
+            object.__setattr__(self, field_name, value)
+
+    ai_provider: AIProviderName = Field(
+        default=AIProviderName.OPENROUTER,
+        validation_alias=AliasChoices("TESS_AI_PROVIDER", "AI_PROVIDER", "ai_provider"),
+    )
+    ai_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("TESS_AI_API_KEY", "AI_API_KEY", "ai_api_key"),
+    )
+    ai_base_url: str = Field(
+        default="https://api.openai.com/v1",
+        validation_alias=AliasChoices("TESS_AI_BASE_URL", "AI_BASE_URL", "ai_base_url"),
+    )
+    ai_model: str = Field(
+        default="gpt-4o-mini",
+        validation_alias=AliasChoices("TESS_AI_MODEL", "AI_MODEL", "ai_model"),
+    )
+    ai_embedding_model: str = Field(
+        default="text-embedding-3-small",
+        validation_alias=AliasChoices(
+            "TESS_AI_EMBEDDING_MODEL", "AI_EMBEDDING_MODEL", "ai_embedding_model"
+        ),
+    )
     ai_azure_endpoint: str | None = None
     ai_azure_deployment: str | None = None
     ai_azure_embedding_deployment: str | None = None
     ai_azure_api_version: str = "2024-02-15-preview"
     ai_anthropic_model: str = "claude-3-5-haiku-20241022"
-    ai_timeout_seconds: float = 30.0
+    # A chat turn must fail over quickly; waiting 30 seconds for one provider
+    # makes even a greeting feel frozen when the provider is unavailable.
+    ai_timeout_seconds: float = 8.0
     ai_max_tokens: int = 1024
     ai_temperature: float = 0.2
-    ai_enrich_intent: bool = False
+    # Le LLM est le cerveau par défaut. Le mode heuristique reste disponible
+    # uniquement comme dégradation explicite lorsque les fournisseurs sont
+    # réellement indisponibles.
+    ai_enrich_intent: bool = True
+    ai_enrich_plan: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("TESS_AI_ENRICH_PLAN", "AI_ENRICH_PLAN", "ai_enrich_plan"),
+    )
+
+    # Providers configurés derrière le LLM Gateway. Les clés dédiées évitent
+    # de réutiliser par erreur la clé du provider primaire pour le fallback.
+    openrouter_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("OPENROUTER_API_KEY", "TESS_OPENROUTER_API_KEY"),
+    )
+    openrouter_base_url: str = Field(
+        default="https://openrouter.ai/api/v1",
+        validation_alias=AliasChoices("OPENROUTER_BASE_URL", "TESS_OPENROUTER_BASE_URL"),
+    )
+    openrouter_model: str = Field(
+        default="openai/gpt-4o-mini",
+        validation_alias=AliasChoices("OPENROUTER_MODEL", "TESS_OPENROUTER_MODEL"),
+    )
+    openrouter_embedding_model: str = Field(
+        default="openai/text-embedding-3-small",
+        validation_alias=AliasChoices("OPENROUTER_EMBEDDING_MODEL", "TESS_OPENROUTER_EMBEDDING_MODEL"),
+    )
+    groq_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("GROQ_API_KEY", "TESS_GROQ_API_KEY"),
+    )
+    groq_base_url: str = Field(
+        default="https://api.groq.com/openai/v1",
+        validation_alias=AliasChoices("GROQ_BASE_URL", "TESS_GROQ_BASE_URL"),
+    )
+    groq_model: str = Field(
+        default="openai/gpt-oss-20b",
+        validation_alias=AliasChoices("GROQ_MODEL", "TESS_GROQ_MODEL"),
+    )
 
     vector_backend: VectorBackend = VectorBackend.MEMORY
     vector_dimension: int = 1536
@@ -140,13 +225,24 @@ class AISettings(BaseSettings):
     def has_llm_credentials(self) -> bool:
         if self.ai_provider == AIProviderName.HEURISTIC:
             return False
+        if self.ai_provider == AIProviderName.OPENROUTER:
+            return bool(self.openrouter_api_key or self.ai_api_key)
         if self.ai_provider == AIProviderName.AZURE_OPENAI:
             return bool(self.ai_api_key and self.ai_azure_endpoint and self.ai_azure_deployment)
         return bool(self.ai_api_key)
 
     def effective_provider(self) -> AIProviderName:
+        # Un appelant qui demande explicitement le mode heuristique (tests,
+        # offline, dégradation contrôlée) ne doit jamais être remplacé par
+        # une clé trouvée dans l'environnement global.
+        if self.ai_provider == AIProviderName.HEURISTIC:
+            return AIProviderName.HEURISTIC
         if self.has_llm_credentials():
             return self.ai_provider
+        if self.openrouter_api_key:
+            return AIProviderName.OPENROUTER
+        if self.groq_api_key or self.ai_api_key:
+            return AIProviderName.GROQ
         return AIProviderName.HEURISTIC
 
 
@@ -189,6 +285,9 @@ class ConnectorSettings(BaseSettings):
 
     smart_home_hub_url: str | None = None
     smart_home_api_key: str | None = None
+
+    coordination_webhook_url: str | None = None
+    coordination_webhook_api_key: str | None = None
 
 
 class SecuritySettings(BaseSettings):

@@ -20,6 +20,9 @@ from agents.bootstrap import agent_count as count_registered_agents
 from agents.tess_bootstrap import TessBootstrap, bootstrap_tess
 from core.api.services.identity import IdentityService
 from core.api.services.orchestrator import OrchestratorService
+from core.cases import CaseService
+from core.cases.persistence import PostgresCaseStore
+from core.intelligence.factory import create_llm_provider
 from core.api.services.policy import PolicyService
 from core.api.state import AppState
 from core.audit.backends import PostgresAuditBackend, resolve_audit_backend
@@ -32,17 +35,31 @@ from core.mission.persistence import attach_mission_persistence
 from core.monitoring.service import MonitoringService
 from core.skills.registry import SkillRegistry, get_skill_registry
 from core.tasks.reminders import ReminderService
+from core.tasks.followups import FollowUpService
+from core.memory.service import UserMemoryService
+from core.notifications.service import NotificationService
 from core.learning.service import LearningService
 from core.autonomy.gatekeeper import AutonomyGatekeeper
 from core.city.service import CityKnowledgeService
 from core.communication.channels import ChannelIngressService
 from core.iot.service import IoTIngestionService
+from core.conversations.service import ConversationService
+from core.files.service import FileService
+from core.ecosystem.service import EcosystemRegistry
+from core.ecosystem.persistence import PostgresEcosystemStore
+from core.coordination.service import CoordinationService
+from core.coordination.persistence import PostgresCoordinationStore
+from core.coordination.transport import WebhookCommunicationTransport
 from core.persistence import (
     PostgresLearningStore,
     PostgresChannelMessageStore,
     PostgresIoTReadingStore,
     PostgresMonitoringStore,
     PostgresReminderStore,
+    PostgresFollowUpStore,
+    PostgresNotificationStore,
+    PostgresUserMemoryStore,
+    PostgresConversationStore,
 )
 
 if TYPE_CHECKING:
@@ -51,7 +68,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Core (12) + domaines (44) + surveillance — voir agents/tess_bootstrap.py
-EXPECTED_AGENT_COUNT = 57
+EXPECTED_AGENT_COUNT = 59
 
 
 @dataclass
@@ -70,11 +87,18 @@ class TessPlatformBootstrap:
     connect: ConnectService
     monitoring: MonitoringService
     reminders: ReminderService
+    followups: FollowUpService
+    memory: UserMemoryService
+    notifications: NotificationService
     learning: LearningService
     gatekeeper: AutonomyGatekeeper
     city: CityKnowledgeService
     channel_ingress: ChannelIngressService
     iot: IoTIngestionService
+    conversations: ConversationService
+    files: FileService
+    ecosystem: EcosystemRegistry
+    coordination: CoordinationService
     _mission_persistence_attached: bool = field(default=False, repr=False)
 
     @property
@@ -139,19 +163,29 @@ class TessPlatformBootstrap:
             bootstrap=self.tess,
             monitoring=self.monitoring,
             reminders=self.reminders,
+            followups=self.followups,
+            memory=self.memory,
+            notifications=self.notifications,
             learning=self.learning,
             gatekeeper=self.gatekeeper,
             city=self.city,
             channel_ingress=self.channel_ingress,
             iot=self.iot,
+            conversations=self.conversations,
+            files=self.files,
+            ecosystem=self.ecosystem,
+            coordination=self.coordination,
         )
 
 
-async def connect_database(*, timeout: float = 2.0) -> bool:
+async def connect_database(*, timeout: float = 10.0) -> bool:
     """Connecte PostgreSQL et vérifie la disponibilité."""
     try:
         if not db_manager.is_connected:
-            db_manager.connect()
+            # Aligne le timeout du driver avec celui du bootstrap. Sans cela,
+            # asyncpg peut conserver sa valeur par défaut après l'expiration
+            # de wait_for et retarder inutilement le démarrage de l'API.
+            db_manager.connect(connect_args={"timeout": max(0.5, timeout)})
         return await asyncio.wait_for(db_manager.health_check(), timeout=timeout)
     except Exception:
         # Un moteur SQLAlchemy créé mais incapable de répondre ne doit pas
@@ -161,7 +195,13 @@ async def connect_database(*, timeout: float = 2.0) -> bool:
             await db_manager.disconnect()
         except Exception:
             logger.debug("Nettoyage du moteur PostgreSQL échoué", exc_info=True)
-        logger.warning("PostgreSQL indisponible — mode dégradé (mémoire)", exc_info=True)
+        logger.warning(
+            "PostgreSQL indisponible — mode dégradé (mémoire): %s:%s/%s",
+            db_manager.settings.host,
+            db_manager.settings.port,
+            db_manager.settings.name,
+        )
+        logger.debug("Détail de l'échec PostgreSQL", exc_info=True)
         return False
 
 
@@ -210,11 +250,39 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
     orchestrator = OrchestratorService(
         tess.orchestrator,
         context_engine=context_engine,
-        intent_engine=intent_engine,
+        # Le Core possède le registre actif; ne recréons pas un second moteur
+        # d'intentions avec une table de routage différente.
+        intent_engine=tess.orchestrator.intent_engine,
+        llm_provider=create_llm_provider(),
+        case_service=CaseService(
+            store=PostgresCaseStore(db_manager) if db_available else None
+        ),
     )
 
     skill_registry: SkillRegistry = get_skill_registry()
-    connect: ConnectService = get_connect_service()
+    from core.config import get_settings as get_tess_settings
+    connect: ConnectService = ConnectService(platform_settings=get_tess_settings().platform)
+    orchestrator.bind_connect_service(connect)
+    ecosystem = EcosystemRegistry(
+        store=PostgresEcosystemStore(db_manager) if db_available else None
+    )
+    orchestrator.bind_ecosystem(ecosystem)
+    connector_settings = get_tess_settings().connectors
+    communication_transport = None
+    if connector_settings.messaging_api_url:
+        communication_transport = WebhookCommunicationTransport(
+            connector_settings.messaging_api_url,
+            connector_settings.messaging_api_key,
+            production=str(get_tess_settings().platform.external_mode).upper() == "PRODUCTION",
+        )
+    coordination = CoordinationService(
+        ecosystem,
+        store=PostgresCoordinationStore(db_manager) if db_available else None,
+        case_service=orchestrator.case_service,
+        transport=communication_transport,
+    )
+    orchestrator.bind_coordination(coordination)
+    coordination.bind_response_handler(orchestrator.handle_coordination_response)
 
     monitoring = tess.monitoring or MonitoringService(event_bus=tess.event_bus)
     monitoring.metrics_store.alert_store = (
@@ -224,13 +292,55 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
     reminder_store = PostgresReminderStore(db_manager) if db_available else None
     learning_store = PostgresLearningStore(db_manager) if db_available else None
     reminders = ReminderService(event_bus=tess.event_bus, store=reminder_store)
-    learning = LearningService(event_bus=tess.event_bus, store=learning_store)
+    followup_store = PostgresFollowUpStore(db_manager) if db_available else None
+    notification_store = PostgresNotificationStore(db_manager) if db_available else None
+    memory_store = PostgresUserMemoryStore(db_manager) if db_available else None
+    followups = FollowUpService(event_bus=tess.event_bus, store=followup_store)
+    followups.set_due_handler(orchestrator.handle_follow_up_due)
+    followups.start_watcher()
+
+    async def create_coordination_followup(request, due_at):
+        return await followups.create(
+            user_id=request.user_id,
+            description=(
+                f"Réévaluer la coordination {request.request_id} : "
+                f"attendre ou traiter les réponses pour {request.capability}."
+            ),
+            case_id=request.case_id,
+            due_at=due_at,
+        )
+
+    coordination.bind_followup_creator(create_coordination_followup)
+    memory = UserMemoryService(event_bus=tess.event_bus, store=memory_store)
+    notifications = NotificationService(event_bus=tess.event_bus, store=notification_store)
+    follow_up_plugin = tess.agent_registry.get("follow-up-agent")
+    if follow_up_plugin is not None:
+        bind_follow_up = getattr(follow_up_plugin, "bind_follow_up_service", None)
+        if callable(bind_follow_up):
+            bind_follow_up(followups)
+        if hasattr(follow_up_plugin, "event_bus"):
+            follow_up_plugin.event_bus = tess.event_bus
+    reminder_plugin = tess.agent_registry.get("reminder-agent")
+    if reminder_plugin is not None:
+        bind_reminders = getattr(reminder_plugin, "bind_reminder_service", None)
+        if callable(bind_reminders):
+            bind_reminders(reminders)
+        if hasattr(reminder_plugin, "event_bus"):
+            reminder_plugin.event_bus = tess.event_bus
+    learning = LearningService(
+        event_bus=tess.event_bus,
+        store=learning_store,
+        knowledge_index=tess.orchestrator.memory.vector,
+    )
     gatekeeper = AutonomyGatekeeper()
     city = CityKnowledgeService()
     channel_store = PostgresChannelMessageStore(db_manager) if db_available else None
     channel_ingress = ChannelIngressService(orchestrator, tess.event_bus, store=channel_store)
     iot_store = PostgresIoTReadingStore(db_manager) if db_available else None
     iot = IoTIngestionService(tess.event_bus, store=iot_store)
+    conversation_store = PostgresConversationStore(db_manager) if db_available else None
+    conversations = ConversationService(store=conversation_store)
+    files = FileService()
     await iot.restore()
     monitoring.reminders = reminders
     monitoring.attach()
@@ -248,11 +358,18 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
         connect=connect,
         monitoring=monitoring,
         reminders=reminders,
+        followups=followups,
+        memory=memory,
+        notifications=notifications,
         learning=learning,
         gatekeeper=gatekeeper,
         city=city,
         channel_ingress=channel_ingress,
         iot=iot,
+        conversations=conversations,
+        files=files,
+        ecosystem=ecosystem,
+        coordination=coordination,
         _mission_persistence_attached=mission_persistence_attached,
     )
 
@@ -278,6 +395,8 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
 async def shutdown_platform(platform: TessPlatformBootstrap | None) -> None:
     """Arrêt gracieux — flush audit et déconnexion DB."""
     if platform is not None:
+        await platform.followups.close()
+        platform.notifications.close()
         try:
             await platform.audit_logger.flush()
         except Exception:

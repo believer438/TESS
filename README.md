@@ -3,9 +3,16 @@
 Plateforme d'intelligence opérationnelle urbaine modulaire. TESS Core orchestre
 des agents plug-and-play sans modification du cœur.
 
-> **État actuel : Phase 0 — Architecture Only.** Ce dépôt contient le socle,
-> les contrats, les migrations, les squelettes de services et les garde-fous.
-> Les opérations réelles et les fonctionnalités métier restent désactivées.
+> **État actuel : socle exécutable et console TESS intégrée.** Le pipeline
+> API → orchestrateur → agents → outils → policy → événements est opérationnel
+> en mode local. Les intégrations externes, PostgreSQL/Redis et les providers
+> LLM cloud restent explicitement optionnels et passent en mode dégradé ou
+> sandbox lorsqu'ils ne sont pas configurés.
+
+Le frontend officiel se trouve dans `D:/admin/MES PROJETS/TESS/tess_web_app`.
+Il consomme l'API versionnée, le chat SSE et le flux SSE d'événements ; il ne
+présente pas les données de ville, de tâches ou d'agents comme réelles lorsque
+le backend ne les fournit pas.
 
 ## Architecture
 
@@ -59,7 +66,7 @@ export const agricultureAgent = createAgentStub({
 
 Puis ajouter `agricultureAgent` à `ALL_AGENTS` dans `agents/index.ts`.
 
-## Phase 0 — Architecture
+## Références d'architecture et historique Phase 0
 
 La spécification principale est `attached_assets/TESS_—_Master_Architecture,_Engineering_Specification_&_Build__1790185084964.pdf`.
 Les décisions de cette phase sont documentées dans `docs/architecture/phase-0-system.md`,
@@ -77,8 +84,9 @@ Le premier socle fournit :
 - règles de développement dans `AGENTS.md` ;
 - validations de structure, manifests et contrats.
 
-Le frontend n'est pas codé dans cette phase, conformément à la demande et à la
-spécification : les applications clientes consommeront les contrats versionnés.
+Les documents Phase 0 restent la référence historique des contrats et des
+garde-fous. La console frontend actuelle est une application séparée et
+consomme désormais ces contrats versionnés.
 
 ### Démarrer les squelettes séparés
 
@@ -103,6 +111,27 @@ python tools/validate_agents.py
 node tools/validate-architecture.mjs
 node tests/contract/architecture.test.mjs
 ```
+
+## Démarrage local recommandé
+
+Terminal 1 — API :
+
+```bash
+cd "D:/admin/MES PROJETS/TESS/ia"
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+Terminal 2 — console TESS :
+
+```bash
+cd "D:/admin/MES PROJETS/TESS/tess_web_app"
+npm install
+npm run dev -- --host 127.0.0.1
+```
+
+Pour un usage local sans fournisseur LLM ou PostgreSQL, le mode heuristique et
+la persistance mémoire sont signalés comme dégradés ; ils ne sont pas présentés
+comme des intégrations de production.
 
 ## Phase 1 — TESS Core
 
@@ -159,7 +188,8 @@ TESS_AUTH_DEV_BYPASS=false
 TESS_AUTH_REQUIRED=true
 TESS_CORS_STRICT=true
 TESS_RATE_LIMIT_ENABLED=true
-TESS_EXTERNAL_MODE=MOCK
+TESS_EXTERNAL_MODE=PRODUCTION
+TESS_ALLOW_MOCK_CONNECTORS=false
 ```
 
 ---

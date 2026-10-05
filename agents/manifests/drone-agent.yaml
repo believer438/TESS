@@ -36,13 +36,7 @@ dependencies:
 - policy-engine
 - permission-engine
 - audit-agent
-workflows:
-- id: inspection_mission
-  steps:
-  - registry_check
-  - flight_plan
-  - human_approval
-  - telemetry
+workflows: []
 capabilities:
 - drone
 - aérien
@@ -71,4 +65,3 @@ keywords:
 owner: squad-drone
 health_endpoint: /api/v1/agents/drone-agent/health
 execution_endpoint: /api/v1/agents/drone-agent/execute
-spec_source: agents/specs/drone-agent.yaml

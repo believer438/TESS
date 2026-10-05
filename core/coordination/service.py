@@ -1,0 +1,300 @@
+"""Planification et suivi de contacts sans prétendre à une livraison externe."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from typing import Any, Awaitable, Callable, Protocol
+import logging
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
+
+from core.cases.service import CaseService
+from core.ecosystem.service import EcosystemRegistry
+
+logger = logging.getLogger(__name__)
+
+
+class CoordinationStatus(StrEnum):
+    PLANNED = "PLANNED"
+    WAITING_CONFIRMATION = "WAITING_CONFIRMATION"
+    DISPATCHED = "DISPATCHED"
+    WAITING_RESPONSE = "WAITING_RESPONSE"
+    PARTIAL = "PARTIAL"
+    RESOLVED = "RESOLVED"
+    UNAVAILABLE = "UNAVAILABLE"
+    CANCELLED = "CANCELLED"
+
+
+class CoordinationParticipant(BaseModel):
+    actor_id: str
+    display_name: str
+    capability: str
+    channels: list[str] = Field(default_factory=list)
+    channel_addresses: dict[str, str] = Field(default_factory=dict)
+    status: str = "PLANNED"
+    contact_reference: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class CoordinationResponse(BaseModel):
+    response_id: str = Field(default_factory=lambda: f"cres_{uuid4().hex[:14]}")
+    actor_id: str
+    outcome: str = Field(min_length=1, max_length=64)
+    message: str = Field(min_length=1, max_length=10000)
+    received_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    evidence: list[dict[str, Any]] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class CoordinationRequest(BaseModel):
+    request_id: str = Field(default_factory=lambda: f"coord_{uuid4().hex[:14]}")
+    user_id: str
+    case_id: str | None = None
+    capability: str = Field(min_length=1, max_length=256)
+    territory: str | None = None
+    message: str = Field(min_length=1, max_length=10000)
+    participants: list[CoordinationParticipant] = Field(default_factory=list)
+    responses: list[CoordinationResponse] = Field(default_factory=list)
+    status: CoordinationStatus = CoordinationStatus.PLANNED
+    unavailable_reason: str | None = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    audit: list[dict[str, Any]] = Field(default_factory=list)
+    follow_up_ids: list[str] = Field(default_factory=list)
+
+
+class CoordinationStore(Protocol):
+    async def save(self, request: CoordinationRequest) -> None: ...
+    async def get(self, request_id: str, user_id: str) -> CoordinationRequest | None: ...
+    async def list_for_user(self, user_id: str) -> list[CoordinationRequest]: ...
+    async def get_any(self, request_id: str) -> CoordinationRequest | None: ...
+
+
+class CoordinationService:
+    def __init__(self, registry: EcosystemRegistry, *, store: CoordinationStore | None = None, case_service: CaseService | None = None, transport: Any | None = None, response_handler: Callable[[CoordinationRequest, CoordinationResponse], Awaitable[None]] | None = None, followup_creator: Callable[[CoordinationRequest, datetime], Awaitable[Any]] | None = None) -> None:
+        self.registry = registry
+        self.store = store
+        self.case_service = case_service
+        self.transport = transport
+        self.response_handler = response_handler
+        self.followup_creator = followup_creator
+        self._items: dict[str, CoordinationRequest] = {}
+
+    def bind_response_handler(
+        self,
+        handler: Callable[[CoordinationRequest, CoordinationResponse], Awaitable[None]],
+    ) -> None:
+        """Wake the orchestrator after durable external response ingestion."""
+        self.response_handler = handler
+
+    def bind_followup_creator(
+        self,
+        creator: Callable[[CoordinationRequest, datetime], Awaitable[Any]],
+    ) -> None:
+        """Bind durable follow-up creation after a real delivery."""
+        self.followup_creator = creator
+
+    async def create_plan(
+        self,
+        *,
+        user_id: str,
+        capability: str,
+        territory: str | None,
+        message: str,
+        case_id: str | None = None,
+    ) -> CoordinationRequest:
+        existing_plans = await self.list_for_user(user_id)
+        for existing in existing_plans:
+            if (
+                case_id is not None
+                and existing.case_id is not None
+                and existing.case_id == case_id
+                and existing.capability.casefold() == capability.casefold()
+                and existing.territory == territory
+                and existing.status in {
+                    CoordinationStatus.PLANNED,
+                    CoordinationStatus.WAITING_CONFIRMATION,
+                    CoordinationStatus.WAITING_RESPONSE,
+                }
+            ):
+                return existing
+
+        actors = await self.registry.find_capable_actors(
+            tenant_id=user_id, capability=capability, territory=territory
+        )
+        participants = [
+            CoordinationParticipant(
+                actor_id=actor.actor_id,
+                display_name=actor.display_name,
+                capability=capability,
+                channels=[channel.channel for channel in actor.channels if channel.verified and channel.available],
+                channel_addresses={channel.channel: channel.address for channel in actor.channels if channel.verified and channel.available},
+            )
+            for actor in actors
+        ]
+        request = CoordinationRequest(
+            user_id=user_id,
+            case_id=case_id,
+            capability=capability,
+            territory=territory,
+            message=message,
+            participants=participants,
+            status=CoordinationStatus.PLANNED if participants else CoordinationStatus.UNAVAILABLE,
+            unavailable_reason=None if participants else "Aucun acteur vérifié avec canal disponible dans le registre",
+            audit=[{"event": "PLAN_CREATED", "participants": len(participants)}],
+        )
+        await self._save(request)
+        return request
+
+    async def dispatch(self, request_id: str, user_id: str, *, confirmed: bool = False) -> CoordinationRequest | None:
+        request = await self.get(request_id, user_id)
+        if request is None:
+            return None
+        if not request.participants:
+            request.status = CoordinationStatus.UNAVAILABLE
+            request.unavailable_reason = request.unavailable_reason or "Aucun participant vérifié"
+        elif not confirmed:
+            request.status = CoordinationStatus.WAITING_CONFIRMATION
+            request.audit.append({"event": "CONFIRMATION_REQUIRED"})
+        else:
+            if self.transport is None:
+                request.status = CoordinationStatus.UNAVAILABLE
+                request.unavailable_reason = "Aucun connecteur de communication réel autorisé n'est configuré"
+                request.audit.append({"event": "DISPATCH_BLOCKED", "reason": request.unavailable_reason})
+            else:
+                delivered = 0
+                errors: list[str] = []
+                for participant in request.participants:
+                    try:
+                        result = await self.transport.send(participant, message=request.message, request_id=request.request_id)
+                        participant.status = "CONTACTED"
+                        participant.contact_reference = str(result["delivery_id"])
+                        participant.metadata["provider"] = result.get("provider")
+                        delivered += 1
+                    except Exception as exc:
+                        participant.status = "UNAVAILABLE"
+                        errors.append(f"{participant.actor_id}: {exc}")
+                if delivered:
+                    request.status = CoordinationStatus.WAITING_RESPONSE
+                    request.unavailable_reason = "; ".join(errors) if errors else None
+                    request.audit.append({"event": "CONTACTS_DISPATCHED", "delivered": delivered, "failed": len(errors)})
+                    if (
+                        self.followup_creator is not None
+                        and request.case_id
+                        and not request.follow_up_ids
+                    ):
+                        follow_up = await self.followup_creator(
+                            request, datetime.now(UTC) + timedelta(hours=24)
+                        )
+                        follow_up_id = getattr(follow_up, "follow_up_id", None)
+                        if follow_up_id:
+                            request.follow_up_ids.append(str(follow_up_id))
+                            request.audit.append({"event": "FOLLOW_UP_CREATED", "follow_up_id": str(follow_up_id)})
+                else:
+                    request.status = CoordinationStatus.UNAVAILABLE
+                    request.unavailable_reason = "; ".join(errors) or "Aucun contact n'a été accepté par le transport"
+                    request.audit.append({"event": "DISPATCH_FAILED", "reason": request.unavailable_reason})
+        request.updated_at = datetime.now(UTC)
+        await self._save(request)
+        return request
+
+    async def record_response(
+        self,
+        request_id: str,
+        user_id: str,
+        *,
+        actor_id: str,
+        outcome: str,
+        message: str,
+        evidence: list[dict[str, Any]] | None = None,
+        external_event_id: str | None = None,
+    ) -> CoordinationRequest | None:
+        request = await self.get(request_id, user_id)
+        if request is None:
+            return None
+        if external_event_id and any(item.get("external_event_id") == external_event_id for item in request.audit):
+            return request
+        participant = next((item for item in request.participants if item.actor_id == actor_id), None)
+        if participant is None:
+            raise PermissionError("L'acteur n'appartient pas au plan de coordination")
+        participant.status = "RESPONDED"
+        response = CoordinationResponse(actor_id=actor_id, outcome=outcome, message=message, evidence=evidence or [])
+        request.responses.append(response)
+        request.status = CoordinationStatus.RESOLVED if outcome.upper() in {"ACCEPTED", "RESOLVED", "COMPLETED"} else CoordinationStatus.PARTIAL
+        response_audit = {"event": "RESPONSE_RECEIVED", "actor_id": actor_id, "outcome": outcome}
+        if external_event_id:
+            response_audit["external_event_id"] = external_event_id
+        request.audit.append(response_audit)
+        request.updated_at = datetime.now(UTC)
+        await self._save(request)
+        if self.case_service is not None and request.case_id:
+            case = await self.case_service.get(request.case_id, user_id)
+            if case is not None:
+                await self.case_service.create_or_update(
+                    user_id=user_id,
+                    session_id=case.session_id,
+                    values={
+                        "responses": [item.model_dump(mode="json") for item in request.responses],
+                        "communications": [{"coordination_id": request.request_id, "status": request.status.value}],
+                    },
+                    existing=case,
+                    event={"type": "COORDINATION_RESPONSE", "actor_id": actor_id, "outcome": outcome},
+                    )
+        if self.response_handler is not None:
+            try:
+                await self.response_handler(request, response)
+            except Exception:
+                # The response and audit are already durable. A cognitive
+                # re-evaluation failure must remain visible to operations but
+                # must never erase or falsify the received response.
+                logger.exception(
+                    "Réévaluation orchestrateur échouée après réponse %s",
+                    response.response_id,
+                )
+        return request
+
+    async def get(self, request_id: str, user_id: str) -> CoordinationRequest | None:
+        if self.store is not None:
+            return await self.store.get(request_id, user_id)
+        request = self._items.get(request_id)
+        return request if request and request.user_id == user_id else None
+
+    async def attach_case(
+        self,
+        request_id: str,
+        user_id: str,
+        case_id: str,
+    ) -> CoordinationRequest | None:
+        """Attach a pre-planned coordination request to its durable CASE."""
+        request = await self.get(request_id, user_id)
+        if request is None:
+            return None
+        if request.case_id not in (None, case_id):
+            raise ValueError("Le plan est déjà rattaché à un autre CASE")
+        request.case_id = case_id
+        request.updated_at = datetime.now(UTC)
+        request.audit.append({"event": "CASE_ATTACHED", "case_id": case_id})
+        await self._save(request)
+        return request
+
+    async def get_by_request_id(self, request_id: str) -> CoordinationRequest | None:
+        """Lookup interne pour webhook signé; l'utilisateur vient du plan stocké."""
+        if self.store is not None:
+            return await self.store.get_any(request_id)
+        return self._items.get(request_id)
+
+    async def list_for_user(self, user_id: str) -> list[CoordinationRequest]:
+        if self.store is not None:
+            return await self.store.list_for_user(user_id)
+        return [item for item in self._items.values() if item.user_id == user_id]
+
+    async def _save(self, request: CoordinationRequest) -> None:
+        if self.store is not None:
+            await self.store.save(request)
+        else:
+            self._items[request.request_id] = request
+
+
+__all__ = ["CoordinationParticipant", "CoordinationRequest", "CoordinationResponse", "CoordinationService", "CoordinationStatus"]

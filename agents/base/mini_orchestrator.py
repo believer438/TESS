@@ -36,7 +36,16 @@ class MiniOrchestrator(BaseAgent):
             domain=self._domain,
             description=self._description,
             permissions=self._permissions or [f"{self._domain}:read", f"{self._domain}:coordinate"],
-            tools=["capability_routing", "domain_delegation"],
+            # Expose the exact delegated capabilities to the central planner;
+            # MiniOrchestrator still executes them only through its sub-agent.
+            tools=sorted(
+                {"capability_routing", "domain_delegation"}
+                | {
+                    tool
+                    for agent in self._sub_agents
+                    for tool in agent.definition.tools
+                }
+            ),
             scope=self._scope or [self._domain],
             can=[
                 "router une intention vers le sous-agent approprié",

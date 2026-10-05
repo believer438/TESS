@@ -4,8 +4,8 @@ domain: ville
 team: Geo / Ville
 squad_id: SQUAD_GEO
 version: 0.1.0
-description: 'Connaissance locale : alias de lieux, noms populaires, quartiers et
-  repères de Goma.'
+description: 'Connaissance locale : alias de lieux, quartiers et repères de Goma,
+  en lecture seule et avec provenance.'
 status: ENABLED
 risk_level: LOW
 permissions:
@@ -20,14 +20,14 @@ scope:
 - local_knowledge
 - geo
 can:
-- consulter les données du domaine ville
-- préparer une réponse via les tools déclarés
-- classifier l'intention utilisateur
+- rechercher un lieu dans la connaissance locale
+- résoudre un alias vers un lieu canonique
+- retourner la confiance, les sources et la fraîcheur
 cannot:
 - accéder directement aux intégrations ou bases externes
-- confirmer achat, paiement, appel ou urgence (Phase 0)
-- contourner PolicyEngine ou permissions
-- exposer des secrets ou identifiants
+- modifier la carte ou les données de la ville
+- confirmer un achat, paiement, appel ou urgence
+- exposer des secrets ou contourner les permissions
 dependencies:
 - ville-orchestrator
 - policy-engine
@@ -44,6 +44,10 @@ capabilities:
 - nom local
 - ruelle
 - marché
+- hôpital
+- volcan
+- katindo
+- himbi
 priority_handling:
 - P0
 - P1
@@ -61,6 +65,10 @@ keywords:
 - nom local
 - ruelle
 - marché
+- hôpital
+- volcan
+- katindo
+- himbi
 owner: squad-ville
 health_endpoint: /api/v1/agents/local-knowledge-agent/health
 execution_endpoint: /api/v1/agents/local-knowledge-agent/execute

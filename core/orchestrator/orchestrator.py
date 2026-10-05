@@ -13,6 +13,7 @@ Pipeline obligatoire:
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from typing import Any
 
@@ -60,6 +61,9 @@ from core.types.common import (
 )
 
 from core.types.context_models import IntentResult
+from core.intelligence.agents.planning import PlanningLLMAgent
+from core.intelligence.capabilities import build_capability_catalog
+from core.integrations.connect import get_connect_service
 from workflows.engine import WorkflowEngine, WorkflowExecution
 
 logger = logging.getLogger(__name__)
@@ -126,9 +130,11 @@ class TessOrchestrator:
         supervisor: SupervisorAgent | None = None,
         supervisor_bridge: SupervisorEventBridge | None = None,
         tool_registry: InMemoryToolRegistry | None = None,
+        llm_planner: PlanningLLMAgent | None = None,
     ) -> None:
         self.agent_registry = agent_registry
         self.tool_registry = tool_registry
+        self._llm_planner = llm_planner
         self.mission_system = mission_system
         self.event_bus = event_bus
         self.agent_bus = agent_bus or AgentCommunicationBus()
@@ -168,13 +174,69 @@ class TessOrchestrator:
             input_data.text,
         )
         tess_ctx = self.context_engine.assemble(input_data.session_id)
+        supplied_memory = input_data.context.get("relevant_memory") if isinstance(input_data.context, dict) else None
+        relevant_memory = (
+            list(supplied_memory)
+            if isinstance(supplied_memory, list)
+            else await self._retrieve_relevant_memory(
+                user_id=input_data.user_id,
+                query=input_data.text,
+            )
+        )
+        request_context = input_data.context.get("request_context", {}) if isinstance(input_data.context, dict) else {}
 
-        # ── UNDERSTAND ──
-        await self._emit_phase(OrchestratorPhase.UNDERSTAND, correlation_id, events_emitted)
+        # Classify first through the cognitive gateway. No visible lifecycle
+        # phase is emitted until the model has established that this is an
+        # operational request. This keeps greetings and ordinary dialogue
+        # direct instead of presenting a fabricated orchestration checklist.
+        progress_callback = request_context.get("progress_callback") if isinstance(request_context, dict) else None
+        alert_mode = bool(request_context.get("alert_mode"))
         intent_result = await self._classify_intent(
             input_data.text,
             enriched_text=enriched_text,
+            alert_mode=alert_mode,
+            user_id=input_data.user_id,
         )
+        # Un suivi d'un dossier NEEDS_INFORMATION reste attaché à l'action
+        # initiale. Le LLM peut voir « Goma » et dériver vers la connaissance
+        # locale ; il ne peut pas remplacer le contrat déjà établi du dossier.
+        pending_case = request_context.get("pending_case")
+        pending_action = (
+            pending_case.get("requested_action")
+            if isinstance(pending_case, dict)
+            else None
+        )
+        if not pending_action and isinstance(pending_case, dict):
+            # Compatibilité avec les brouillons créés avant la persistance de
+            # ``requested_action`` dans les métadonnées du dossier.
+            draft = str(pending_case.get("draft_text") or "").lower()
+            if any(term in draft for term in ("appelle", "appeler", "téléphone", "telephone")):
+                pending_action = "call_contact"
+        if (
+            pending_action
+            and intent_result.intent_type != "clarification_required"
+            and bool(request_context.get("confirmed"))
+        ):
+            pending_domain = (
+                "communication"
+                if pending_action == "call_contact"
+                else str(pending_case.get("domain") or intent_result.classified_domain)
+            )
+            pending_agents = ["call-agent"] if pending_action == "call_contact" else intent_result.required_agents
+            intent_result = intent_result.model_copy(update={
+                "intent_type": pending_action,
+                "classified_domain": pending_domain,
+                "required_agents": pending_agents,
+                "suggested_workflow": None,
+                "action_requested": True,
+                "requested_action": pending_action,
+                "requires_confirmation": True,
+                "metadata": {
+                    **intent_result.metadata,
+                    "resumed_case_id": pending_case.get("case_id"),
+                    "resumed_action": pending_action,
+                },
+            })
         intent = self._map_intent_result(intent_result, resolved_refs)
 
         routed: dict[str, AgentPlugin] = {}
@@ -182,13 +244,6 @@ class TessOrchestrator:
             agent = self.agent_registry.get(agent_id)
             if agent:
                 routed[agent_id] = agent
-        if not routed:
-            for agent in self.agent_registry.find_by_keyword(input_data.text):
-                routed[agent.definition.agent_id] = agent
-        if not routed:
-            supervisor = self.agent_registry.get("supervisor-agent")
-            if supervisor:
-                routed[supervisor.definition.agent_id] = supervisor
 
         intent.suggested_agents = list(routed.keys()) or intent_result.required_agents
 
@@ -201,18 +256,42 @@ class TessOrchestrator:
         await self.event_bus.publish(intent_event)
         events_emitted.append(intent_event.event_id)
 
+        if intent_result.intent_type == "general_query":
+            user_roles = self._resolve_user_roles(input_data)
+            policy = self._evaluate_policy(intent, list(routed.keys()), input_data, user_roles)
+            return OrchestratorResult(
+                intent=intent,
+                mission_id="",
+                routed_agents=[],
+                policy=policy,
+                events_emitted=events_emitted,
+                phases_completed=[],
+                report={
+                    "status": "CONVERSATIONAL",
+                    "tasks_executed": 0,
+                    "conversation": True,
+                    "informational_question": bool(intent_result.metadata.get("informational_question")),
+                    "informational_request": bool(intent_result.metadata.get("informational_request")),
+                },
+            )
+
+        # Operational requests expose the real pipeline only after the model
+        # has selected that lane.
+        await self._emit_phase(OrchestratorPhase.UNDERSTAND, correlation_id, events_emitted, progress_callback)
+
         # ── CONTEXT ──
-        await self._emit_phase(OrchestratorPhase.CONTEXT, correlation_id, events_emitted)
+        await self._emit_phase(OrchestratorPhase.CONTEXT, correlation_id, events_emitted, progress_callback)
         merged_context = self._build_merged_context(
             input_data,
             intent_result,
             tess_ctx,
             enriched_text,
             resolved_refs,
+            relevant_memory,
         )
 
         # ── RISK ──
-        await self._emit_phase(OrchestratorPhase.RISK, correlation_id, events_emitted)
+        await self._emit_phase(OrchestratorPhase.RISK, correlation_id, events_emitted, progress_callback)
         priority = risk_to_priority(intent.risk_level)
         intent.requires_confirmation = intent.risk_level in (
             RiskLevel.CRITICAL,
@@ -232,7 +311,7 @@ class TessOrchestrator:
             events_emitted.append(fire_event.event_id)
 
         # ── VERIFY ──
-        await self._emit_phase(OrchestratorPhase.VERIFY, correlation_id, events_emitted)
+        await self._emit_phase(OrchestratorPhase.VERIFY, correlation_id, events_emitted, progress_callback)
         user_roles = self._resolve_user_roles(input_data)
         policy = self._evaluate_policy(intent, list(routed.keys()), input_data, user_roles)
 
@@ -257,6 +336,101 @@ class TessOrchestrator:
                 report={"status": "DENIED", "reason": policy.reason},
             )
 
+        # Un signalement incomplet reste un dossier de dialogue. Aucun agent,
+        # workflow ou outil ne doit être mobilisé tant que TESS n'a pas obtenu
+        # les informations minimales et la nature exacte de l'action voulue.
+        if intent_result.intent_type == "clarification_required":
+            case_id = f"case_{input_data.session_id[:8]}_{input_data.trace.request_id[:8]}"
+            # Preserve the dialogue state selected by the cognitive
+            # classifier. In particular, a concrete safety disclosure must
+            # reach DialogueLLMAgent as ``safety_intake``; collapsing it into
+            # the generic report state makes the model ask for vague details
+            # instead of collecting location, immediate danger, exposed
+            # people and the requested next step.
+            clarification_state = (
+                intent_result.metadata.get("dialogue_state")
+                or ("alert_intake" if intent_result.metadata.get("alert_mode") else "awaiting_report_details")
+            )
+            return OrchestratorResult(
+                intent=intent,
+                mission_id="",
+                routed_agents=[],
+                policy=policy,
+                events_emitted=events_emitted,
+                phases_completed=list(self._phase_log),
+                report={
+                    "status": "NEEDS_INFORMATION",
+                    "tasks_executed": 0,
+                    "conversation": True,
+                    "dialogue_state": clarification_state,
+                    "missing_information": list(intent_result.missing_information),
+                    "case": {
+                        "case_id": case_id,
+                        "type": "alert" if intent_result.metadata.get("alert_mode") else "incident",
+                        "domain": intent_result.metadata.get("case_domain", intent_result.classified_domain),
+                        "description": None,
+                        "location": None,
+                        "country": None,
+                        "danger_immediate": None,
+                        "requested_action": intent_result.metadata.get("requested_action"),
+                        "status": "NEEDS_INFORMATION",
+                        "next_question": None,
+                        "draft_text": intent_result.metadata.get("draft_text", input_data.text),
+                        "document_type": intent_result.metadata.get("document_type", "incident_report"),
+                        "collected": {
+                            "missing_information": list(intent_result.missing_information),
+                            "action_requested": intent_result.action_requested,
+                        },
+                        "alert_mode": bool(intent_result.metadata.get("alert_mode")),
+                    },
+                },
+            )
+
+        # A real LLM decision must name a registered capability. There is no
+        # keyword or generic-supervisor fallback in the production path: an
+        # unavailable capability is reported honestly and never becomes an
+        # empty or fictitious mission.
+        if not routed:
+            # A message that the LLM did not classify as an action must stay
+            # in dialogue even when its wording is novel or the provider
+            # returned an over-specific non-operational label. Missing
+            # capabilities are an execution problem only after an action was
+            # actually requested.
+            if not intent_result.action_requested:
+                return OrchestratorResult(
+                    intent=intent,
+                    mission_id="",
+                    routed_agents=[],
+                    policy=policy,
+                    events_emitted=events_emitted,
+                    phases_completed=list(self._phase_log),
+                    report={
+                        "status": "CONVERSATIONAL",
+                        "tasks_executed": 0,
+                        "conversation": True,
+                        "informational_question": bool(intent_result.metadata.get("informational_question")),
+                        "informational_request": bool(intent_result.metadata.get("informational_request")),
+                    },
+                )
+            return OrchestratorResult(
+                intent=intent,
+                mission_id="",
+                routed_agents=[],
+                policy=policy,
+                events_emitted=events_emitted,
+                phases_completed=list(self._phase_log),
+                report={
+                    "status": "UNAVAILABLE",
+                    "tasks_executed": 0,
+                    "conversation": True,
+                    "execution_results": [{
+                        "success": False,
+                        "status": "UNAVAILABLE",
+                        "error": "Aucune capacité enregistrée et autorisée n'a été sélectionnée par le LLM.",
+                    }],
+                },
+            )
+
         agent_ids = list(routed.keys()) or intent_result.required_agents
         routed_agents = [
             AgentRouteResult(
@@ -276,7 +450,7 @@ class TessOrchestrator:
         ]
 
         # ── PLAN ──
-        await self._emit_phase(OrchestratorPhase.PLAN, correlation_id, events_emitted)
+        await self._emit_phase(OrchestratorPhase.PLAN, correlation_id, events_emitted, progress_callback)
         mission = await self.mission_system.create(
             CreateMissionInput(
                 title=f"Mission {mission_type.value}",
@@ -292,12 +466,13 @@ class TessOrchestrator:
         )
         events_emitted.append(mission.events[-1].event_id if mission.events else "")
 
-        plan = self.planning_agent.build_plan(
+        plan, plan_source = await self._build_execution_plan(
             mission_id=mission.mission_id,
             intent=input_data.text,
             mission_type=mission_type,
             agents=agent_ids,
             priority=priority,
+            context=merged_context,
         )
 
         for task in plan.tasks:
@@ -312,10 +487,18 @@ class TessOrchestrator:
         )
 
         # ── ORCHESTRATE ──
-        await self._emit_phase(OrchestratorPhase.ORCHESTRATE, correlation_id, events_emitted)
+        await self._emit_phase(OrchestratorPhase.ORCHESTRATE, correlation_id, events_emitted, progress_callback)
         await self.mission_system.update_status(mission.mission_id, MissionStatus.RUNNING)
 
         workflow_execution: WorkflowExecution | None = None
+        if intent_result.suggested_workflow:
+            if self.workflow_engine.get_workflow(intent_result.suggested_workflow) is None:
+                # The LLM may only select workflows registered by TESS. An
+                # unknown identifier is rejected; it must never be executed as
+                # an implicit scenario or passed to a dynamic function.
+                intent_result = intent_result.model_copy(update={"suggested_workflow": None})
+                intent.entities["suggested_workflow"] = None
+
         if intent_result.suggested_workflow:
             workflow_execution = await self._execute_workflow(
                 intent_result,
@@ -327,9 +510,13 @@ class TessOrchestrator:
             execution_results = [
                 {
                     "step_id": step_id,
-                    "success": result.status.value in ("SUCCESS", "SKIPPED", "WAITING_APPROVAL"),
+                    # Only a real SUCCESS is success.  A skipped step or a
+                    # pending confirmation must remain visible as incomplete.
+                    "success": result.status.value == "SUCCESS",
+                    "waiting_user": result.status.value == "WAITING_APPROVAL",
                     "output": result.output,
                     "error": result.error,
+                    "status": result.status.value,
                 }
                 for step_id, result in workflow_execution.step_results.items()
             ]
@@ -345,7 +532,7 @@ class TessOrchestrator:
             )
 
         # ── SUPERVISE ──
-        await self._emit_phase(OrchestratorPhase.SUPERVISE, correlation_id, events_emitted)
+        await self._emit_phase(OrchestratorPhase.SUPERVISE, correlation_id, events_emitted, progress_callback)
         supervisor_decisions = await self.supervisor_bridge.check_stale_and_publish(
             correlation_id
         )
@@ -356,12 +543,13 @@ class TessOrchestrator:
         )
 
         # ── REPORT ──
-        await self._emit_phase(OrchestratorPhase.REPORT, correlation_id, events_emitted)
+        await self._emit_phase(OrchestratorPhase.REPORT, correlation_id, events_emitted, progress_callback)
         report = {
             "status": final_status.value,
             "mission_id": mission.mission_id,
             "tasks_executed": len(execution_results),
             "plan_rationale": plan.rationale,
+            "plan_source": plan_source,
             "parallel_groups": plan.parallel_groups,
             "workflow_id": intent_result.suggested_workflow,
             "workflow_status": workflow_execution.status if workflow_execution else None,
@@ -383,6 +571,116 @@ class TessOrchestrator:
             phases_completed=list(self._phase_log),
             report=report,
         )
+
+    async def _build_execution_plan(
+        self,
+        *,
+        mission_id: str,
+        intent: str,
+        mission_type: Any,
+        agents: list[str],
+        priority: Any,
+        context: dict[str, Any],
+    ) -> tuple[ExecutionPlan, str]:
+        """Build a structured LLM plan, then validate it against the registry."""
+        local_plan = self.planning_agent.build_plan(
+            mission_id=mission_id,
+            intent=intent,
+            mission_type=mission_type,
+            agents=agents,
+            priority=priority,
+        )
+        if self._llm_planner is None:
+            return local_plan, "deterministic"
+
+        capabilities: dict[str, list[str]] = {}
+        for agent_id in agents:
+            agent = self.agent_registry.get(agent_id)
+            if agent is not None:
+                definition = agent.definition
+                capabilities[agent_id] = sorted(set(definition.tools))
+        tool_ids = [tool.tool_id for tool in self.tool_registry.list()] if self.tool_registry else []
+        tool_catalog = []
+        if self.tool_registry is not None:
+            runtime_catalog = build_capability_catalog(
+                agent_registry=self.agent_registry,
+                tool_registry=self.tool_registry,
+                connect_service=get_connect_service(),
+                user_id=str(context.get("user_id", "")),
+            )
+            runtime_tools = {
+                str(item.get("id")): item
+                for item in runtime_catalog.get("tools", [])
+                if isinstance(item, dict)
+            }
+            tool_catalog = [
+                {
+                    "id": tool.tool_id,
+                    "description": tool.description,
+                    "agents": list(tool.agent_ids),
+                    "permissions": list(tool.permissions),
+                    "risk_level": str(tool.risk_level),
+                    "confirmation_required": bool(tool.confirmation_required),
+                    "input_schema": tool.input_schema,
+                    "connector_status": runtime_tools.get(tool.tool_id, {}).get("connector_status", "UNAVAILABLE"),
+                    "connector_mode": runtime_tools.get(tool.tool_id, {}).get("connector_mode", "UNCONFIGURED"),
+                    "available_for_real_execution": runtime_tools.get(tool.tool_id, {}).get("available_for_real_execution", False),
+                }
+                for tool in self.tool_registry.list()
+            ]
+        try:
+            llm_plan = await self._llm_planner.build_plan(
+                intent,
+                domain=str(context.get("domain", "general")),
+                priority=priority.value if hasattr(priority, "value") else str(priority),
+                available_agents=agents,
+                context={
+                    "agent_capabilities": capabilities,
+                    "available_tool_ids": tool_ids,
+                    "tool_catalog": tool_catalog,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 — planner boundary
+            logger.warning("Plan LLM indisponible, fallback déterministe: %s", exc)
+            return local_plan, "deterministic_fallback"
+
+        allowed_agents = set(agents)
+        allowed_capabilities = {
+            capability for values in capabilities.values() for capability in values
+        } | set(tool_ids)
+        tasks: list[MissionTask] = []
+        known_ids: set[str] = set()
+        for step in llm_plan.steps:
+            agent_id = step.agent_hint or (agents[0] if agents else "")
+            action = step.action.strip()
+            if not action or agent_id not in allowed_agents or action not in allowed_capabilities:
+                continue
+            dependencies = [dep for dep in step.dependencies if dep in known_ids]
+            tasks.append(
+                MissionTask(
+                    mission_id=mission_id,
+                    capability=action,
+                    assigned_agent=agent_id,
+                    dependencies=dependencies,
+                    priority=priority,
+                    input={"intent": intent, "llm_step_id": step.step_id},
+                )
+            )
+            known_ids.add(step.step_id)
+
+        if not tasks:
+            return local_plan, "deterministic_invalid_llm_plan"
+
+        candidate = ExecutionPlan(
+            plan_id=llm_plan.plan_id,
+            mission_id=mission_id,
+            tasks=tasks,
+            parallel_groups=[],
+            estimated_duration_seconds=sum(task.timeout_seconds for task in tasks),
+            rationale=llm_plan.rationale or "Plan structuré par le LLM et validé par TESS",
+        )
+        candidate.parallel_groups = self.planning_agent._compute_parallel_groups(tasks)
+        return candidate, "llm_validated"
 
     async def _execute_plan(
         self,
@@ -619,8 +917,47 @@ class TessOrchestrator:
             agent_result = await agent.handle(handle_input)
             nested_result = (agent_result.output or {}).get("sub_result", {})
             nested_status = nested_result.get("status") if isinstance(nested_result, dict) else None
-            success = agent_result.status in ("ACCEPTED", "COMPLETED", "DELEGATED") and nested_status != "WAITING_USER"
-            waiting_user = agent_result.status == "WAITING_USER" or nested_status == "WAITING_USER"
+            output = agent_result.output or {}
+            output_status = str(output.get("status", "")).upper()
+            nested_output = nested_result.get("output", {}) if isinstance(nested_result, dict) else {}
+            nested_connector = nested_output.get("result", {}) if isinstance(nested_output, dict) else {}
+            waiting_user = (
+                agent_result.status == "WAITING_USER"
+                or nested_status == "WAITING_USER"
+                or output_status == "WAITING_APPROVAL"
+                or output.get("requires_confirmation") is True
+            )
+            unverified = (
+                output.get("stub") is True
+                or output.get("mock") is True
+                or output.get("verified") is False
+                or output.get("executed") is False
+                or output_status in {"NOT_EXECUTED", "UNAVAILABLE", "SIMULATED"}
+                or nested_status in {"REJECTED", "FAILED"}
+                or (
+                    isinstance(nested_connector, dict)
+                    and (
+                        nested_connector.get("status") not in {None, "SUCCESS"}
+                        or nested_connector.get("verified") is False
+                        or nested_connector.get("mode") in {"MOCK", "SIMULATED"}
+                    )
+                )
+            )
+            success = (
+                agent_result.status in ("ACCEPTED", "COMPLETED", "DELEGATED")
+                and nested_status != "WAITING_USER"
+                and not waiting_user
+                and not unverified
+            )
+            execution_error = None
+            if not success and not waiting_user:
+                execution_error = (
+                    "Agent non implémenté (stub)"
+                    if output.get("stub") is True or output.get("mock") is True
+                    else "Résultat non vérifié : aucune exécution réelle confirmée"
+                    if unverified
+                    else agent_result.message
+                )
 
             await self._emit_agent_result(
                 task,
@@ -629,7 +966,7 @@ class TessOrchestrator:
                 events_emitted,
                 success=success,
                 output=agent_result.output,
-                error=None if success else agent_result.message,
+                error=execution_error,
                 capability=task.capability,
             )
 
@@ -661,8 +998,9 @@ class TessOrchestrator:
                 "agent_id": task.assigned_agent,
                 "success": success,
                 "waiting_user": waiting_user,
-                "output": agent_result.output,
+                "output": output,
                 "message": agent_result.message,
+                "error": execution_error,
             }
         except Exception as exc:
             logger.exception("Task execution failed: %s", task.task_id)
@@ -737,9 +1075,30 @@ class TessOrchestrator:
                 "COMPLETED": MissionStatus.COMPLETED,
                 "FAILED": MissionStatus.FAILED,
                 "RUNNING": MissionStatus.RUNNING,
+                "WAITING_APPROVAL": MissionStatus.WAITING_APPROVAL,
+                "CANCELLED": MissionStatus.CANCELLED,
             }
             final = status_map.get(workflow_execution.status, MissionStatus.RUNNING)
-            await self.mission_system.update_status(mission_id, final)
+            # A workflow engine status is not, by itself, proof that an
+            # external action happened.  Keep the trust boundary here as a
+            # second line of defence: a custom workflow/handler must not be
+            # able to turn a simulated or explicitly unverified result into
+            # a user-visible COMPLETED mission.
+            if final == MissionStatus.COMPLETED and not self._workflow_completion_is_verified(
+                workflow_execution
+            ):
+                logger.warning(
+                    "Workflow %s reported COMPLETED without verified results; "
+                    "downgrading mission %s to FAILED",
+                    workflow_execution.workflow_id,
+                    mission_id,
+                )
+                final = MissionStatus.FAILED
+            await self.mission_system.update_status(
+                mission_id,
+                final,
+                verified_completion=final == MissionStatus.COMPLETED,
+            )
             return final
 
         graph = self.mission_system.get_task_graph(mission_id)
@@ -752,10 +1111,76 @@ class TessOrchestrator:
             return MissionStatus.FAILED
 
         if graph.all_completed():
-            await self.mission_system.update_status(mission_id, MissionStatus.COMPLETED)
-            return MissionStatus.COMPLETED
+            mission = self.mission_system.get(mission_id)
+            if mission is not None and self._mission_completion_is_verified(mission):
+                await self.mission_system.update_status(
+                    mission_id,
+                    MissionStatus.COMPLETED,
+                    verified_completion=True,
+                )
+                return MissionStatus.COMPLETED
+            await self.mission_system.update_status(mission_id, MissionStatus.FAILED)
+            return MissionStatus.FAILED
 
         return MissionStatus.RUNNING
+
+    @staticmethod
+    def _workflow_completion_is_verified(execution: WorkflowExecution) -> bool:
+        """Return whether a COMPLETED workflow has trustworthy step outputs.
+
+        ``WorkflowEngine`` already validates side-effect actions.  This
+        boundary also protects callers that construct ``WorkflowExecution``
+        themselves (custom workflows, tests, or future integrations).
+        Missing metadata is tolerated for read-only results; explicit
+        simulation/unavailability/unverified flags are never tolerated.
+        """
+        if execution.status != "COMPLETED" or not execution.step_results:
+            return False
+
+        forbidden_statuses = {"FAILED", "CANCELLED", "WAITING_APPROVAL", "UNAVAILABLE", "SIMULATED", "NOT_EXECUTED"}
+        forbidden_modes = {"MOCK", "SIMULATED", "LOCAL_SIMULATION", "EMERGENCY_WORKFLOW"}
+        for result in execution.step_results.values():
+            if result.status.value != "SUCCESS":
+                return False
+            output = result.output if isinstance(result.output, dict) else {}
+            if str(output.get("status", "")).upper() in forbidden_statuses:
+                return False
+            if output.get("executed") is False or output.get("verified") is False:
+                return False
+            if str(output.get("mode", "")).upper() in forbidden_modes:
+                return False
+            if output.get("stub") is True or output.get("mock") is True:
+                return False
+        return True
+
+    @staticmethod
+    def _mission_completion_is_verified(mission: Any) -> bool:
+        """Check task evidence before allowing a mission completion event."""
+        tasks = getattr(mission, "tasks", []) or []
+        if not tasks:
+            return False
+        forbidden_statuses = {"FAILED", "CANCELLED", "WAITING_APPROVAL", "WAITING_EXTERNAL", "SKIPPED"}
+        forbidden_modes = {"MOCK", "SIMULATED", "LOCAL_SIMULATION", "EMERGENCY_WORKFLOW"}
+        for task in tasks:
+            if getattr(task.status, "value", task.status) != "SUCCESS":
+                return False
+            result = task.result if isinstance(task.result, dict) else {}
+            if not result:
+                return False
+            nested = result.get("sub_result", {})
+            connector = nested.get("output", {}).get("result", {}) if isinstance(nested, dict) else {}
+            for output in (result, connector):
+                if not isinstance(output, dict):
+                    continue
+                if str(output.get("status", "")).upper() in forbidden_statuses:
+                    return False
+                if output.get("verified") is False or output.get("executed") is False:
+                    return False
+                if str(output.get("mode", "")).upper() in forbidden_modes:
+                    return False
+                if output.get("stub") is True or output.get("mock") is True:
+                    return False
+        return True
 
     async def health(self) -> dict[str, Any]:
         """Santé orchestrateur — agents et workflows."""
@@ -806,10 +1231,28 @@ class TessOrchestrator:
         text: str,
         *,
         enriched_text: str,
+        alert_mode: bool = False,
+        user_id: str = "",
     ) -> IntentResult:
         """Classifie l'intent — LLM si TESS_AI_ENRICH_INTENT + clé API, sinon heuristique."""
         if self._intent_classifier is not None:
-            return await self._intent_classifier.classify(text, resolved_text=enriched_text)
+            catalog = build_capability_catalog(
+                agent_registry=self.agent_registry,
+                tool_registry=self.tool_registry,
+                connect_service=get_connect_service(),
+                user_id=user_id,
+            )
+            catalog["request_context"] = {
+                "location_hint": enriched_text if "location" in enriched_text.lower() else None,
+                "country": None,
+            }
+            catalog["workflows"] = self.workflow_engine.list_workflows()
+            return await self._intent_classifier.classify(
+                text,
+                resolved_text=enriched_text,
+                capability_catalog=catalog,
+                alert_mode=alert_mode,
+            )
         return self.intent_engine.classify(text, resolved_text=enriched_text)
 
     @staticmethod
@@ -830,6 +1273,7 @@ class TessOrchestrator:
                 "severity": intent_result.severity.value,
                 "suggested_workflow": intent_result.suggested_workflow,
                 "resolved_references": [r.model_dump() for r in resolved_refs],
+                "conversation_answer": intent_result.metadata.get("conversation_answer"),
             },
         )
 
@@ -840,14 +1284,26 @@ class TessOrchestrator:
         tess_ctx: Any,
         enriched_text: str,
         resolved_refs: list,
+        relevant_memory: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         permissions = (
             list(tess_ctx.permissions)
             if tess_ctx is not None
             else list(input_data.context.get("permissions", ["location:read"]))
         )
+        safe_input_context = {
+            key: value
+            for key, value in input_data.context.items()
+        }
+        safe_request_context = safe_input_context.get("request_context")
+        if isinstance(safe_request_context, dict) and "progress_callback" in safe_request_context:
+            safe_input_context["request_context"] = {
+                key: value
+                for key, value in safe_request_context.items()
+                if key != "progress_callback"
+            }
         merged: dict[str, Any] = {
-            **input_data.context,
+            **safe_input_context,
             "session_id": input_data.session_id,
             "user_id": input_data.user_id,
             "domain": intent_result.classified_domain,
@@ -856,6 +1312,7 @@ class TessOrchestrator:
             "text": input_data.text,
             "enriched_text": enriched_text,
             "resolved_references": [r.model_dump() for r in resolved_refs],
+            "relevant_memory": list(relevant_memory or []),
         }
         if tess_ctx and tess_ctx.geo:
             merged["city"] = tess_ctx.geo.city
@@ -867,6 +1324,47 @@ class TessOrchestrator:
         if tess_ctx and tess_ctx.screen.displayed_destination:
             merged["destination"] = tess_ctx.screen.displayed_destination
         return merged
+
+    async def _retrieve_relevant_memory(
+        self,
+        *,
+        user_id: str,
+        query: str,
+        top_k: int = 5,
+    ) -> list[dict[str, Any]]:
+        """Retrieve scoped semantic memory for the LLM context envelope.
+
+        Memory retrieval is advisory: a database/vector outage must be visible
+        in logs but must not turn an otherwise valid chat request into a fake
+        success or an unrelated mission.  The vector store itself remains the
+        configured pgvector store in production; tests may inject an in-memory
+        implementation.
+        """
+        if not query.strip() or not user_id:
+            return []
+        try:
+            results = await self.memory.vector.search(
+                query,
+                namespace=f"tenant:{user_id}",
+                top_k=top_k,
+                min_score=0.35,
+            )
+        except Exception as exc:
+            logger.warning("RAG mémoire indisponible pour la session: %s", exc)
+            return []
+        return [
+            {
+                "id": result.document.id,
+                "content": result.document.content[:2000],
+                "score": round(result.score, 4),
+                "metadata": {
+                    key: value
+                    for key, value in result.document.metadata.items()
+                    if key not in {"content", "embedding"}
+                },
+            }
+            for result in results
+        ]
 
     async def _execute_workflow(
         self,
@@ -898,10 +1396,14 @@ class TessOrchestrator:
             "correlation_id": correlation_id,
             "workflow_id": workflow_id,
             "symptoms": input_data.context.get("symptoms", []),
-            "auto_confirm": input_data.context.get("auto_confirm", False),
+            "auto_confirm": bool(
+                input_data.context.get("auto_confirm", False)
+                or input_data.context.get("confirmation_present", False)
+            ),
         }
         auto_confirm = bool(
             input_data.context.get("auto_confirm")
+            or input_data.context.get("confirmation_present")
             or not intent_result.requires_confirmation
         )
 
@@ -1105,6 +1607,7 @@ class TessOrchestrator:
         phase: OrchestratorPhase,
         correlation_id: str,
         events_emitted: list[str],
+        progress_callback: Any | None = None,
     ) -> None:
         self._phase_log.append(phase)
         event = create_event_envelope(
@@ -1115,6 +1618,10 @@ class TessOrchestrator:
         )
         await self.event_bus.publish(event)
         events_emitted.append(event.event_id)
+        if progress_callback is not None:
+            update = progress_callback(phase.value)
+            if inspect.isawaitable(update):
+                await update
 
 
 def create_tess_core(
@@ -1169,8 +1676,9 @@ def create_tess_core(
         use_emergency_runners=True,
     )
 
-    intent_engine = IntentEngine()
-    intent_classifier = _create_intent_classifier(intent_engine)
+    intent_engine = IntentEngine(agent_registry=registry)
+    intent_classifier = _create_intent_classifier(intent_engine, registry, tools)
+    llm_planner = _create_llm_planner()
 
     return TessOrchestrator(
         agent_registry=registry,
@@ -1190,11 +1698,14 @@ def create_tess_core(
         intent_classifier=intent_classifier,
         workflow_engine=workflow_engine,
         tool_registry=tools,
+        llm_planner=llm_planner,
     )
 
 
 def _create_intent_classifier(
     intent_engine: IntentEngine,
+    agent_registry: AgentRegistry | None = None,
+    tool_registry: InMemoryToolRegistry | None = None,
 ) -> Any | None:
     """Branche toujours la façade AI Gateway.
 
@@ -1211,4 +1722,21 @@ def _create_intent_classifier(
     return IntentClassifierLLM(
         intent_engine=intent_engine,
         llm=create_llm_provider(settings),
+        capability_provider=(
+            lambda: build_capability_catalog(
+                agent_registry=agent_registry,
+                tool_registry=tool_registry,
+            )
+        ),
     )
+
+
+def _create_llm_planner() -> PlanningLLMAgent | None:
+    """Enable LLM planning only when explicitly configured."""
+    from core.intelligence.config import get_ai_settings
+    from core.intelligence.factory import create_llm_provider
+
+    settings = get_ai_settings()
+    if not settings.ai_enrich_plan or not settings.has_llm_credentials():
+        return None
+    return PlanningLLMAgent(llm=create_llm_provider(settings))

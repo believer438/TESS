@@ -34,13 +34,7 @@ dependencies:
 - policy-engine
 - permission-engine
 - audit-agent
-workflows:
-- id: civic_report
-  steps:
-  - triage
-  - collect_facts
-  - service_match
-  - prepare_report
+workflows: []
 capabilities:
 - gouvernement
 - administration
@@ -71,4 +65,3 @@ keywords:
 owner: squad-government
 health_endpoint: /api/v1/agents/government-agent/health
 execution_endpoint: /api/v1/agents/government-agent/execute
-spec_source: agents/specs/government-agent.yaml

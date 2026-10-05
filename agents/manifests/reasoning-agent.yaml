@@ -3,7 +3,7 @@ name: Reasoning Agent
 domain: core
 team: Core / Platform
 squad_id: SQUAD_CORE
-version: 0.2.0
+version: 0.1.0
 description: Raisonnement logique, inférence et résolution de problèmes.
 status: ENABLED
 risk_level: LOW
@@ -17,13 +17,13 @@ scope:
 - reasoning
 can:
 - classifier une intention
-- extraire des entités clés
-- évaluer le niveau d'urgence textuel
-- produire une chaîne de raisonnement
+- extraire des entités
+- évaluer l'urgence
+- produire une analyse structurée
 cannot:
 - exécuter des actions externes
-- contacter des services d'urgence
-- modifier des permissions utilisateur
+- contacter des services
+- modifier des permissions
 dependencies:
 - planning-agent
 workflows: []

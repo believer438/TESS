@@ -4,19 +4,52 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from dotenv import dotenv_values
+
+
+def _file_env() -> dict[str, str]:
+    """Charge les fichiers `.env` modulaires sans écraser l'environnement.
+
+    Les settings Pydantic chargent déjà ces fichiers, mais ce module utilise
+    des dataclasses pour rester indépendant. Sans cette lecture, DATABASE_URL
+    était ignorée et le runtime retombait silencieusement sur localhost.
+    """
+    root = Path(__file__).resolve().parents[2]
+    values: dict[str, str] = {}
+    for name in (".env", ".env.database"):
+        path = root / name
+        if path.is_file():
+            values.update({key: value for key, value in dotenv_values(path).items() if value is not None})
+    return values
+
+
+_DOTENV_VALUES = _file_env()
 
 
 def _env(key: str, default: str | None = None) -> str | None:
-    return os.environ.get(key, default)
+    return os.environ.get(key, _DOTENV_VALUES.get(key, default))
+
+
+def _database_url_part(part: str, fallback: str) -> str:
+    """Expose accurate diagnostics when DATABASE_URL is the source of truth."""
+    raw = _env("DATABASE_URL")
+    if not raw:
+        return fallback
+    parsed = urlsplit(raw.replace("postgres://", "postgresql://", 1))
+    value = getattr(parsed, part, None)
+    return str(value) if value not in (None, "") else fallback
 
 
 @dataclass(frozen=True, slots=True)
 class DatabaseSettings:
     """Paramètres de connexion PostgreSQL async."""
 
-    host: str = field(default_factory=lambda: _env("TESS_DB_HOST", "localhost") or "localhost")
-    port: int = field(default_factory=lambda: int(_env("TESS_DB_PORT", "5432") or "5432"))
-    name: str = field(default_factory=lambda: _env("TESS_DB_NAME", "tess") or "tess")
+    host: str = field(default_factory=lambda: _env("TESS_DB_HOST") or _database_url_part("hostname", "localhost"))
+    port: int = field(default_factory=lambda: int(_env("TESS_DB_PORT") or _database_url_part("port", "5432")))
+    name: str = field(default_factory=lambda: _env("TESS_DB_NAME") or _database_url_part("path", "/tess").lstrip("/") or "tess")
     user: str = field(default_factory=lambda: _env("TESS_DB_USER", "tess") or "tess")
     password: str = field(default_factory=lambda: _env("TESS_DB_PASSWORD", "") or "")
     echo: bool = field(

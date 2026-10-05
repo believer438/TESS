@@ -1,4 +1,9 @@
-"""Connecteur urgence — services d'urgence locaux Goma (MOCK)."""
+"""Connecteur urgence.
+
+The local catalogue is read-only development data.  No emergency provider is
+configured in this workspace, so outbound reporting/dispatch is deliberately
+rejected instead of being represented as a successful mock call.
+"""
 
 from __future__ import annotations
 
@@ -51,17 +56,17 @@ class EmergencyMockProvider(Provider):
                 provider_id=self.provider_id,
                 provider_role=self.role,
                 mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.SUCCESS,
-                verified=True,
+                status=ConnectorStatus.UNAVAILABLE,
+                verified=False,
                 operation=operation,
                 data={
-                    "incident_reference": "inc_mock_001",
                     "incident_type": params.get("incident_type"),
                     "location": params.get("location"),
-                    "status": "REPORTED_MOCK",
+                    "status": "NOT_EXECUTED",
                     "priority": params.get("priority", "P0"),
                 },
-                warning="incident simulé — aucun service réel contacté en Phase 0",
+                error_code="EXTERNAL_PROVIDER_NOT_CONFIGURED",
+                warning="aucun service d'urgence réel configuré; aucun contact n'a été effectué",
             )
         if operation == "get_incident_status":
             return ConnectorResult(
@@ -69,13 +74,14 @@ class EmergencyMockProvider(Provider):
                 provider_id=self.provider_id,
                 provider_role=self.role,
                 mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.SUCCESS,
-                verified=True,
+                status=ConnectorStatus.UNAVAILABLE,
+                verified=False,
                 operation=operation,
                 data={
                     "incident_reference": params.get("incident_reference"),
-                    "status": "ACKNOWLEDGED_MOCK",
+                    "status": "UNKNOWN_NOT_EXECUTED",
                 },
+                error_code="EXTERNAL_PROVIDER_NOT_CONFIGURED",
             )
         if operation == "dispatch":
             return ConnectorResult(
@@ -83,15 +89,16 @@ class EmergencyMockProvider(Provider):
                 provider_id=self.provider_id,
                 provider_role=self.role,
                 mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.SUCCESS,
-                verified=True,
+                status=ConnectorStatus.UNAVAILABLE,
+                verified=False,
                 operation=operation,
                 data={
-                    "dispatch_reference": "disp_mock_001",
                     "service_id": params.get("service_id"),
                     "eta_minutes": None,
-                    "status": "DISPATCHED_MOCK",
+                    "status": "NOT_EXECUTED",
                 },
+                error_code="EXTERNAL_PROVIDER_NOT_CONFIGURED",
+                warning="aucun service d'urgence réel configuré; aucun dispatch n'a été effectué",
             )
         return ConnectorResult(
             connector_id="emergency",
@@ -117,7 +124,7 @@ class EmergencyLocalFallbackProvider(Provider):
         return ProviderRole.FALLBACK
 
     def execute(self, operation: str, params: dict[str, Any]) -> ConnectorResult:
-        if operation in ("list_services", "report_incident"):
+        if operation == "list_services":
             return ConnectorResult(
                 connector_id="emergency",
                 provider_id=self.provider_id,
@@ -131,6 +138,22 @@ class EmergencyLocalFallbackProvider(Provider):
                     "offline_mode": True,
                     "note": "cache local Goma — synchronisation différée",
                 },
+            )
+        if operation == "report_incident":
+            return ConnectorResult(
+                connector_id="emergency",
+                provider_id=self.provider_id,
+                provider_role=self.role,
+                mode=IntegrationMode.MOCK,
+                status=ConnectorStatus.UNAVAILABLE,
+                verified=False,
+                operation=operation,
+                data={
+                    "status": "NOT_EXECUTED",
+                    "offline_mode": True,
+                },
+                error_code="EXTERNAL_PROVIDER_NOT_CONFIGURED",
+                warning="cache local uniquement; aucun service réel contacté",
             )
         return ConnectorResult(
             connector_id="emergency",

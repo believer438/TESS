@@ -18,9 +18,14 @@ from core.intelligence.factory import (
     get_intelligence_capabilities,
 )
 from core.intelligence.gateway import create_ai_gateway
+from core.intelligence.providers.llm_gateway import LLMGateway
+from core.intelligence.base import LLMProvider
+from core.intelligence.types import LLMMessage, LLMResponse
 from core.intelligence.providers.heuristic import HeuristicLLMProvider
 from core.memory.vector_store import InMemoryVectorStore, VectorDocument, create_vector_store
 from core.types.common import RiskLevel
+from core.registry.agent_registry import AgentDefinition, AgentRegistry
+from core.intent.engine import IntentEngine
 
 
 @pytest.fixture
@@ -29,12 +34,64 @@ def heuristic_settings() -> AISettings:
 
 
 class TestProviderFactory:
+    def test_groq_uses_openai_compatible_provider(self) -> None:
+        settings = AISettings(
+            ai_provider=AIProviderName.GROQ,
+            ai_api_key="test-key",
+            ai_base_url="https://api.groq.com/openai/v1",
+        )
+        provider = create_llm_provider(settings)
+        assert provider.provider_name == "groq"
+
     def test_fallback_without_api_key(self, heuristic_settings: AISettings) -> None:
         llm = create_llm_provider(heuristic_settings)
         assert isinstance(llm, HeuristicLLMProvider)
         caps = get_intelligence_capabilities(heuristic_settings)
         assert caps.fallback_mode is True
         assert caps.llm_available is False
+
+    @pytest.mark.asyncio
+    async def test_llm_gateway_fails_over_to_secondary_provider(self) -> None:
+        class Down(LLMProvider):
+            @property
+            def provider_name(self) -> str:
+                return "openrouter"
+
+            async def complete(self, messages, **kwargs):
+                raise RuntimeError("primary unavailable")
+
+        class Up(LLMProvider):
+            @property
+            def provider_name(self) -> str:
+                return "groq"
+
+            async def complete(self, messages, **kwargs):
+                return LLMResponse(content="ok", model="fallback", provider="groq")
+
+        result = await LLMGateway(Down(), Up()).complete(
+            [LLMMessage(role="user", content="bonjour")]
+        )
+        assert result.provider == "groq"
+        assert result.fallback is False
+
+    @pytest.mark.asyncio
+    async def test_llm_gateway_health_reflects_total_provider_failure(self) -> None:
+        class Down(LLMProvider):
+            @property
+            def provider_name(self) -> str:
+                return "provider"
+
+            async def complete(self, messages, **kwargs):
+                raise RuntimeError("quota exhausted")
+
+        gateway = LLMGateway(Down(), Down())
+        assert gateway.runtime_status == "UNKNOWN"
+        response = await gateway.complete([LLMMessage(role="user", content="bonjour")])
+        assert response.fallback is True
+        snapshot = gateway.health_snapshot()
+        assert snapshot["status"] == "DEGRADED"
+        assert snapshot["provider"] == "unavailable"
+        assert "quota exhausted" in (snapshot["last_error"] or "")
 
     @pytest.mark.asyncio
     async def test_heuristic_llm_complete(self, heuristic_settings: AISettings) -> None:
@@ -59,6 +116,124 @@ class TestProviderFactory:
 
 
 class TestIntentClassifierLLM:
+    def test_registered_agent_keyword_is_routable_without_core_edit(self) -> None:
+        class Plugin:
+            definition = AgentDefinition(
+                agent_id="weather-agent",
+                name="Weather",
+                supported_domains=["weather"],
+                keywords=["météo"],
+            )
+
+        engine = IntentClassifierLLM(
+            intent_engine=IntentEngine(agent_registry=AgentRegistry([Plugin()])),
+            llm=HeuristicLLMProvider(),
+        )
+        result = engine.classify_heuristic("Donne-moi la météo")
+        assert result.classified_domain == "weather"
+        assert result.intent_type == "weather_request"
+        assert result.required_agents == ["weather-agent"]
+
+    @pytest.mark.asyncio
+    async def test_casual_conversation_cannot_become_a_mission(self) -> None:
+        class HallucinatingLLM:
+            async def complete_json(self, messages):
+                from core.intelligence.types import LLMResponse
+
+                return LLMResponse(
+                    content='{"intent_type":"report_emergency","domain":"emergency","risk_level":"CRITICAL"}',
+                    model="test",
+                    provider="test",
+                    structured={
+                        "intent_type": "report_emergency",
+                        "domain": "emergency",
+                        "risk_level": "CRITICAL",
+                    },
+                )
+
+        classifier = IntentClassifierLLM(llm=HallucinatingLLM())
+        result = await classifier.classify("salut, comment ça va ?")
+        assert result.intent_type == "general_query"
+        assert result.classified_domain == "general"
+        assert result.risk_level == RiskLevel.LOW
+
+    @pytest.mark.asyncio
+    async def test_novel_non_keyword_situation_reaches_llm(self) -> None:
+        class CountingLLM:
+            def __init__(self):
+                self.calls = 0
+
+            async def complete_json(self, messages):
+                self.calls += 1
+                from core.intelligence.types import LLMResponse
+
+                return LLMResponse(
+                    content="{}",
+                    model="test",
+                    provider="test",
+                    structured={
+                        "intent_type": "clarification_required",
+                        "domain": "safety",
+                        "risk_level": "HIGH",
+                        "action_requested": False,
+                        "needs_clarification": True,
+                        "missing_information": ["location"],
+                    },
+                )
+
+        llm = CountingLLM()
+        result = await IntentClassifierLLM(llm=llm).classify(
+            "Il y a une odeur étrange et je ne sais pas d'où elle vient"
+        )
+        assert llm.calls == 1
+        assert result.intent_type == "clarification_required"
+
+    @pytest.mark.asyncio
+    async def test_capability_question_cannot_become_a_mission(self) -> None:
+        class HallucinatingLLM:
+            async def complete_json(self, messages):
+                from core.intelligence.types import LLMResponse
+
+                return LLMResponse(
+                    content="{}",
+                    model="test",
+                    provider="test",
+                    structured={
+                        "intent_type": "report_incident",
+                        "domain": "emergency",
+                        "risk_level": "CRITICAL",
+                    },
+                )
+
+        classifier = IntentClassifierLLM(llm=HallucinatingLLM())
+        result = await classifier.classify("qu'est-ce que tu peux faire concrètement ?")
+        assert result.intent_type == "general_query"
+        assert result.classified_domain == "general"
+        assert result.risk_level == RiskLevel.LOW
+
+    @pytest.mark.asyncio
+    async def test_llm_cannot_downgrade_operational_request_to_general_query(self) -> None:
+        class ContradictoryLLM:
+            async def complete_json(self, messages):
+                return LLMResponse(
+                    content="{}",
+                    model="test",
+                    provider="test",
+                    structured={
+                        "intent_type": "general_query",
+                        "domain": "commerce",
+                        "risk_level": "LOW",
+                        "action_requested": True,
+                        "conversation_answer": "Quel type de sac recherchez-vous ?",
+                    },
+                )
+
+        result = await IntentClassifierLLM(llm=ContradictoryLLM()).classify("cherche un sac")
+        assert result.intent_type == "commerce_search"
+        assert result.classified_domain == "commerce"
+        assert result.required_agents == ["commerce-orchestrator"]
+        assert result.action_requested is True
+
     @pytest.mark.asyncio
     async def test_enriches_fire_intent(self, heuristic_settings: AISettings) -> None:
         classifier = IntentClassifierLLM(llm=create_llm_provider(heuristic_settings))
@@ -66,6 +241,95 @@ class TestIntentClassifierLLM:
         assert result.intent_type == "report_emergency"
         assert result.risk_level == RiskLevel.CRITICAL
         assert result.metadata.get("llm_enriched") is True
+
+    @pytest.mark.asyncio
+    async def test_action_capability_question_does_not_trigger_agent(self) -> None:
+        classifier = IntentClassifierLLM(llm=HeuristicLLMProvider())
+        result = await classifier.classify("Est-ce qu'on peut appeler la police ?")
+        assert result.intent_type == "general_query"
+        assert result.classified_domain == "general"
+        assert result.required_agents == []
+        assert result.suggested_workflow is None
+        assert result.metadata.get("informational_question") is True
+
+    @pytest.mark.asyncio
+    async def test_explanation_follow_up_stays_conversational(self) -> None:
+        classifier = IntentClassifierLLM(llm=HeuristicLLMProvider())
+        for text in ("a bon pourquoi", "ah bon pourquoi", "pourquoi ?", "mais pourquoi donc ?"):
+            result = await classifier.classify(text)
+            assert result.intent_type == "general_query"
+            assert result.required_agents == []
+            assert result.action_requested is False
+
+    @pytest.mark.asyncio
+    async def test_incomplete_report_requests_details_without_mission(self) -> None:
+        classifier = IntentClassifierLLM(llm=HeuristicLLMProvider())
+        result = await classifier.classify("Je veux signaler quelque chose")
+        assert result.intent_type == "clarification_required"
+        assert result.required_agents == []
+        assert result.suggested_workflow is None
+        assert result.metadata.get("dialogue_state") == "awaiting_report_details"
+        assert "description" in result.missing_information
+
+    @pytest.mark.asyncio
+    async def test_safety_disclosure_keeps_concrete_intake_state(self) -> None:
+        classifier = IntentClassifierLLM(llm=HeuristicLLMProvider())
+        result = await classifier.classify(
+            "Il y a une personne derrière ma maison, je ne sais pas qui c'est"
+        )
+        assert result.intent_type == "clarification_required"
+        assert result.classified_domain == "safety"
+        assert result.metadata.get("dialogue_state") == "safety_intake"
+        assert {"location", "danger_immediate", "people_affected", "requested_action"}.issubset(
+            set(result.missing_information)
+        )
+
+    @pytest.mark.asyncio
+    async def test_alert_mode_never_becomes_normal_conversation(self) -> None:
+        classifier = IntentClassifierLLM(llm=HeuristicLLMProvider())
+        greeting = await classifier.classify("salut", alert_mode=True)
+        assert greeting.intent_type == "general_query"
+        assert greeting.metadata.get("conversation_only") is True
+
+        for text in ("Il y a un incendie chez moi", "Je veux signaler un problème"):
+            result = await classifier.classify(text, alert_mode=True)
+            assert result.intent_type == "clarification_required"
+            assert result.required_agents == []
+            assert result.metadata.get("alert_mode") is True
+            assert result.metadata.get("dialogue_state") == "alert_intake"
+            assert result.metadata.get("document_type") == "alert_report"
+
+    @pytest.mark.asyncio
+    async def test_emergency_information_request_does_not_start_workflow(self) -> None:
+        classifier = IntentClassifierLLM(llm=HeuristicLLMProvider())
+        result = await classifier.classify(
+            "Il y a un incendie à Goma, je veux seulement savoir quoi faire"
+        )
+        assert result.intent_type == "general_query"
+        assert result.required_agents == []
+        assert result.suggested_workflow is None
+        assert result.metadata.get("informational_request") is True
+
+    @pytest.mark.asyncio
+    async def test_sensitive_call_requires_location_and_confirmation(self) -> None:
+        classifier = IntentClassifierLLM(llm=HeuristicLLMProvider())
+        result = await classifier.classify("Appelle la police maintenant")
+        assert result.intent_type == "clarification_required"
+        assert result.required_agents == []
+        assert result.suggested_workflow is None
+        assert result.requires_confirmation is True
+        assert "country" in result.missing_information
+        assert "explicit_confirmation" in result.missing_information
+
+    @pytest.mark.asyncio
+    async def test_sensitive_call_follow_up_recognizes_country_city_and_confirmation(self) -> None:
+        classifier = IntentClassifierLLM(llm=HeuristicLLMProvider())
+        result = await classifier.classify(
+            "Appelle la police maintenant\nPrécisions utilisateur : RDC, Goma, je confirme"
+        )
+        assert result.intent_type != "clarification_required"
+        assert result.action_requested is True
+        assert result.requires_confirmation is True
 
 
 class TestReasoningAndPlanning:

@@ -135,6 +135,16 @@ _OPERATION_META: dict[str, dict[str, Any]] = {
         "risk_level": RiskLevel.HIGH,
         "confirmation_required": True,
     },
+    "manual_payment_options": {
+        "permissions": ["payments:read"],
+        "risk_level": RiskLevel.LOW,
+        "confirmation_required": False,
+    },
+    "get_manual_payment": {
+        "permissions": ["payments:read"],
+        "risk_level": RiskLevel.LOW,
+        "confirmation_required": False,
+    },
     "submit_request": {
         "permissions": ["government:submit"],
         "risk_level": RiskLevel.HIGH,
@@ -456,8 +466,6 @@ def register_domain_agent_tools(registry: InMemoryToolRegistry) -> int:
 
     registered = 0
     for domain_tool in DEFAULT_TOOLS:
-        if registry.get(domain_tool.tool_id) is not None:
-            continue
         binding = None
         connector_binding = _DOMAIN_TOOL_BINDINGS.get(domain_tool.tool_id)
         if connector_binding:
@@ -465,6 +473,13 @@ def register_domain_agent_tools(registry: InMemoryToolRegistry) -> int:
                 connector_id=connector_binding[0],
                 operation=connector_binding[1],
             )
+        # Domain contracts are more specific than the generic connector
+        # manifest (notably commerce:read vs ecommerce:read).  Replace the
+        # generic registration when a domain contract exists.
+        if registry.get(domain_tool.tool_id) is not None:
+            if binding is None:
+                continue
+            registry.unregister(domain_tool.tool_id)
         registry.register(_domain_tool_to_core(domain_tool), binding)
         registered += 1
     return registered

@@ -1,0 +1,55 @@
+id: follow-up-agent
+name: FollowUpAgent
+domain: followups
+team: Transverse
+squad_id: SQUAD_TRANSVERSE
+version: 0.1.0
+description: Suit une mission ou une tâche et réagit à son événement de fin.
+status: ENABLED
+risk_level: LOW
+permissions:
+- followups:read
+- followups:create
+- followups:manage
+tools:
+- follow_up.create
+- follow_up.list
+- follow_up.cancel
+scope:
+- follow_up
+- tasks
+can:
+- créer un suivi corrélé à une mission ou une tâche
+- retourner l'état déclenché par un événement
+cannot:
+- inventer la fin d'un traitement
+- interroger directement une intégration externe
+dependencies:
+- policy-engine
+- permission-engine
+- audit-agent
+workflows: []
+capabilities:
+- préviens-moi quand
+- préviens moi quand
+- suis cette tâche
+- tiens-moi au courant
+- suivi
+- follow-up
+priority_handling:
+- P0
+- P1
+- P2
+- P3
+- P4
+has_mini_orchestrator: false
+keywords:
+- préviens-moi quand
+- préviens moi quand
+- suis cette tâche
+- tiens-moi au courant
+- suivi
+- follow-up
+owner: squad-followups
+health_endpoint: /api/v1/agents/follow-up-agent/health
+execution_endpoint: /api/v1/agents/follow-up-agent/execute

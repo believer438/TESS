@@ -11,6 +11,7 @@ from agents.emergency.emergency_agent import EmergencyOrchestratorContext
 from agents.emergency.workflows.fire_incident import run_fire_incident_workflow
 from agents.emergency.workflows.medical_emergency import run_medical_emergency_workflow
 from core.events.bus import AsyncEventBus
+from core.config.settings import PlatformSettings
 from core.registry.tool_registry import (
     InMemoryToolRegistry,
     resolve_workflow_tool_id,
@@ -156,6 +157,11 @@ def create_registry_agent_handler(
     """
     stub_fallback = fallback or WorkflowEngine._default_agent_handler  # type: ignore[attr-defined]
     tools = tool_registry
+    platform_settings = PlatformSettings()
+    production_fail_closed = (
+        str(platform_settings.external_mode).upper() == "PRODUCTION"
+        and not platform_settings.allow_mock_connectors
+    )
 
     def handler(agent_id: str, action: str, ctx: dict[str, Any]) -> dict[str, Any]:
         ctx = _normalize_workflow_context(ctx)
@@ -197,6 +203,17 @@ def create_registry_agent_handler(
 
         plugin = registry.get(agent_id)
         if plugin is None:
+            if production_fail_closed:
+                return {
+                    "agent": agent_id,
+                    "action": action,
+                    "status": "UNAVAILABLE",
+                    "executed": False,
+                    "verified": False,
+                    "available_for_real_execution": False,
+                    "error_code": "AGENT_IMPLEMENTATION_UNAVAILABLE",
+                    "error": f"Aucune implémentation réelle enregistrée pour {agent_id}.",
+                }
             return stub_fallback(agent_id, action, ctx)
 
         bind_tool_registry = getattr(plugin, "bind_tool_registry", None)
@@ -225,12 +242,23 @@ def create_registry_agent_handler(
             loop.close()
 
         output: dict[str, Any] = dict(result.output or {})
+        if production_fail_closed and (
+            output.get("stub") is True
+            or output.get("mock") is True
+            or str(output.get("mode", "")).upper() in {"MOCK", "SIMULATED", "LOCAL_SIMULATION"}
+        ):
+            return {
+                "agent": agent_id,
+                "action": action,
+                "status": "UNAVAILABLE",
+                "executed": False,
+                "verified": False,
+                "available_for_real_execution": False,
+                "error_code": "AGENT_STUB_DISABLED_IN_PRODUCTION",
+                "error": f"L'agent {agent_id} ne possède pas d'exécution réelle disponible.",
+            }
         if result.status == "REJECTED":
             raise RuntimeError(result.message or f"Agent {agent_id} a rejeté {action}")
-
-        stub_output = stub_fallback(agent_id, action, ctx)
-        for key, value in stub_output.items():
-            output.setdefault(key, value)
 
         if action == "assess_risk" and "risk_level" in output and "level" not in output:
             output["level"] = output["risk_level"]
@@ -261,6 +289,11 @@ def create_emergency_workflow_handler(
         tool_registry=tool_registry,
         event_bus=event_bus,
     )
+    platform_settings = PlatformSettings()
+    production_fail_closed = (
+        str(platform_settings.external_mode).upper() == "PRODUCTION"
+        and not platform_settings.allow_mock_connectors
+    )
     _runner_cache: dict[str, dict[str, Any]] = {}
 
     def handler(agent_id: str, action: str, ctx: dict[str, Any]) -> dict[str, Any]:
@@ -269,6 +302,32 @@ def create_emergency_workflow_handler(
         cache_key = f"{ctx.get('correlation_id', 'default')}:{workflow_id}"
 
         if workflow_id in EMERGENCY_WORKFLOW_IDS:
+            if not bool(
+                ctx.get("confirmation_present")
+                or ctx.get("confirmed")
+                or ctx.get("auto_confirm")
+            ):
+                return {
+                    "agent": agent_id,
+                    "action": action,
+                    "status": "WAITING_APPROVAL",
+                    "executed": False,
+                    "verified": False,
+                    "requires_confirmation": True,
+                    "error": "Confirmation explicite requise avant tout traitement d'urgence.",
+                }
+            if production_fail_closed:
+                return {
+                    "agent": agent_id,
+                    "action": action,
+                    "status": "UNAVAILABLE",
+                    "executed": False,
+                    "verified": False,
+                    "available_for_real_execution": False,
+                    "error_code": "EMERGENCY_CONNECTOR_UNAVAILABLE",
+                    "error": "Aucun connecteur d'urgence réel n'est configuré en production.",
+                    "mode": "PRODUCTION",
+                }
             steps = ctx.setdefault("steps", {})
 
             if cache_key not in _runner_cache:

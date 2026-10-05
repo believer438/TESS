@@ -29,25 +29,18 @@ class IntentEngine:
     type, domaine, risque, gravité, agents requis, workflow suggéré.
     """
 
-    WORKFLOW_FILES = (
-        "fire_incident",
-        "medical_emergency",
-        "traffic_query",
-        "abuse_report",
-        "navigation",
-        "home_automation",
-        "banking_query",
-    )
-
     DOMAIN_AGENTS: dict[str, list[str]] = {
         "emergency": ["fire-agent", "emergency-agent", "location-agent"],
         "medical": ["medical-agent", "location-agent", "emergency-agent"],
         "traffic": ["traffic-agent", "location-agent", "mapping-agent"],
         "legal": ["legal-agent", "security-agent", "audit-agent"],
         "mapping": ["location-agent", "mapping-agent", "traffic-agent"],
+        "local_knowledge": ["local-knowledge-agent"],
         "home": ["home-agent", "security-agent"],
         "banking": ["banking-agent", "security-agent", "audit-agent"],
         "commerce": ["commerce-orchestrator"],
+        "followups": ["follow-up-agent"],
+        "reminders": ["reminder-agent"],
         "general": ["supervisor-agent"],
     }
 
@@ -66,23 +59,55 @@ class IntentEngine:
             "note", "avis", "étoile", "rating", "reviews",
             "catégorie", "marque",
         ),
-        "find_place": ("trouve", "cherche", "où", "ou est"),
+        # Une action explicite doit primer sur un nom de ville fourni comme
+        # précision (« appelle la police — RDC, Goma »).
         "call_contact": ("appelle", "appeler", "téléphone", "telephone"),
+        "local_place_query": (
+            "goma", "katindo", "himbi", "nyiragongo", "grand marché",
+            "marché central", "hôpital général", "hopital general",
+        ),
+        "find_place": ("trouve", "cherche", "où", "ou est"),
+        "follow_up_create": ("préviens-moi quand", "préviens moi quand", "suis cette tâche", "tiens-moi au courant", "suivi", "follow-up"),
+        "reminder_create": ("rappelle-moi", "rappelle moi", "souviens-moi", "souviens moi", "reminder", "rappel"),
     }
 
-    def __init__(self, workflows_dir: Path | None = None) -> None:
+    def __init__(self, workflows_dir: Path | None = None, agent_registry: object | None = None) -> None:
         root = Path(__file__).resolve().parents[2]
         self.workflows_dir = workflows_dir or (root / "workflows")
+        self.agent_registry = agent_registry
+        self.domain_agents = self._build_domain_agents(agent_registry)
         self._triggers = self._load_triggers()
+
+    def _build_domain_agents(self, agent_registry: object | None) -> dict[str, list[str]]:
+        """Construit le routage depuis le registre actif.
+
+        ``DOMAIN_AGENTS`` reste uniquement un fallback de compatibilité pour
+        les tests ou les intégrations qui créent IntentEngine sans bootstrap.
+        En production, le registre démarré est la source de vérité.
+        """
+        if agent_registry is None:
+            return {domain: list(agent_ids) for domain, agent_ids in self.DOMAIN_AGENTS.items()}
+        list_definitions = getattr(agent_registry, "list_definitions", None)
+        if not callable(list_definitions):
+            return {domain: list(agent_ids) for domain, agent_ids in self.DOMAIN_AGENTS.items()}
+        dynamic: dict[str, list[str]] = {}
+        for definition in list_definitions():
+            agent_id = str(getattr(definition, "agent_id", ""))
+            for domain in getattr(definition, "supported_domains", []) or []:
+                dynamic.setdefault(str(domain), []).append(agent_id)
+        for domain, agent_ids in self.DOMAIN_AGENTS.items():
+            dynamic.setdefault(domain, list(agent_ids))
+        return {domain: list(dict.fromkeys(agent_ids)) for domain, agent_ids in dynamic.items()}
 
     def _load_triggers(self) -> list[WorkflowTrigger]:
         triggers: list[WorkflowTrigger] = []
-        for name in self.WORKFLOW_FILES:
-            path = self.workflows_dir / f"{name}.yaml"
-            if not path.exists():
-                continue
+        # Les workflows déclarés dans ``workflows/`` sont découverts sans
+        # modifier le Core à chaque ajout d'un scénario plug-and-play.
+        for path in sorted(self.workflows_dir.glob("*.yaml")):
             with path.open(encoding="utf-8") as f:
                 data = yaml.safe_load(f)
+            if not isinstance(data, dict) or not data.get("id"):
+                continue
             agents = tuple(a["id"] for a in data.get("agents", []))
             kw = data.get("triggers", {}).get("keywords", [])
             risk = RiskLevel[data.get("triggers", {}).get("risk_level", "LOW")]
@@ -102,16 +127,27 @@ class IntentEngine:
         source = (resolved_text or text).lower()
         raw_lower = text.lower()
 
-        workflow_match = self._match_workflow(source)
         intent_type = self._detect_intent_type(source)
-        domain = workflow_match.domain if workflow_match else self._infer_domain(intent_type)
+        dynamic_domain = self._dynamic_domain_for_text(source)
+        # Les repères connus de Goma doivent être traités par la connaissance
+        # locale avant le workflow navigation, dont le mot générique « où »
+        # pourrait sinon détourner la requête vers un geocode externe.
+        workflow_match = (
+            None
+            if intent_type == "local_place_query"
+            else self._match_workflow(source)
+        )
+        domain = workflow_match.domain if workflow_match else dynamic_domain or self._infer_domain(intent_type)
+        if intent_type == "general_query" and dynamic_domain:
+            intent_type = f"{dynamic_domain}_request"
         risk = workflow_match.risk_level if workflow_match else self._infer_risk(source)
         severity = self._risk_to_severity(risk, domain)
-        agents = list(workflow_match.agents) if workflow_match else self.DOMAIN_AGENTS.get(domain, ["supervisor-agent"])
+        agents = list(workflow_match.agents) if workflow_match else self.domain_agents.get(domain, ["supervisor-agent"])
         location_required = self._needs_location(intent_type, source)
         requires_confirmation = risk in (RiskLevel.HIGH, RiskLevel.CRITICAL) or intent_type in (
             "banking_query",
             "home_control",
+            "call_contact",
         )
 
         confidence = 0.92 if workflow_match else 0.65
@@ -127,6 +163,9 @@ class IntentEngine:
             risk_level=risk,
             severity=severity,
             requires_confirmation=requires_confirmation,
+            action_requested=intent_type != "general_query",
+            requested_action=None if intent_type == "general_query" else intent_type,
+            missing_information=["location"] if location_required else [],
             location_required=location_required,
             required_agents=agents,
             suggested_workflow=workflow_match.workflow_id if workflow_match else None,
@@ -156,6 +195,25 @@ class IntentEngine:
             return "call_contact"
         return "general_query"
 
+    def _dynamic_domain_for_text(self, text: str) -> str | None:
+        """Retourne le domaine d'un agent déclaré dans le registre actif."""
+        if self.agent_registry is None:
+            return None
+        list_definitions = getattr(self.agent_registry, "list_definitions", None)
+        if not callable(list_definitions):
+            return None
+        matches: list[tuple[int, str]] = []
+        normalized = text.casefold()
+        for definition in list_definitions():
+            keywords = [str(value).casefold() for value in getattr(definition, "keywords", []) or []]
+            domains = [str(value) for value in getattr(definition, "supported_domains", []) or []]
+            score = sum(1 for keyword in keywords if keyword and keyword in normalized)
+            if score and domains:
+                matches.append((score, domains[0]))
+        if not matches:
+            return None
+        return max(matches, key=lambda item: item[0])[1]
+
     @staticmethod
     def _infer_domain(intent_type: str) -> str:
         mapping = {
@@ -168,7 +226,10 @@ class IntentEngine:
             "banking_query": "banking",
             "commerce_search": "commerce",
             "find_place": "mapping",
+            "local_place_query": "local_knowledge",
             "call_contact": "communication",
+            "follow_up_create": "followups",
+            "reminder_create": "reminders",
         }
         return mapping.get(intent_type, "general")
 

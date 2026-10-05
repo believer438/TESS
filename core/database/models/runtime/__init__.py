@@ -95,6 +95,57 @@ class TaskRun(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     error: Mapped[str | None] = mapped_column(Text)
 
 
+class FollowUpRecord(Base, TimestampMixin):
+    """Suivi durable corrélé à une mission ou une tâche."""
+
+    __tablename__ = "follow_ups"
+    __table_args__ = {"schema": SCHEMA_CORE}
+
+    follow_up_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    mission_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    task_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    watch_events: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    triggered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_event_id: Mapped[str | None] = mapped_column(String(128))
+    last_event_type: Mapped[str | None] = mapped_column(String(128))
+    result: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+
+
+class NotificationRecord(Base):
+    """Notification in-app durable, sans prétendre à un provider externe."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint("user_id", "source_event_id", name="uq_core_notification_source_event"),
+        {"schema": SCHEMA_CORE},
+    )
+
+    notification_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_event_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="UNREAD")
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    metadata_json: Mapped[dict] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+
+
+class UserPreferenceRecord(Base):
+    """Préférence explicitement autorisée, isolée par utilisateur."""
+
+    __tablename__ = "user_preferences"
+    __table_args__ = {"schema": SCHEMA_CORE}
+
+    user_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    preference_key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class OutboxEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "outbox_events"
     __table_args__ = {"schema": SCHEMA_CORE}

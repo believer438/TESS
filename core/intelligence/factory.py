@@ -25,13 +25,45 @@ from core.intelligence.providers.heuristic import (
     StubTTSProvider,
 )
 from core.intelligence.providers.openai_provider import OpenAIEmbeddingProvider, OpenAILLMProvider
+from core.intelligence.providers.llm_gateway import LLMGateway
 
 
 def create_llm_provider(settings: AISettings | None = None) -> LLMProvider:
     cfg = settings or get_ai_settings()
     provider = cfg.effective_provider()
-    if provider == AIProviderName.OPENAI:
-        return OpenAILLMProvider(cfg)
+    if provider == AIProviderName.OPENROUTER:
+        primary = OpenAILLMProvider(
+            cfg,
+            provider_name="openrouter",
+            api_key=cfg.openrouter_api_key or cfg.ai_api_key,
+            base_url=cfg.openrouter_base_url,
+            model=cfg.openrouter_model,
+            fallback_to_heuristic=False,
+        )
+        groq_key = cfg.groq_api_key or cfg.ai_api_key
+        fallback = (
+            OpenAILLMProvider(
+                cfg,
+                provider_name="groq",
+                api_key=groq_key,
+                base_url=cfg.groq_base_url,
+                model=cfg.groq_model,
+                fallback_to_heuristic=False,
+            )
+            if groq_key
+            else None
+        )
+        return LLMGateway(primary, fallback)
+    if provider in {AIProviderName.OPENAI, AIProviderName.GROQ}:
+        if provider == AIProviderName.GROQ:
+            return OpenAILLMProvider(
+                cfg,
+                provider_name=provider.value,
+                api_key=cfg.groq_api_key or cfg.ai_api_key,
+                base_url=cfg.groq_base_url if cfg.groq_api_key else cfg.ai_base_url,
+                model=cfg.groq_model if cfg.groq_api_key else cfg.ai_model,
+            )
+        return OpenAILLMProvider(cfg, provider_name=provider.value)
     if provider == AIProviderName.AZURE_OPENAI:
         return AzureOpenAILLMProvider(cfg)
     if provider == AIProviderName.ANTHROPIC:
@@ -42,6 +74,14 @@ def create_llm_provider(settings: AISettings | None = None) -> LLMProvider:
 def create_embedding_provider(settings: AISettings | None = None) -> EmbeddingProvider:
     cfg = settings or get_ai_settings()
     provider = cfg.effective_provider()
+    if provider == AIProviderName.OPENROUTER:
+        return OpenAIEmbeddingProvider(
+            cfg,
+            provider_name="openrouter",
+            api_key=cfg.openrouter_api_key or cfg.ai_api_key,
+            base_url=cfg.openrouter_base_url,
+            model=cfg.openrouter_embedding_model,
+        )
     if provider == AIProviderName.OPENAI:
         return OpenAIEmbeddingProvider(cfg)
     if provider == AIProviderName.AZURE_OPENAI:
@@ -69,7 +109,7 @@ def get_intelligence_capabilities(settings: AISettings | None = None) -> Intelli
     tts = create_tts_provider()
     return IntelligenceCapabilities(
         llm_available=not fallback,
-        embedding_available=not fallback and effective != AIProviderName.ANTHROPIC,
+        embedding_available=not embed.provider_name == "heuristic" and not fallback,
         stt_available=False,
         tts_available=False,
         llm_provider=llm.provider_name,

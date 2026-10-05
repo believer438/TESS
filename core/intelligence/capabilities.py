@@ -1,0 +1,188 @@
+"""Catalogue runtime des capacités réellement exposées au LLM.
+
+Le catalogue est une vue de lecture : il ne donne jamais au modèle un accès
+direct à un connecteur. Il sert à éviter qu'une réponse annonce une capacité,
+une permission ou un service qui n'existe pas dans le runtime courant.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+
+def _relevance_score(item: dict[str, Any], query: str, domain: str) -> int:
+    """Rank registry entries without turning routing into a keyword trigger.
+
+    This is only context reduction: the LLM still decides the intent and the
+    orchestrator validates the selected capability.  The score combines all
+    registry metadata instead of dispatching on a hard-coded word list.
+    """
+    if not query.strip():
+        return 0
+    searchable = " ".join(
+        str(item.get(key, ""))
+        for key in ("id", "name", "description", "domains", "capabilities", "tools")
+    ).casefold()
+    tokens = set(re.findall(r"[\wÀ-ÿ]+", query.casefold()))
+    entry_tokens = set(re.findall(r"[\wÀ-ÿ]+", searchable))
+    score = len(tokens & entry_tokens)
+    if domain and domain not in {"general", ""} and domain.casefold() in searchable:
+        score += 3
+    if item.get("available_for_real_execution") is True:
+        score += 1
+    return score
+
+
+def compact_capability_catalog(
+    catalog: dict[str, Any],
+    *,
+    domain: str = "general",
+    query: str = "",
+    max_agents: int = 6,
+    max_tools: int = 10,
+) -> dict[str, Any]:
+    """Réduit le contexte LLM sans modifier les capacités réelles du runtime."""
+    domain = (domain or "general").lower()
+    agents = list(catalog.get("agents", []))
+    tools = list(catalog.get("tools", []))
+    if query.strip():
+        agents.sort(key=lambda item: _relevance_score(item, query, domain), reverse=True)
+    if domain not in {"general", ""}:
+        selected = [
+            item for item in agents
+            if domain in {str(value).lower() for value in item.get("domains", [])}
+            or domain in str(item.get("id", "")).lower()
+            or domain in str(item.get("description", "")).lower()
+        ]
+        if selected:
+            agents = selected
+    if query.strip():
+        agents.sort(key=lambda item: _relevance_score(item, query, domain), reverse=True)
+    agents = agents[:max_agents]
+    agent_ids = {str(item.get("id")) for item in agents}
+    if domain not in {"general", ""}:
+        selected_tools = [
+            item for item in tools
+            if agent_ids.intersection(str(value) for value in item.get("agents", []))
+            or domain in str(item.get("id", "")).lower()
+            or domain in str(item.get("description", "")).lower()
+        ]
+        if selected_tools:
+            tools = selected_tools
+    if query.strip():
+        tools.sort(key=lambda item: _relevance_score(item, query, domain), reverse=True)
+    return {
+        "agents": [
+            {key: item.get(key) for key in ("id", "name", "description", "domains", "capabilities", "tools", "permissions", "risk_level", "status", "available_for_real_execution") if key in item}
+            for item in agents
+        ],
+        "tools": [
+            {key: item.get(key) for key in ("id", "name", "description", "agents", "permissions", "risk_level", "confirmation_required", "connector_status", "connector_mode", "available_for_real_execution") if key in item}
+            for item in tools[:max_tools]
+        ],
+        "services": [
+            {key: item.get(key) for key in ("service_id", "connector_id", "status", "mode", "available_for_real_execution") if key in item}
+            for item in list(catalog.get("services", []))[:8]
+        ],
+        "workflows": [str(item) for item in list(catalog.get("workflows", []))[:24]],
+        "rules": catalog.get("rules", {}),
+    }
+
+
+def build_capability_catalog(
+    *,
+    agent_registry: Any | None = None,
+    tool_registry: Any | None = None,
+    connect_service: Any | None = None,
+    user_id: str | None = None,
+) -> dict[str, Any]:
+    """Construit un catalogue JSON-safe et sans secrets pour une requête."""
+    agents: list[dict[str, Any]] = []
+    if agent_registry is not None:
+        definitions = getattr(agent_registry, "list_definitions", lambda: [])()
+        for definition in definitions:
+            agent_id = getattr(definition, "agent_id", getattr(definition, "id", ""))
+            plugin = getattr(agent_registry, "get", lambda _id: None)(agent_id)
+            implementation_name = type(plugin).__name__.casefold() if plugin is not None else ""
+            metadata = getattr(definition, "metadata", {}) or {}
+            is_stub = (
+                "stub" in implementation_name
+                or metadata.get("stub") is True
+                or metadata.get("implemented") is False
+            )
+            agents.append(
+                {
+                    "id": agent_id,
+                    "name": getattr(definition, "name", ""),
+                    "description": getattr(definition, "description", ""),
+                    "domains": list(getattr(definition, "supported_domains", []) or getattr(definition, "scope", [])),
+                    "capabilities": list(getattr(definition, "capabilities", []) or getattr(definition, "can", [])),
+                    "tools": list(getattr(definition, "tools", [])),
+                    "permissions": list(getattr(definition, "permissions", [])),
+                    "risk_level": str(getattr(definition, "risk_level", "LOW")),
+                    "status": "UNAVAILABLE" if is_stub else str(getattr(definition, "status", "ONLINE")),
+                    "available_for_real_execution": not is_stub,
+                }
+            )
+
+    tools: list[dict[str, Any]] = []
+    if tool_registry is not None:
+        for tool in getattr(tool_registry, "list", lambda: [])():
+            binding = getattr(tool_registry, "get_binding", lambda _id: None)(tool.tool_id)
+            service = None
+            if binding is not None and connect_service is not None:
+                service = getattr(connect_service, "get_service", lambda *_args: None)(
+                    user_id or "", binding.connector_id
+                )
+            connector_mode = str(getattr(service, "mode", "UNCONFIGURED"))
+            connector_status = str(getattr(service, "status", "UNAVAILABLE"))
+            real_execution = (
+                connector_status.casefold().endswith("connected")
+                and connector_mode.upper().endswith("PRODUCTION")
+            )
+            tools.append(
+                {
+                    "id": tool.tool_id,
+                    "name": tool.name,
+                    "description": tool.description,
+                    "agents": list(tool.agent_ids),
+                    "permissions": list(tool.permissions),
+                    "risk_level": str(tool.risk_level),
+                    "confirmation_required": bool(tool.confirmation_required),
+                    "input_schema": tool.input_schema,
+                    "output_schema": tool.output_schema,
+                    "binding": ({"connector": binding.connector_id, "operation": binding.operation} if binding is not None else None),
+                    "connector_status": connector_status,
+                    "connector_mode": connector_mode,
+                    "available_for_real_execution": real_execution,
+                }
+            )
+
+    services: list[dict[str, Any]] = []
+    if connect_service is not None:
+        for service in getattr(connect_service, "list_user_services", lambda _id: [])(user_id or ""):
+            services.append(
+                {
+                    "service_id": service.service_id,
+                    "connector_id": service.connector_id,
+                    "status": str(service.status),
+                    "mode": str(service.mode),
+                    "available_for_real_execution": str(service.status).lower().endswith("connected") and str(service.mode).upper().endswith("PRODUCTION"),
+                }
+            )
+
+    return {
+        "agents": agents,
+        "tools": tools,
+        "services": services,
+        "rules": {
+            "llm_may_not_execute_tools": True,
+            "llm_may_not_claim_success_without_verified_result": True,
+            "unknown_capability_action": "REFUSE_OR_EXPLAIN_LIMITATION",
+            "question_is_not_action": True,
+        },
+    }
+
+
+__all__ = ["build_capability_catalog", "compact_capability_catalog"]

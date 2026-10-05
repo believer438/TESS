@@ -8,8 +8,9 @@ les requêtes d'appartenance et d'échéance efficaces.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
+from uuid import UUID, uuid5, NAMESPACE_URL
 
 from sqlalchemy import text
 
@@ -19,6 +20,103 @@ from agents.surveillance.models import AnomalyType, MonitoringAlert
 from core.communication.channels import InboundChannelMessage
 from core.iot.service import SensorReading
 from core.tasks.reminders import Reminder
+from core.tasks.followups import FollowUp
+from core.notifications.service import Notification
+from core.memory.service import UserMemoryItem
+from core.conversations.service import ConversationMessage, ConversationSummary
+
+
+class PostgresConversationStore:
+    """Store PostgreSQL des conversations et messages, isolé par user UUID."""
+
+    def __init__(self, database: DatabaseManager) -> None:
+        self._database = database
+
+    @staticmethod
+    def _conversation_id(user_id: str, session_id: str) -> UUID:
+        return uuid5(NAMESPACE_URL, f"tess:conversation:{user_id}:{session_id}")
+
+    async def append_turn(
+        self, *, user_id: str, session_id: str, role: str, content: str,
+        mode: str = "assistant", title: str | None = None,
+    ) -> ConversationSummary:
+        conversation_id = self._conversation_id(user_id, session_id)
+        now = datetime.now(timezone.utc)
+        async with self._database.session() as session:
+            await session.execute(text("""
+                INSERT INTO core.conversations
+                  (id, user_id, title, channel, status, context, created_at, updated_at)
+                VALUES (:id, :user_id, :title, 'chat', 'active',
+                        CAST(:context AS jsonb), :created_at, :updated_at)
+                ON CONFLICT (id) DO UPDATE SET
+                  title = CASE
+                    WHEN :title_update IS NOT NULL AND NULLIF(:title_update, '') IS NOT NULL
+                    THEN :title_update
+                    ELSE core.conversations.title
+                  END,
+                  updated_at = EXCLUDED.updated_at
+            """), {
+                "id": conversation_id, "user_id": UUID(user_id),
+                "title": (title or "Nouvelle conversation")[:128],
+                "title_update": title[:128] if title else None,
+                "context": _json({"session_id": session_id, "mode": mode}),
+                "created_at": now, "updated_at": now,
+            })
+            await session.execute(text("""
+                INSERT INTO core.messages
+                  (id, conversation_id, role, content, content_type, metadata, created_at, updated_at)
+                VALUES (gen_random_uuid(), :conversation_id, :role, :content, 'text', '{}', :created_at, :updated_at)
+            """), {
+                "conversation_id": conversation_id, "role": role,
+                "content": content, "created_at": now, "updated_at": now,
+            })
+        return ConversationSummary(
+            id=session_id, title=(title or "Nouvelle conversation")[:128], mode=mode,
+            created_at=now, updated_at=now,
+        )
+
+    async def list_for_user(self, user_id: str, search: str = "") -> list[ConversationSummary]:
+        pattern = f"%{search.strip()}%" if search.strip() else "%"
+        async with self._database.session() as session:
+            result = await session.execute(text("""
+                SELECT c.context->>'session_id' AS session_id, c.title,
+                       c.context->>'mode' AS mode, c.created_at, c.updated_at
+                FROM core.conversations c
+                WHERE c.user_id = :user_id
+                  AND (c.title ILIKE :pattern OR EXISTS (
+                    SELECT 1 FROM core.messages m
+                    WHERE m.conversation_id = c.id AND m.content ILIKE :pattern
+                  ))
+                ORDER BY c.updated_at DESC
+            """), {"user_id": UUID(user_id), "pattern": pattern})
+            return [ConversationSummary(
+                id=row.session_id, title=row.title or "Nouvelle conversation",
+                mode=row.mode or "assistant", created_at=row.created_at,
+                updated_at=row.updated_at,
+            ) for row in result.all() if row.session_id]
+
+    async def messages_for_user(self, user_id: str, session_id: str) -> list[ConversationMessage] | None:
+        conversation_id = self._conversation_id(user_id, session_id)
+        async with self._database.session() as session:
+            result = await session.execute(text("""
+                SELECT m.id, m.role, m.content, m.created_at
+                FROM core.messages m
+                JOIN core.conversations c ON c.id = m.conversation_id
+                WHERE c.id = :conversation_id AND c.user_id = :user_id
+                ORDER BY m.created_at, m.id
+            """), {"conversation_id": conversation_id, "user_id": UUID(user_id)})
+            rows = result.all()
+            if not rows:
+                exists = await session.execute(text("SELECT 1 FROM core.conversations WHERE id=:id AND user_id=:user_id"), {"id": conversation_id, "user_id": UUID(user_id)})
+                if exists.first() is None:
+                    return None
+            return [ConversationMessage(id=str(row.id), role=row.role, content=row.content, created_at=row.created_at) for row in rows]
+
+    async def delete(self, user_id: str, session_id: str) -> bool:
+        conversation_id = self._conversation_id(user_id, session_id)
+        async with self._database.session() as session:
+            result = await session.execute(text("DELETE FROM core.conversations WHERE id=:id AND user_id=:user_id"), {"id": conversation_id, "user_id": UUID(user_id)})
+            return bool(result.rowcount)
 
 
 class PostgresReminderStore:
@@ -73,6 +171,123 @@ class PostgresReminderStore:
             )
             row = result.first()
             return Reminder.model_validate(row[0]) if row else None
+
+
+class PostgresFollowUpStore:
+    """Store PostgreSQL du contrat follow-up, isolé par user_id."""
+
+    def __init__(self, database: DatabaseManager) -> None:
+        self._database = database
+
+    async def save(self, item: FollowUp) -> None:
+        async with self._database.session() as session:
+            await session.execute(text("""
+                INSERT INTO core.follow_ups
+                  (follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at, description, watch_events,
+                   status, triggered_at, last_event_id, last_event_type, result, created_at, updated_at)
+                VALUES (:id, :user_id, :mission_id, :task_id, :case_id, :session_id, :due_at, :description, CAST(:watch_events AS jsonb),
+                        :status, :triggered_at, :last_event_id, :last_event_type,
+                        CAST(:result AS jsonb), :created_at, :updated_at)
+                ON CONFLICT (follow_up_id) DO UPDATE SET
+                  status=EXCLUDED.status, triggered_at=EXCLUDED.triggered_at,
+                  last_event_id=EXCLUDED.last_event_id, last_event_type=EXCLUDED.last_event_type,
+                  result=EXCLUDED.result, updated_at=EXCLUDED.updated_at
+            """), {"id": item.follow_up_id, "user_id": item.user_id, "mission_id": item.mission_id,
+                   "task_id": item.task_id, "case_id": item.case_id, "session_id": item.session_id, "due_at": item.due_at, "description": item.description,
+                   "watch_events": _json(item.watch_events),
+                   "status": item.status.value, "triggered_at": item.triggered_at,
+                   "last_event_id": item.last_event_id, "last_event_type": item.last_event_type,
+                   "result": _json(item.result), "created_at": item.created_at, "updated_at": item.updated_at})
+
+    async def list_for_user(self, user_id: str) -> list[FollowUp]:
+        async with self._database.session() as session:
+            result = await session.execute(text("SELECT follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at, description, watch_events, status, triggered_at, last_event_id, last_event_type, result, created_at, updated_at FROM core.follow_ups WHERE user_id=:user_id ORDER BY created_at"), {"user_id": user_id})
+            return [self._row(row) for row in result.all()]
+
+    async def list_for_user_all(self) -> list[FollowUp]:
+        async with self._database.session() as session:
+            result = await session.execute(text("SELECT follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at, description, watch_events, status, triggered_at, last_event_id, last_event_type, result, created_at, updated_at FROM core.follow_ups ORDER BY created_at"))
+            return [self._row(row) for row in result.all()]
+
+    async def get_for_user(self, follow_up_id: str, user_id: str) -> FollowUp | None:
+        async with self._database.session() as session:
+            result = await session.execute(text("SELECT follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at, description, watch_events, status, triggered_at, last_event_id, last_event_type, result, created_at, updated_at FROM core.follow_ups WHERE follow_up_id=:id AND user_id=:user_id"), {"id": follow_up_id, "user_id": user_id})
+            row = result.first()
+            return self._row(row) if row else None
+
+    @staticmethod
+    def _row(row: Any) -> FollowUp:
+        values = dict(row._mapping)
+        values["watch_events"] = values.get("watch_events") or []
+        values["result"] = values.get("result") or {}
+        return FollowUp.model_validate(values)
+
+
+class PostgresNotificationStore:
+    """Store PostgreSQL des notifications in-app."""
+
+    def __init__(self, database: DatabaseManager) -> None:
+        self._database = database
+
+    async def save(self, item: Notification) -> None:
+        async with self._database.session() as session:
+            await session.execute(text("""
+                INSERT INTO core.notifications
+                  (notification_id, user_id, title, body, kind, source_event_id, status, read_at, metadata, created_at)
+                VALUES (:id, :user_id, :title, :body, :kind, :source_event_id, :status, :read_at, CAST(:metadata AS jsonb), :created_at)
+                ON CONFLICT (user_id, source_event_id) DO UPDATE SET
+                  status=EXCLUDED.status, read_at=EXCLUDED.read_at, metadata=EXCLUDED.metadata
+            """), {"id": item.notification_id, "user_id": item.user_id, "title": item.title, "body": item.body,
+                   "kind": item.kind, "source_event_id": item.source_event_id, "status": item.status.value,
+                   "read_at": item.read_at, "metadata": _json(item.metadata), "created_at": item.created_at})
+
+    async def list_for_user(self, user_id: str, *, include_archived: bool = False) -> list[Notification]:
+        async with self._database.session() as session:
+            archived_clause = "" if include_archived else " AND status <> 'ARCHIVED'"
+            result = await session.execute(text("SELECT notification_id, user_id, title, body, kind, source_event_id, status, read_at, metadata, created_at FROM core.notifications WHERE user_id=:user_id" + archived_clause + " ORDER BY created_at DESC"), {"user_id": user_id})
+            return [self._row(row) for row in result.all()]
+
+    async def get_for_user(self, notification_id: str, user_id: str) -> Notification | None:
+        async with self._database.session() as session:
+            result = await session.execute(text("SELECT notification_id, user_id, title, body, kind, source_event_id, status, read_at, metadata, created_at FROM core.notifications WHERE notification_id=:id AND user_id=:user_id"), {"id": notification_id, "user_id": user_id})
+            row = result.first()
+            return self._row(row) if row else None
+
+    async def mark_all_read(self, user_id: str) -> int:
+        async with self._database.session() as session:
+            result = await session.execute(text("UPDATE core.notifications SET status='READ', read_at=now() WHERE user_id=:user_id AND status='UNREAD'"), {"user_id": user_id})
+            return int(result.rowcount or 0)
+
+    @staticmethod
+    def _row(row: Any) -> Notification:
+        values = dict(row._mapping)
+        values["metadata"] = values.pop("metadata", None) or {}
+        return Notification.model_validate(values)
+
+
+class PostgresUserMemoryStore:
+    """Store PostgreSQL des préférences explicitement autorisées."""
+
+    def __init__(self, database: DatabaseManager) -> None:
+        self._database = database
+
+    async def save(self, user_id: str, item: UserMemoryItem) -> None:
+        async with self._database.session() as session:
+            await session.execute(text("""
+                INSERT INTO core.user_preferences (user_id, preference_key, value, updated_at)
+                VALUES (:user_id, :key, CAST(:value AS jsonb), :updated_at)
+                ON CONFLICT (user_id, preference_key) DO UPDATE SET value=EXCLUDED.value, updated_at=EXCLUDED.updated_at
+            """), {"user_id": user_id, "key": item.key, "value": _json(item.value), "updated_at": item.updated_at})
+
+    async def list_for_user(self, user_id: str) -> list[UserMemoryItem]:
+        async with self._database.session() as session:
+            result = await session.execute(text("SELECT preference_key, value, updated_at FROM core.user_preferences WHERE user_id=:user_id ORDER BY preference_key"), {"user_id": user_id})
+            return [UserMemoryItem(key=row[0], value=row[1], updated_at=row[2]) for row in result.all()]
+
+    async def delete(self, user_id: str, key: str) -> bool:
+        async with self._database.session() as session:
+            result = await session.execute(text("DELETE FROM core.user_preferences WHERE user_id=:user_id AND preference_key=:key"), {"user_id": user_id, "key": key})
+            return bool(result.rowcount)
 
     async def list_due(
         self, now: datetime, user_id: str | None = None
@@ -302,7 +517,7 @@ class PostgresIoTReadingStore:
             return list(reversed(rows))
 
 
-def _json(value: dict[str, Any]) -> str:
+def _json(value: Any) -> str:
     import json
 
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))

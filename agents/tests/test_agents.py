@@ -9,8 +9,8 @@ from agents.index import ALL_AGENTS, DEFAULT_TOOLS, register_all_agents, list_do
 from agents.ville.orchestrator import ville_orchestrator
 
 
-EXPECTED_AGENT_COUNT = 45
-EXPECTED_DOMAIN_COUNT = 17
+EXPECTED_AGENT_COUNT = 47
+EXPECTED_DOMAIN_COUNT = 19
 
 
 def test_all_agents_count():

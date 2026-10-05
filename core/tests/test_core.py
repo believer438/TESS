@@ -14,6 +14,7 @@ from core.mission.task_graph import TaskGraph
 from core.orchestrator.agent_bus import AgentCommunicationBus, AgentMessageType
 from core.orchestrator.orchestrator import ProcessMessageInput, create_tess_core
 from core.orchestrator.planning_agent import PlanningAgent
+from core.autonomy import SecureAgentBus
 from core.registry.agent_registry import AgentRegistry
 from core.types.common import ExecutionStatus, MissionPriority, MissionStatus, TraceContext
 
@@ -212,6 +213,29 @@ class TestAgentBus:
         assert received[0].natural_language == "Peux-tu vérifier ce lieu ?"
         assert received[0].payload["token"] == "[REDACTED]"
 
+    @pytest.mark.asyncio
+    async def test_secure_bus_preserves_natural_agent_dialogue(self) -> None:
+        bus = AgentCommunicationBus(
+            SecureAgentBus(),
+            identity_secret="local-agent-bus-secret-32-bytes-minimum",
+        )
+        received = []
+
+        async def handler(message):
+            received.append(message)
+
+        bus.subscribe("location-agent", handler)
+        await bus.send_question(
+            "orchestrator",
+            "location-agent",
+            "msn_secure",
+            "Peux-tu confirmer le quartier concerné ?",
+        )
+
+        assert len(received) == 1
+        assert received[0].natural_language == "Peux-tu confirmer le quartier concerné ?"
+        assert bus.get_history("msn_secure")[0].message_type == AgentMessageType.QUESTION
+
 
 class TestPlanningAgent:
     def test_fire_emergency_plan(self, registry: AgentRegistry) -> None:
@@ -232,6 +256,26 @@ class TestPlanningAgent:
 
 
 class TestOrchestrator:
+    @pytest.mark.asyncio
+    async def test_general_conversation_does_not_create_mission(
+        self, registry: AgentRegistry, trace: TraceContext
+    ) -> None:
+        orchestrator = create_tess_core(registry)
+        result = await orchestrator.process_message(
+            ProcessMessageInput(
+                text="Bonjour TESS, comment vas-tu ?",
+                session_id="sess_conversation",
+                user_id="user_1",
+                trace=trace,
+            )
+        )
+
+        assert result.intent.entities["intent_type"] == "general_query"
+        assert result.mission_id == ""
+        assert result.routed_agents == []
+        assert result.report["status"] == "CONVERSATIONAL"
+        assert orchestrator.mission_system.list_missions() == []
+
     @pytest.mark.asyncio
     async def test_fire_emergency_pipeline(self, registry: AgentRegistry, trace: TraceContext) -> None:
         orchestrator = create_tess_core(registry)

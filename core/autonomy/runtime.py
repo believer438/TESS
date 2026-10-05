@@ -113,6 +113,27 @@ class AutonomousRuntime:
             await self.event_bus.publish(create_event_envelope("AUTONOMOUS_STEP_STARTED", "autonomy-runtime", plan.correlation_id, {"mission_id": plan.mission_id, "step_id": step.step_id, "agent_id": step.agent_id}))
         try:
             output = await asyncio.wait_for(handler(step, step.payload), timeout=plan.budget.max_runtime_seconds)
+            if self._requires_verified_result(step.action):
+                output_status = str(output.get("status", "")).upper()
+                if (
+                    output.get("executed") is False
+                    or output.get("verified") is not True
+                    or output_status in {"FAILED", "UNAVAILABLE", "SIMULATED", "NOT_EXECUTED"}
+                ):
+                    return step, {}, "UNVERIFIED_RESULT: aucune preuve d'exécution externe confirmée"
             return step, output, None
         except Exception as exc:  # frontière contrôlée agent
             return step, {}, f"{type(exc).__name__}: {exc}"
+
+    @staticmethod
+    def _requires_verified_result(action: str) -> bool:
+        """External side effects cannot complete without connector evidence."""
+        normalized = action.casefold()
+        return any(
+            token in normalized
+            for token in (
+                "call", "contact", "dispatch", "send", "sms", "notify",
+                "transfer", "payment", "purchase", "submit", "activate",
+                "deactivate", "control", "report",
+            )
+        )

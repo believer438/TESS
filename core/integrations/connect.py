@@ -16,6 +16,7 @@ from urllib.parse import urlencode, urlparse
 
 from connectors.base import IntegrationMode
 from connectors.registry import get_connector_registry
+from core.config.settings import PlatformSettings, get_settings
 
 
 class ServiceConnectionStatus(str, Enum):
@@ -87,10 +88,19 @@ class PendingOAuthState:
 class ConnectService:
     """Service TESS Connect — état des connexions par utilisateur."""
 
-    def __init__(self) -> None:
+    def __init__(self, platform_settings: PlatformSettings | None = None) -> None:
         # user_id → service_id → ConnectedService
         self._connections: dict[str, dict[str, ConnectedService]] = {}
         self._oauth_states: dict[str, PendingOAuthState] = {}
+        self._platform_settings = platform_settings or get_settings().platform
+
+    @property
+    def _production_fail_closed(self) -> bool:
+        """Refuse toute exécution simulée dans le runtime de production."""
+        return (
+            str(self._platform_settings.external_mode).upper() == "PRODUCTION"
+            and not self._platform_settings.allow_mock_connectors
+        )
 
     def list_available_services(self) -> list[dict[str, Any]]:
         """Catalogue des services connectables."""
@@ -105,12 +115,13 @@ class ConnectService:
         if user_connections:
             return list(user_connections.values())
 
-        # Phase 0 : état par défaut — tout déconnecté sauf maps (local, sans auth)
+        # Sans intégration réelle, aucun service ne doit apparaître connecté.
+        # Les fixtures de tests peuvent explicitement autoriser les connecteurs mock.
         defaults: list[ConnectedService] = []
         for service_id, meta in _CONNECTABLE_SERVICES.items():
-            if service_id == "maps":
-                status = ServiceConnectionStatus.CONNECTED
-            elif meta.get("auth") == "none":
+            if not self._production_fail_closed and (
+                service_id == "maps" or meta.get("auth") == "none"
+            ):
                 status = ServiceConnectionStatus.CONNECTED
             else:
                 status = ServiceConnectionStatus.DISCONNECTED
@@ -120,7 +131,12 @@ class ConnectService:
                     label=meta["label"],
                     connector_id=meta["connector_id"],
                     status=status,
-                    mode=IntegrationMode.MOCK,
+                    mode=(IntegrationMode.PRODUCTION if self._production_fail_closed else IntegrationMode.MOCK),
+                    metadata=(
+                        {"availability": "real_connector_required"}
+                        if self._production_fail_closed
+                        else {}
+                    ),
                 )
             )
         return defaults
@@ -137,10 +153,26 @@ class ConnectService:
         scopes: list[str] | None = None,
         auth_token_ref: str | None = None,
     ) -> ConnectedService:
-        """Initie ou confirme une connexion (OAuth délégué — stub Phase 0)."""
+        """Initie une connexion réelle, ou expose explicitement son indisponibilité."""
         meta = _CONNECTABLE_SERVICES.get(service_id)
         if meta is None:
             raise KeyError(f"Service inconnu : {service_id}")
+
+        if self._production_fail_closed:
+            service = ConnectedService(
+                service_id=service_id,
+                label=meta["label"],
+                connector_id=meta["connector_id"],
+                status=ServiceConnectionStatus.DISCONNECTED,
+                mode=IntegrationMode.PRODUCTION,
+                scopes=scopes or [],
+                metadata={
+                    "availability": "unavailable",
+                    "reason": "real_connector_not_configured",
+                },
+            )
+            self._connections.setdefault(user_id, {})[service_id] = service
+            return service
 
         if meta.get("auth") not in ("none",) and auth_token_ref is None:
             service = ConnectedService(
@@ -187,9 +219,11 @@ class ConnectService:
         code_challenge: str,
         scopes: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Prépare une autorisation OAuth provider-neutral en mode mock."""
+        """Prépare une autorisation OAuth uniquement quand un flux réel est configuré."""
         if service_id not in _CONNECTABLE_SERVICES:
             raise KeyError(f"Service inconnu : {service_id}")
+        if self._production_fail_closed:
+            raise RuntimeError("OAuth indisponible : aucun connecteur réel n'est configuré")
         self._validate_redirect_uri(redirect_uri)
         if not provider.strip():
             raise ValueError("provider requis")
@@ -280,6 +314,11 @@ class ConnectService:
         service = self.get_service(user_id, service_id)
         if service is None:
             raise KeyError(f"Service inconnu : {service_id}")
+
+        if self._production_fail_closed:
+            raise PermissionError(
+                f"Connecteur réel indisponible pour {service_id}; aucune exécution simulée autorisée"
+            )
 
         if service.status == ServiceConnectionStatus.DISCONNECTED:
             raise PermissionError(f"Service {service_id} déconnecté pour {user_id}")

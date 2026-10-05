@@ -34,12 +34,7 @@ dependencies:
 - policy-engine
 - permission-engine
 - audit-agent
-workflows:
-- id: dashboard_refresh
-  steps:
-  - collect_metrics
-  - aggregate
-  - publish_readonly
+workflows: []
 capabilities:
 - analytics
 - statistiques
@@ -65,4 +60,3 @@ keywords:
 owner: squad-analytics
 health_endpoint: /api/v1/agents/analytics-agent/health
 execution_endpoint: /api/v1/agents/analytics-agent/execute
-spec_source: agents/specs/analytics-agent.yaml
