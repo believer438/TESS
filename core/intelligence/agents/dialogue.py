@@ -138,7 +138,7 @@ class DialogueLLMAgent:
                 for item in (history or [])[-8:]
             ],
             "history_summary": (history_summary or "")[:2400],
-            "context": context,
+            "context": self._compact_context(context),
             "capabilities": capabilities or {},
         }
         try:
@@ -220,6 +220,80 @@ class DialogueLLMAgent:
         # Le modèle propose; l'orchestrateur décide et exécute.
         decision.execute_now = False
         return decision
+
+    @staticmethod
+    def _compact_context(context: dict[str, Any]) -> dict[str, Any]:
+        """Keep only decision-relevant facts in the dialogue prompt.
+
+        Runtime objects and full registry snapshots are owned by the
+        orchestrator, not by the language model. Sending them verbatim makes
+        every turn slower and wastes input tokens without improving a normal
+        answer.
+        """
+        allowed = {
+            key: context[key]
+            for key in (
+                "locale", "timezone", "mode", "dialogue_state",
+                "conversation_summary", "history_dependent",
+            )
+            if key in context
+        }
+        outcome = context.get("outcome")
+        if isinstance(outcome, dict):
+            compact_outcome: dict[str, Any] = {
+                key: outcome.get(key)
+                for key in (
+                    "status", "mission_id", "waiting_for_user",
+                    "missing_information", "informational_question",
+                    "informational_request", "requires_confirmation",
+                    "tasks_executed", "errors", "external_action_executed",
+                )
+                if key in outcome
+            }
+            case = outcome.get("case")
+            if isinstance(case, dict):
+                compact_outcome["case"] = {
+                    key: case.get(key)
+                    for key in (
+                        "case_id", "status", "domain", "draft_text",
+                        "missing_information", "collected",
+                    )
+                    if key in case
+                }
+            verified = outcome.get("verified_results")
+            if isinstance(verified, dict):
+                compact_outcome["verified_results"] = {
+                    key: value
+                    for key, value in verified.items()
+                    if value
+                }
+            memory = outcome.get("relevant_memory")
+            if isinstance(memory, list):
+                compact_outcome["relevant_memory"] = [
+                    {
+                        "content": str(item.get("content", ""))[:700],
+                        "score": item.get("score"),
+                        "metadata": {
+                            key: item.get("metadata", {}).get(key)
+                            for key in ("knowledge_id", "source", "verification_status")
+                            if isinstance(item.get("metadata"), dict) and key in item["metadata"]
+                        },
+                    }
+                    for item in memory[:3]
+                    if isinstance(item, dict)
+                ]
+            registry = outcome.get("ecosystem_registry")
+            if isinstance(registry, dict):
+                compact_outcome["ecosystem_registry"] = {
+                    key: registry.get(key)
+                    for key in (
+                        "registry_available", "service_gaps", "verified_actors",
+                        "verified_organizations", "coordination_plans",
+                    )
+                    if key in registry
+                }
+            allowed["outcome"] = compact_outcome
+        return allowed
 
     @staticmethod
     def _is_vague_safety_answer(answer: str) -> bool:
