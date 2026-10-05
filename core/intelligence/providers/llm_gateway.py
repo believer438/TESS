@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 from core.intelligence.base import LLMProvider
 from core.intelligence.request_budget import current_budget
-from core.intelligence.types import LLMCallMetrics, LLMMessage, LLMResponse
+from core.intelligence.types import LLMCallMetrics, LLMMessage, LLMResponse, LLMStreamChunk
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +202,51 @@ class LLMGateway(LLMProvider):
             error=self.last_error,
         )
         return self.last_response
+
+    async def stream(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        json_mode: bool = False,
+    ) -> AsyncIterator[LLMStreamChunk]:
+        """Stream the primary provider, falling back before emitting errors."""
+        budget = current_budget()
+        if budget is not None:
+            budget.reserve(messages, max_tokens)
+        try:
+            chunks: list[str] = []
+            provider = self._primary.provider_name
+            model = "unknown"
+            usage = None
+            async for chunk in self._primary.stream(
+                messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode
+            ):
+                provider, model = chunk.provider, chunk.model
+                usage = chunk.usage or usage
+                if chunk.content:
+                    chunks.append(chunk.content)
+                    yield chunk
+                if chunk.done:
+                    break
+            if budget is not None:
+                budget.record_stream(
+                    provider=provider,
+                    model=model,
+                    completion_tokens=(usage.completion_tokens if usage else sum(len(item) for item in chunks) // 4),
+                )
+            return
+        except Exception as primary_error:
+            self.last_error = f"{self._primary.provider_name}: {primary_error}"[:500]
+            logger.warning("llm_gateway stream primary=%s failed error=%s", self._primary.provider_name, primary_error)
+        if self._fallback is not None:
+            async for chunk in self._fallback.stream(
+                messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode
+            ):
+                yield chunk
+            return
+        raise RuntimeError(self.last_error or "Aucun fournisseur LLM disponible")
 
 
 __all__ = ["LLMGateway"]

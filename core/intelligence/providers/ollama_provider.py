@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import AsyncIterator
 from typing import Any
 
 from core.intelligence.base import LLMProvider
 from core.intelligence.config import AISettings
 from core.intelligence.prompt_budget import bound_messages, estimate_prompt_tokens
-from core.intelligence.types import LLMMessage, LLMResponse, LLMUsage
+from core.intelligence.types import LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,61 @@ class OllamaLLMProvider(LLMProvider):
             structured=structured,
             fallback=False,
         )
+
+    async def stream(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        json_mode: bool = False,
+    ) -> AsyncIterator[LLMStreamChunk]:
+        """Stream Ollama message deltas as they are generated."""
+        try:
+            import httpx
+        except ImportError as exc:
+            raise RuntimeError("httpx requis pour le provider Ollama") from exc
+        messages = bound_messages(messages, max_chars=self._settings.ai_prompt_char_budget)
+        options: dict[str, Any] = {
+            "temperature": temperature if temperature is not None else self._settings.ai_temperature,
+            "num_predict": max_tokens or self._settings.ai_max_tokens,
+            "num_ctx": max(1024, min(self._settings.ollama_context_tokens, 4096)),
+        }
+        payload = {
+            "model": self._model,
+            "messages": [{"role": item.role.value, "content": item.content} for item in messages],
+            "stream": True,
+            "think": False,
+            "options": options,
+        }
+        async with httpx.AsyncClient(timeout=self._settings.ollama_timeout_seconds) as client:
+            async with client.stream("POST", f"{self._base_url}/api/chat", json=payload) as response:
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    if not line:
+                        continue
+                    data = json.loads(line)
+                    message = data.get("message") or {}
+                    content = str(message.get("content") or "")
+                    done = bool(data.get("done"))
+                    usage = None
+                    if done:
+                        usage = LLMUsage(
+                            prompt_tokens=int(data.get("prompt_eval_count") or 0),
+                            completion_tokens=int(data.get("eval_count") or 0),
+                            total_tokens=(
+                                int(data.get("prompt_eval_count") or 0)
+                                + int(data.get("eval_count") or 0)
+                            ),
+                        )
+                    if content or done:
+                        yield LLMStreamChunk(
+                            content=content,
+                            provider=self.provider_name,
+                            model=data.get("model", self._model),
+                            done=done,
+                            usage=usage,
+                        )
 
 
 __all__ = ["OllamaLLMProvider"]

@@ -50,6 +50,16 @@ class LLMResponse(BaseModel):
     fallback: bool = False
 
 
+class LLMStreamChunk(BaseModel):
+    """Chunk public de génération, sans chaîne de pensée privée."""
+
+    content: str = ""
+    provider: str = "unknown"
+    model: str = "unknown"
+    done: bool = False
+    usage: LLMUsage | None = None
+
+
 class EmbeddingResult(BaseModel):
     vector: list[float]
     model: str

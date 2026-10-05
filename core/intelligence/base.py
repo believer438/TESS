@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 
 from pydantic import BaseModel
 
@@ -10,6 +11,7 @@ from core.intelligence.types import (
     EmbeddingResult,
     LLMMessage,
     LLMResponse,
+    LLMStreamChunk,
     SpeechSynthesisResult,
     TranscriptionResult,
 )
@@ -46,6 +48,29 @@ class LLMProvider(ABC):
             temperature=temperature,
             max_tokens=max_tokens,
             json_mode=True,
+        )
+
+    async def stream(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        json_mode: bool = False,
+    ) -> AsyncIterator[LLMStreamChunk]:
+        """Compatibility stream; concrete providers can emit true chunks."""
+        response = await self.complete(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            json_mode=json_mode,
+        )
+        yield LLMStreamChunk(
+            content=response.content,
+            provider=response.provider,
+            model=response.model,
+            done=True,
+            usage=response.usage,
         )
 
 

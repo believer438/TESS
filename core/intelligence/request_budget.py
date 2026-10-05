@@ -53,6 +53,13 @@ class LLMRequestBudget:
         if response.model not in self.models:
             self.models.append(response.model)
 
+    def record_stream(self, *, provider: str, model: str, completion_tokens: int) -> None:
+        self.completion_tokens += max(0, completion_tokens)
+        if provider not in self.providers:
+            self.providers.append(provider)
+        if model not in self.models:
+            self.models.append(model)
+
     def snapshot(self) -> dict[str, object]:
         return {
             "request_id": self.request_id,

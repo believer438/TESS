@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import AsyncIterator
 from typing import Any
 
 from core.intelligence.base import EmbeddingProvider, LLMProvider
 from core.intelligence.config import AISettings
 from core.intelligence.providers.heuristic import HeuristicEmbeddingProvider, HeuristicLLMProvider
 from core.intelligence.prompt_budget import bound_messages, estimate_prompt_tokens
-from core.intelligence.types import EmbeddingResult, LLMMessage, LLMResponse, LLMUsage
+from core.intelligence.types import EmbeddingResult, LLMMessage, LLMResponse, LLMStreamChunk, LLMUsage
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +196,48 @@ class OpenAILLMProvider(LLMProvider):
             )
         suffix = f" ({reason})" if reason else ""
         raise RuntimeError(f"LLM provider {self._provider_name} indisponible{suffix}")
+
+    async def stream(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        json_mode: bool = False,
+    ) -> AsyncIterator[LLMStreamChunk]:
+        """Stream OpenAI-compatible SSE deltas without exposing reasoning."""
+        import httpx
+
+        messages = bound_messages(messages, max_chars=self._settings.ai_prompt_char_budget)
+        payload: dict[str, Any] = {
+            "model": self._model,
+            "messages": [{"role": item.role.value, "content": item.content} for item in messages],
+            "temperature": temperature if temperature is not None else self._settings.ai_temperature,
+            "max_tokens": max_tokens or self._settings.ai_max_tokens,
+            "stream": True,
+        }
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
+        async with httpx.AsyncClient(timeout=self._settings.ai_timeout_seconds) as client:
+            async with client.stream(
+                "POST", f"{self._base_url.rstrip('/')}/chat/completions",
+                headers=headers, json=payload,
+            ) as response:
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    raw = line[5:].strip()
+                    if raw == "[DONE]":
+                        yield LLMStreamChunk(content="", provider=self.provider_name, model=self._model, done=True)
+                        break
+                    data = json.loads(raw)
+                    choice = (data.get("choices") or [{}])[0]
+                    delta = choice.get("delta") or {}
+                    content = str(delta.get("content") or "")
+                    if content:
+                        yield LLMStreamChunk(content=content, provider=self.provider_name, model=data.get("model", self._model))
 
 
 class OpenAIEmbeddingProvider(EmbeddingProvider):

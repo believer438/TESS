@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -119,6 +120,7 @@ class DialogueLLMAgent:
         history_summary: str | None = None,
         context: dict[str, Any] | None = None,
         capabilities: dict[str, Any] | None = None,
+        on_token: Callable[[str], Awaitable[None]] | None = None,
     ) -> DialogueDecision | None:
         context = context or {}
         precomputed_answer = context.pop("_precomputed_answer", None)
@@ -167,21 +169,34 @@ class DialogueLLMAgent:
                 ensure_ascii=False,
                 default=str,
             )[:3600]
+            local_messages = [
+                LLMMessage(role=LLMRole.SYSTEM, content=_LOCAL_DIALOGUE_SYSTEM_PROMPT),
+                LLMMessage(role=LLMRole.USER, content=local_payload),
+            ]
             try:
-                response = await self._llm.complete(
-                    [
-                        LLMMessage(role=LLMRole.SYSTEM, content=_LOCAL_DIALOGUE_SYSTEM_PROMPT),
-                        LLMMessage(role=LLMRole.USER, content=local_payload),
-                    ],
-                    temperature=0.0,
-                    max_tokens=96,
-                    json_mode=False,
-                )
+                if on_token is not None:
+                    parts: list[str] = []
+                    last_provider = self._llm
+                    async for chunk in self._llm.stream(
+                        local_messages, temperature=0.0, max_tokens=96, json_mode=False
+                    ):
+                        if chunk.content:
+                            parts.append(chunk.content)
+                            await on_token(chunk.content)
+                    answer = "".join(parts).strip()
+                    response = None
+                else:
+                    response = await self._llm.complete(
+                        local_messages,
+                        temperature=0.0,
+                        max_tokens=96,
+                        json_mode=False,
+                    )
             except Exception as exc:
                 logger.warning("Dialogue local indisponible: %s", exc)
                 return None
-            answer = response.content.strip()
-            if not answer or response.fallback:
+            answer = answer if on_token is not None else response.content.strip()
+            if not answer or (response is not None and response.fallback):
                 return None
             return DialogueDecision(
                 kind="ANSWER",

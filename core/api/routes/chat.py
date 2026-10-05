@@ -28,6 +28,7 @@ async def _process_message(
     trace: TraceDep,
     request: Request,
     progress_callback: Callable[[str], Awaitable[None]] | None = None,
+    token_callback: Callable[[str], Awaitable[None]] | None = None,
 ) -> ChatMessageResponse:
     request_started = time.perf_counter()
     try:
@@ -101,6 +102,7 @@ async def _process_message(
                 "conversation_history": conversation_history,
                 "conversation_summary": conversation_summary,
                 "progress_callback": progress_callback,
+                "token_callback": token_callback,
                 "input_profile": input_profile.as_dict(),
             },
         )
@@ -249,10 +251,13 @@ async def stream_chat_message(
             "SUPERVISE": ("Vérification du résultat", "TESS contrôle les résultats réellement retournés."),
             "REPORT": ("Synthèse de la réponse", "Le LLM formule la réponse à partir de l’état vérifié."),
         }
-        queue: asyncio.Queue[str] = asyncio.Queue()
+        queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue()
 
         async def progress(phase: str) -> None:
-            await queue.put(phase)
+            await queue.put(("phase", phase))
+
+        async def token(content: str) -> None:
+            await queue.put(("token", content))
 
         body_for_processing = ChatMessageRequest(
             text=body.message,
@@ -264,10 +269,18 @@ async def stream_chat_message(
             confirmed=body.confirmed,
         )
         task = asyncio.create_task(
-            _process_message(body_for_processing, user, trace, request, progress_callback=progress)
+            _process_message(
+                body_for_processing,
+                user,
+                trace,
+                request,
+                progress_callback=progress,
+                token_callback=token,
+            )
         )
         yield f"data: {json.dumps({'type': 'status', 'status': 'processing'}, ensure_ascii=False)}\n\n"
         active_phase: str | None = None
+        streamed_response = False
 
         def activity(phase: str, status: str, detail: str | None = None) -> str:
             title, default_detail = phase_titles.get(phase, (phase.title(), "Étape du pipeline TESS."))
@@ -287,13 +300,18 @@ async def stream_chat_message(
         # through the dialogue lane without any visible activity panel.
         while not task.done():
             try:
-                phase = await asyncio.wait_for(queue.get(), timeout=1.0)
+                event_type, event_value = await asyncio.wait_for(queue.get(), timeout=1.0)
             except asyncio.TimeoutError:
                 # Keep the browser/proxy connection alive while the real LLM
                 # or an integration is working. This is transport-level
                 # liveness, not a fabricated reasoning step.
                 yield ":keep-alive\n\n"
                 continue
+            if event_type == "token":
+                streamed_response = True
+                yield f"data: {json.dumps({'type': 'delta', 'delta': event_value}, ensure_ascii=False)}\n\n"
+                continue
+            phase = event_value
             if phase == active_phase:
                 continue
             if active_phase:
@@ -310,7 +328,12 @@ async def stream_chat_message(
             return
 
         while not queue.empty():
-            phase = await queue.get()
+            event_type, event_value = await queue.get()
+            if event_type == "token":
+                streamed_response = True
+                yield f"data: {json.dumps({'type': 'delta', 'delta': event_value}, ensure_ascii=False)}\n\n"
+                continue
+            phase = event_value
             if phase != active_phase:
                 if active_phase:
                     yield activity(active_phase, "completed")
@@ -325,7 +348,8 @@ async def stream_chat_message(
                 continue
             yield f"data: {json.dumps({'type': 'activity', 'activity': {'id': execution.get('task_id') or agent_id, 'title': f'Agent {agent_id}', 'detail': execution.get('error') or execution.get('status'), 'status': 'completed' if execution.get('success') else 'error', 'metadata': {'agent_id': agent_id, 'task_id': execution.get('task_id') or ''}}}, ensure_ascii=False)}\n\n"
             await asyncio.sleep(0)
-        yield f"data: {json.dumps({'type': 'delta', 'delta': result.reply}, ensure_ascii=False)}\n\n"
+        if not streamed_response:
+            yield f"data: {json.dumps({'type': 'delta', 'delta': result.reply}, ensure_ascii=False)}\n\n"
         yield f"data: {json.dumps({'type': 'meta', 'session_id': result.session_id, 'mission_id': result.mission_id, 'mode': body.mode, 'alert_mode': body.alert_mode, 'analysis_mode': body.analysis_mode, 'long_thinking': body.long_thinking, 'llm_budget': (result.data or {}).get('llm_budget'), 'input_profile': (result.data or {}).get('input_profile'), 'timings_ms': (result.data or {}).get('timings_ms'), 'routing': (result.data or {}).get('routing'), 'fast_path': (result.data or {}).get('fast_path', False)}, ensure_ascii=False)}\n\n"
         yield f"data: {json.dumps({'type': 'status', 'status': 'completed'}, ensure_ascii=False)}\n\n"
         yield "data: [DONE]\n\n"

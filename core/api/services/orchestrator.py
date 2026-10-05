@@ -813,6 +813,7 @@ class OrchestratorService:
                     },
                 },
                 capabilities=catalog,
+                on_token=(request_context or {}).get("token_callback"),
             )
             ecosystem_resolution: dict = {}
             if decision is not None and self._ecosystem is not None:
@@ -930,6 +931,7 @@ class OrchestratorService:
                         history_summary=data["request_context"].get("conversation_summary", ""),
                         context=second_context,
                         capabilities=catalog,
+                        on_token=(request_context or {}).get("token_callback"),
                     )
                     if second is not None:
                         decision = second
