@@ -62,7 +62,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=tess_cfg.security.cors_allow_credentials,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=[
+            "Accept",
             "Authorization",
+            "Cache-Control",
             "X-API-Key",
             "Content-Type",
             "X-Request-Id",
