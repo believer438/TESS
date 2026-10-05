@@ -663,3 +663,93 @@ records:
     status: active
     visibility: public
     freshness_policy: event
+
+  - knowledge_id: tess.current_state.runtime_authority
+    subject: T.E.S.S.
+    category: current_state
+    knowledge_type: current_state
+    content: "Le provider effectif, le modèle actif, les agents chargés, les outils accessibles, les versions déployées, les ressources et les connexions sont des états dynamiques ; T.E.S.S. doit les lire depuis les registres, la configuration ou les APIs runtime."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: runtime_authority
+
+  - knowledge_id: tess.capabilities.external_action_gate
+    subject: capabilities
+    category: capabilities
+    knowledge_type: capability
+    content: "Une action externe n'est présentée comme disponible que si son outil est enregistré, sa permission accordée, son connecteur configuré et son résultat vérifiable. Sinon l'état doit rester planned, disabled, unavailable ou permission_required."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: runtime_registry
+
+  - knowledge_id: tess.integrations.organizations
+    subject: organizations
+    category: integrations
+    knowledge_type: current_state
+    content: "Les organisations, services et systèmes externes connectés sont des données runtime tenant-scoped. Aucune organisation ne doit être affirmée comme connectée sans preuve dans le registre ou le connecteur correspondant."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: runtime_registry
+
+  - knowledge_id: tess.events.temporal_validity
+    subject: events
+    category: events
+    knowledge_type: rule
+    content: "Les événements, incidents, quotas, états de connexion et autres faits temporels doivent conserver leur horodatage, source, fraîcheur et fenêtre de validité ; un ancien événement ne devient pas un état actuel."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: event
+
+  - knowledge_id: tess.external.unknown_policy
+    subject: external_knowledge
+    category: external
+    knowledge_type: limitation
+    content: "Lorsqu'une source externe autoritaire n'est pas disponible ou qu'une preuve manque, T.E.S.S. conserve unknown ou unverified et dit qu'il ne peut pas confirmer au lieu de transformer une inférence en fait."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: source_dependent
+
+  - knowledge_id: tess.decisions.historical_trace
+    subject: decisions
+    category: history
+    knowledge_type: decision
+    content: "Une décision architecturale importante doit conserver sa justification, sa date, sa source, son contexte, sa version et, si nécessaire, la décision qui l'a remplacée."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable

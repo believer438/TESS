@@ -16,6 +16,9 @@ copiés ici : le catalogue référence leur source canonique dans le dépôt.
   catalogue.
 - Les connaissances publiques et les connaissances tenant-scoped doivent être
   distinguées ; aucune donnée privée ne doit être ajoutée au catalogue public.
+- Les faits dynamiques (modèle effectif, agents, outils, workflows et état de
+  déploiement) sont reconstruits depuis les registres/configurations runtime ;
+  ils ne doivent pas être figés dans `records.yaml`.
 
 ## Organisation
 

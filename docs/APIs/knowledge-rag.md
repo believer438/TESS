@@ -32,3 +32,16 @@ espaces mémoire privés entre utilisateurs.
   jamais au démarrage de l'API.
 - Les connaissances obsolètes, expirées, supprimées ou remplacées ne sont pas
   servies par la recherche active, mais leur historique canonique est conservé.
+
+## Réconciliation et état runtime
+
+Avant de retourner un résultat vectoriel qui porte un `knowledge_id`, TESS
+recherche la version active correspondante dans `core.knowledge_records`. Un
+embedding dont la version ne correspond plus à la version canonique actuelle
+est écarté ; la réponse conserve alors la provenance, la preuve, la priorité,
+la vérification et la fenêtre de validité de la ligne canonique.
+
+Les questions portant sur l'état actuel de TESS (provider/modèle, agents,
+outils ou workflows) reçoivent en plus des observations générées directement
+depuis les registres et la configuration runtime. Ces observations ont une
+source `runtime://tess` et ne sont jamais remplacées par un ancien texte RAG.
