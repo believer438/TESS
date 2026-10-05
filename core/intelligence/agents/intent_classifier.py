@@ -48,9 +48,11 @@ adressée à l'utilisateur dans conversation_answer. N'invente aucune capacité
 et ne parle pas d'indisponibilité."""
 
 _LOCAL_ROUTER_SYSTEM_PROMPT = """Fast Router TESS. Tu ne fais aucune action.
-Réponds UNIQUEMENT avec un JSON très court contenant exactement :
+Réponds sur UNE SEULE LIGNE avec un JSON très court contenant exactement :
 intent_type, domain, action_requested, conversation_answer.
-Pour une conversation : general_query, general, false et une réponse courte.
+Pour une conversation, action_requested doit être le booléen false (jamais une
+chaîne), intent_type=general_query, domain=general et conversation_answer doit
+être une réponse courte non nulle. Exemple pour « salut » : {"intent_type":"general_query","domain":"general","action_requested":false,"conversation_answer":"Bonjour ! Comment puis-je vous aider ?"}.
 Pour une action : classe seulement la demande et mets conversation_answer à null.
 Les règles et la policy TESS valident toujours ta sortie."""
 
@@ -196,6 +198,18 @@ class IntentClassifierLLM:
                 "requested_action": baseline.requested_action,
             })
         if conversation_only:
+            conversation_metadata = {
+                **merged.metadata,
+                "conversation_only": True,
+                "action_not_requested": True,
+            }
+            # Qwen3:0.6b peut respecter la classification tout en omettant la
+            # phrase de sortie. Une salutation ne doit alors jamais déclencher
+            # une seconde requête cloud : c'est le Fast Path public et borné.
+            if local_router and not conversation_metadata.get("conversation_answer"):
+                conversation_metadata["conversation_answer"] = (
+                    "Bonjour ! Je suis TESS. Comment puis-je vous aider ?"
+                )
             merged = merged.model_copy(update={
                 "intent_type": "general_query",
                 "classified_domain": "general",
@@ -205,11 +219,7 @@ class IntentClassifierLLM:
                 "suggested_workflow": None,
                 "action_requested": False,
                 "requested_action": None,
-                "metadata": {
-                    **merged.metadata,
-                    "conversation_only": True,
-                    "action_not_requested": True,
-                },
+                "metadata": conversation_metadata,
             })
         elif informational_question or informational_request or capability_question:
             merged = merged.model_copy(update={

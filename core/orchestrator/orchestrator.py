@@ -1402,12 +1402,23 @@ class TessOrchestrator:
         if not query.strip() or not user_id:
             return []
         try:
-            results = await self.memory.vector.search(
+            scoped_results = await self.memory.vector.search(
                 query,
                 namespace=f"tenant:{user_id}",
                 top_k=top_k,
                 min_score=0.35,
             )
+            public_results = await self.memory.vector.search(
+                query,
+                namespace="knowledge:public",
+                top_k=top_k,
+                min_score=0.35,
+            )
+            results = sorted(
+                [*scoped_results, *public_results],
+                key=lambda result: result.score,
+                reverse=True,
+            )[:top_k]
         except Exception as exc:
             logger.warning("RAG mémoire indisponible pour la session: %s", exc)
             return []
@@ -1447,6 +1458,22 @@ class TessOrchestrator:
                 "préférence",
                 "preference",
                 "danger",
+                "qui es-tu",
+                "qui es tu",
+                "qui t'a créé",
+                "qui ta créé",
+                "créateur",
+                "createur",
+                "tess",
+                "ton architecture",
+                "tes agents",
+                "tes outils",
+                "quel modèle",
+                "quel modele",
+                "peux-tu faire",
+                "peux tu faire",
+                "ta mission",
+                "ta vision",
                 "couteau",
                 "menace",
                 "urgence",
