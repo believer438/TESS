@@ -24,6 +24,7 @@ class LLMRequestBudget:
     model_calls: int = 0
     estimated_prompt_tokens: int = 0
     completion_tokens: int = 0
+    cost_usd: float = 0.0
     providers: list[str] = field(default_factory=list)
     blocked_calls: int = 0
 
@@ -44,6 +45,8 @@ class LLMRequestBudget:
 
     def record(self, response: LLMResponse) -> None:
         self.completion_tokens += response.usage.completion_tokens
+        if response.usage.cost_usd is not None:
+            self.cost_usd += response.usage.cost_usd
         if response.provider not in self.providers:
             self.providers.append(response.provider)
 
@@ -54,6 +57,7 @@ class LLMRequestBudget:
             "max_model_calls": self.max_model_calls,
             "estimated_prompt_tokens": self.estimated_prompt_tokens,
             "completion_tokens": self.completion_tokens,
+            "cost_usd": round(self.cost_usd, 8),
             "max_prompt_tokens": self.max_prompt_tokens,
             "max_completion_tokens": self.max_completion_tokens,
             "providers": list(self.providers),
