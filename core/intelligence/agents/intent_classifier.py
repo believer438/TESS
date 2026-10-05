@@ -142,6 +142,7 @@ class IntentClassifierLLM:
                     **baseline.metadata,
                     "informational_question": informational_question,
                     "informational_request": informational_request or capability_question,
+                    "capability_question": capability_question,
                     "action_not_requested": True,
                     "single_cognitive_pass": True,
                 },
@@ -289,6 +290,7 @@ class IntentClassifierLLM:
                     **merged.metadata,
                     "informational_question": informational_question,
                     "informational_request": informational_request or capability_question,
+                    "capability_question": capability_question,
                     "action_not_requested": True,
                 },
             })

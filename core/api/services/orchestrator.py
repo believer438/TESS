@@ -408,6 +408,7 @@ class OrchestratorService:
             )
         informational_question = bool(report.get("informational_question"))
         informational_request = bool(report.get("informational_request"))
+        capability_question = bool(report.get("capability_question"))
         dialogue_state = report.get("dialogue_state")
         if knowledge_gate.must_admit_unknown and not dialogue_state:
             dialogue_state = "knowledge_gap"
@@ -785,6 +786,7 @@ class OrchestratorService:
                         ),
                         "informational_question": informational_question,
                         "informational_request": informational_request,
+                        "capability_question": capability_question,
                         "requires_confirmation": result.policy.requires_confirmation,
                         "tasks_executed": int(report.get("tasks_executed", 0)),
                         "errors": execution_errors,

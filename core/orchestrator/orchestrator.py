@@ -304,6 +304,7 @@ class TessOrchestrator:
                     "conversation": True,
                     "informational_question": bool(intent_result.metadata.get("informational_question")),
                     "informational_request": bool(intent_result.metadata.get("informational_request")),
+                    "capability_question": bool(intent_result.metadata.get("capability_question")),
                 },
             )
 
@@ -451,6 +452,7 @@ class TessOrchestrator:
                         "conversation": True,
                         "informational_question": bool(intent_result.metadata.get("informational_question")),
                         "informational_request": bool(intent_result.metadata.get("informational_request")),
+                        "capability_question": bool(intent_result.metadata.get("capability_question")),
                     },
                 )
             return OrchestratorResult(
