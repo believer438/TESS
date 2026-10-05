@@ -51,6 +51,7 @@ class OllamaLLMProvider(LLMProvider):
                 temperature if temperature is not None else self._settings.ai_temperature
             ),
             "num_predict": max_tokens or self._settings.ai_max_tokens,
+            "num_ctx": max(1024, min(self._settings.ollama_context_tokens, 4096)),
         }
         payload: dict[str, Any] = {
             "model": self._model,

@@ -251,6 +251,12 @@ class AISettings(BaseSettings):
         default="qwen3:0.6b",
         validation_alias=AliasChoices("OLLAMA_MODEL", "TESS_OLLAMA_MODEL"),
     )
+    ollama_context_tokens: int = Field(
+        default=2048,
+        validation_alias=AliasChoices(
+            "TESS_OLLAMA_CONTEXT_TOKENS", "OLLAMA_CONTEXT_TOKENS", "ollama_context_tokens"
+        ),
+    )
 
     vector_backend: VectorBackend = VectorBackend.MEMORY
     vector_dimension: int = 1536

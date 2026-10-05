@@ -168,7 +168,7 @@ class DialogueLLMAgent:
                         LLMMessage(role=LLMRole.USER, content=local_payload),
                     ],
                     temperature=0.0,
-                    max_tokens=160,
+                    max_tokens=96,
                     json_mode=False,
                 )
             except Exception as exc:
