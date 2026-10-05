@@ -139,6 +139,31 @@ async def _process_message(
         "persistence": persistence_ms,
         "total": round((time.perf_counter() - request_started) * 1000, 2),
     })
+    monitoring = getattr(getattr(request.app.state, "tess", None), "monitoring", None)
+    metrics_store = getattr(monitoring, "metrics_store", None)
+    if metrics_store is not None:
+        budget_snapshot = result.data.get("llm_budget", {})
+        intelligence = result.data.get("intelligence", {})
+        executions = result.data.get("execution_results", [])
+        await metrics_store.record_llm_request({
+            "request_id": trace.request_id,
+            "user_id": resolved_user.user_id,
+            "intent": result.intent_domain,
+            "agent": next(
+                (item.get("agent_id") for item in executions if isinstance(item, dict) and item.get("agent_id")),
+                None,
+            ),
+            "provider": (budget_snapshot.get("providers") or [intelligence.get("provider")])[0],
+            "input_tokens": budget_snapshot.get("estimated_prompt_tokens", 0),
+            "output_tokens": budget_snapshot.get("completion_tokens", 0),
+            "latency_ms": result.data["timings_ms"].get("total", 0),
+            "tool_calls": len(executions),
+            "status": "error" if intelligence.get("fallback") and not result.data.get("fast_path") else "success",
+            "estimated_cost": budget_snapshot.get("cost_usd", 0.0),
+            "fallback_used": bool(intelligence.get("fallback")),
+            "model_calls": budget_snapshot.get("model_calls", 0),
+            "fast_path": bool(result.data.get("fast_path")),
+        })
     return result
 
 
