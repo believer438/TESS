@@ -50,8 +50,9 @@ class PostgresConversationStore:
                         CAST(:context AS jsonb), :created_at, :updated_at)
                 ON CONFLICT (id) DO UPDATE SET
                   title = CASE
-                    WHEN :title_update IS NOT NULL AND NULLIF(:title_update, '') IS NOT NULL
-                    THEN :title_update
+                    WHEN CAST(:title_update AS text) IS NOT NULL
+                         AND NULLIF(CAST(:title_update AS text), '') IS NOT NULL
+                    THEN CAST(:title_update AS text)
                     ELSE core.conversations.title
                   END,
                   updated_at = EXCLUDED.updated_at
