@@ -476,7 +476,7 @@ class IntentClassifierLLM:
         """Recognize a capability question without routing it to an agent."""
         normalized = re.sub(r"\s+", " ", text.lower()).strip()
         return bool(re.match(
-            r"^(?:qu['’]est[- ]ce que tu peux|que peux[- ]tu|que sais[- ]tu|"
+            r"^(?:qu(?:['’]est| est)[- ]ce que tu peux|que peux[- ]tu|que sais[- ]tu|"
             r"comment peux[- ]tu m['’]aider|quelles? capacités?|what can you)\b",
             normalized,
         ))
