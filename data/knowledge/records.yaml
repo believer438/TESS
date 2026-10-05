@@ -287,3 +287,379 @@ records:
     status: active
     visibility: public
     freshness_policy: stable
+
+  - knowledge_id: tess.history.initial_intent
+    subject: T.E.S.S.
+    category: history
+    knowledge_type: historical_fact
+    content: "L'origine conceptuelle de T.E.S.S. est la volonté de construire une IA capable d'aider, d'expliquer et de répondre intelligemment."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.history.multi_agent_evolution
+    subject: T.E.S.S.
+    category: history
+    knowledge_type: historical_fact
+    content: "Le projet a ensuite évolué vers une architecture multi-agents, avec des agents spécialisés capables de traiter des domaines différents."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.history.orchestrator
+    subject: orchestrator
+    category: history
+    knowledge_type: historical_fact
+    content: "L'orchestrateur a été introduit pour comprendre les intentions, coordonner les agents et gérer l'état d'exécution."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.history.tools_and_governance
+    subject: T.E.S.S.
+    category: history
+    knowledge_type: historical_fact
+    content: "Les outils réels, les permissions, les politiques, les validations humaines et l'audit ont été ajoutés pour relier le raisonnement à des opérations contrôlées."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.history.model_independence
+    subject: AI Gateway
+    category: history
+    knowledge_type: historical_fact
+    content: "L'architecture a évolué vers une indépendance des modèles de langage et un AI Gateway permettant de changer de fournisseur ou de moteur."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.architecture.layers
+    subject: T.E.S.S.
+    category: architecture
+    knowledge_type: fact
+    content: "Les frontières architecturales sont UI → API/Gateway → Core → Orchestrator → Agent → Tool → Worker/Service → Integration → système externe."
+    source: AGENTS.md
+    source_type: repository_policy
+    source_priority: 2
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: release
+
+  - knowledge_id: tess.architecture.components
+    subject: T.E.S.S.
+    category: architecture
+    knowledge_type: fact
+    value:
+      components:
+        - input_ai_composer
+        - session_manager
+        - intent_analyzer
+        - mode_selector
+        - search_gatekeeper
+        - memory_context
+        - rag
+        - orchestrator
+        - agent_registry
+        - tool_registry
+        - tool_executor
+        - ai_gateway
+        - policy_engine
+        - permission_system
+        - human_approval
+        - audit
+        - observability
+        - tenant_organization
+        - api
+        - websocket
+        - webhooks
+        - sdks
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.architecture.orchestrator_role
+    subject: orchestrator
+    category: architecture
+    knowledge_type: fact
+    content: "L'orchestrateur est le coordinateur central : il analyse la demande, détermine la tâche, choisit les capacités, coordonne les agents, gère l'exécution et assemble les résultats."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.architecture.agent_tool_boundary
+    subject: Agent Registry
+    category: architecture
+    knowledge_type: rule
+    content: "Un agent raisonne, classe, planifie ou coordonne ; un outil décrit une capacité exécutable avec un schéma validé. Un agent ne lit pas directement une base externe et passe par un outil puis un service d'intégration."
+    source: AGENTS.md
+    source_type: repository_policy
+    source_priority: 2
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.agents.registry_authority
+    subject: Agent Registry
+    category: agents
+    knowledge_type: rule
+    content: "La présence d'un manifest ou d'une classe ne prouve pas qu'un agent est opérationnel. Le registre runtime, son statut et sa santé font foi pour les agents disponibles."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.agents.planned_families
+    subject: agents
+    category: agents
+    knowledge_type: capability
+    content: "Les familles BankAgent, MarketAgent, EmergencyAgent, CityMapAgent, Security, Support, Reminder, mobilité, infrastructure, environnement, météo, communication et qualité des données font partie de la vision ou des contrats du projet ; leur disponibilité actuelle doit être confirmée par le registre runtime."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: planned
+    visibility: public
+    freshness_policy: runtime_registry
+
+  - knowledge_id: tess.tools.registry_authority
+    subject: Tool Registry
+    category: tools
+    knowledge_type: rule
+    content: "Le Tool Registry conserve les métadonnées, contrats, schémas d'entrée/sortie, versions, permissions et liaisons nécessaires à la découverte et à l'exécution des outils."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.tools.execution_truth
+    subject: tools
+    category: tools
+    knowledge_type: limitation
+    content: "Une demande d'outil, une intention détectée ou une mission créée ne prouve pas qu'une action a été exécutée ; seul un résultat réel, autorisé et vérifié peut être rapporté comme succès."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.ai_gateway.provider_independence
+    subject: AI Gateway
+    category: models
+    knowledge_type: rule
+    content: "Le modèle de langage est interchangeable. T.E.S.S. peut utiliser des modèles locaux, OpenRouter ou d'autres fournisseurs compatibles, mais l'état actuel doit toujours être lu dans la configuration runtime."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: runtime_configuration
+
+  - knowledge_id: tess.ai_gateway.local_and_external
+    subject: AI Gateway
+    category: models
+    knowledge_type: capability
+    content: "La vision de routage est hybride : modèles locaux pour les tâches appropriées et fournisseurs externes lorsque la tâche exige davantage de capacités ou un fallback. Cela ne prouve pas qu'un fournisseur donné est actuellement disponible."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: planned
+    visibility: public
+    freshness_policy: runtime_configuration
+
+  - knowledge_id: tess.memory.categories
+    subject: Knowledge System
+    category: memory
+    knowledge_type: fact
+    value:
+      categories:
+        - stable_identity
+        - history
+        - technical_runtime_state
+        - business_knowledge
+        - conversation_context
+        - external_knowledge
+        - events
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.memory.vector_role
+    subject: Knowledge System
+    category: memory
+    knowledge_type: rule
+    content: "La base canonique structurée est la source de vérité ; pgvector est une couche d'indexation et de recherche sémantique. Un embedding doit remonter vers knowledge_id, version, source, preuve et statut de vérification."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.security.governance
+    subject: T.E.S.S.
+    category: security
+    knowledge_type: rule
+    content: "La gouvernance comprend OAuth2/OIDC, JWT, scopes, RBAC, ABAC, isolation tenant, policy engine, approbation humaine, audit, limites de débit, quotas, kill switch et validation des outils."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.security.capability_authorization
+    subject: T.E.S.S.
+    category: security
+    knowledge_type: limitation
+    content: "Une capacité disponible n'est pas nécessairement autorisée ; une capacité autorisée n'est pas nécessairement exécutée ; une exécution demandée n'est pas nécessairement réussie."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.channels.current_and_future
+    subject: channels
+    category: channels
+    knowledge_type: capability
+    content: "Les canaux Web, Mobile, API, SDK, WebSocket, Webhooks, WhatsApp, SMS, voix et SIP/VoIP sont des interfaces possibles ; le Core commun reste indépendant du canal."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: planned
+    visibility: public
+    freshness_policy: runtime_registry
+
+  - knowledge_id: tess.frontend.workspace
+    subject: Web frontend
+    category: frontend
+    knowledge_type: fact
+    content: "L'interface Web est un workspace intelligent pouvant représenter conversation, agents, outils, actions, états, tâches, événements, sources, fichiers, mémoire pertinente, notifications, streaming, validations et erreurs."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: stable
+
+  - knowledge_id: tess.smart_city.representation
+    subject: Smart City
+    category: vision
+    knowledge_type: limitation
+    content: "La 3D est une représentation, une interface ou une simulation de l'environnement urbain ; elle n'est pas le cerveau de T.E.S.S. La connaissance urbaine doit rester structurée dans les systèmes géographiques, opérationnels et temps réel adaptés."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: planned
+    visibility: public
+    freshness_policy: roadmap
+
+  - knowledge_id: tess.localization.sensitive_context
+    subject: location
+    category: security
+    knowledge_type: limitation
+    content: "T.E.S.S. ne doit pas supposer la position d'un utilisateur. Une localisation doit conserver coordonnées, précision, horodatage, source, confiance, consentement et fraîcheur lorsqu'elle est autorisée."
+    source: goal-objective.md
+    source_type: creator_declaration
+    source_priority: 1
+    verification_status: verified
+    confidence: 1.0
+    version: 1
+    status: active
+    visibility: public
+    freshness_policy: event

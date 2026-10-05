@@ -7,6 +7,7 @@ from core.knowledge.local_graph import (
     NodeType,
     get_local_graph,
 )
+from core.knowledge.runtime import build_runtime_knowledge
 
 __all__ = [
     "GomaLocalGraph",
@@ -14,4 +15,5 @@ __all__ = [
     "GraphNode",
     "NodeType",
     "get_local_graph",
+    "build_runtime_knowledge",
 ]

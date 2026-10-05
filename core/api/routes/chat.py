@@ -66,8 +66,9 @@ async def _process_message(
             conversation_history, conversation_summary = await conversations.context_for_user(
                 resolved_user.user_id,
                 session_id,
-                recent_turns=16,
-                summary_chars=6000,
+                recent_turns=6,
+                summary_chars=1800,
+                query=text,
             )
         except (PermissionError, ValueError):
             # Une conversation inaccessible ne doit jamais être réutilisée.

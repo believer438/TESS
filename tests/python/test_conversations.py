@@ -98,6 +98,35 @@ async def test_conversation_context_keeps_recent_turns_and_summarizes_older_turn
 
 
 @pytest.mark.asyncio
+async def test_chat_context_does_not_load_old_turns_without_history_reference(tmp_path) -> None:
+    service = ConversationService(path=tmp_path / "conversations.json")
+    for index in range(20):
+        await service.append_turn(
+            user_id="guest_guest-session",
+            session_id="guest-session",
+            role="user" if index % 2 == 0 else "assistant",
+            content=f"Tour {index}: faculté, professeurs et sujet important.",
+        )
+
+    recent, summary = await service.context_for_user(
+        "guest_guest-session",
+        "guest-session",
+        query="bonjour",
+    )
+    assert len(recent) == 6
+    assert summary == ""
+
+    recalled, recalled_summary = await service.context_for_user(
+        "guest_guest-session",
+        "guest-session",
+        query="rappelle-moi notre conversation sur la faculté",
+    )
+    assert len(recalled) == 6
+    assert "Historique récupéré à la demande" in recalled_summary
+    assert "faculté" in recalled_summary
+
+
+@pytest.mark.asyncio
 async def test_guest_conversation_can_be_claimed_by_authenticated_account(tmp_path) -> None:
     service = ConversationService(path=tmp_path / "conversations.json")
     await service.append_turn(

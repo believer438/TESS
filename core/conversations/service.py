@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import time
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -133,8 +134,9 @@ class ConversationService:
         user_id: str,
         session_id: str,
         *,
-        recent_turns: int = 16,
-        summary_chars: int = 6000,
+        recent_turns: int = 6,
+        summary_chars: int = 1800,
+        query: str = "",
     ) -> tuple[list[dict[str, str]], str]:
         """Construit un contexte borné sans perdre l'historique ancien.
 
@@ -152,26 +154,69 @@ class ConversationService:
             for item in messages
             if item.role in {"user", "assistant"} and item.content.strip()
         ]
-        recent_turns = max(2, min(recent_turns, 32))
-        summary_chars = max(500, min(summary_chars, 12000))
+        recent_turns = max(2, min(recent_turns, 12))
+        summary_chars = max(500, min(summary_chars, 4000))
         recent = turns[-recent_turns:]
         older = turns[:-recent_turns]
         if not older:
             return recent, ""
 
+        # L'historique ancien n'est pas envoyé par défaut. Il est récupéré à
+        # la demande, par pertinence lexicale bornée, sans seconde requête LLM
+        # et sans charger tous les tours dans le prompt.
+        normalized_query = " ".join(query.casefold().split())
+        history_markers = (
+            "résume", "resume", "rappelle", "historique", "conversation",
+            "dont on parl", "ce dont", "ce sujet", "cela", "plus tôt",
+            "plus tot", "avant", "précédent", "precedent",
+        )
+        if normalized_query and not any(marker in normalized_query for marker in history_markers):
+            return recent, ""
+
+        stop_words = {
+            "avec", "dans", "pour", "mais", "cette", "cela", "tout", "tous",
+            "vous", "nous", "notre", "votre", "est", "une", "des", "les",
+            "qui", "que", "quoi", "comment", "faire", "plus", "ancien",
+            "ancienne", "message", "messages", "conversation", "historique",
+        }
+        terms = {
+            term for term in re.findall(r"[\wÀ-ÿ']+", normalized_query)
+            if len(term) >= 4 and term not in stop_words
+        }
+        if not normalized_query:
+            # Compatibilité pour les appelants internes historiques. Le
+            # endpoint chat fournit toujours ``query`` et suit la branche
+            # sélective ci-dessous.
+            selected = older
+        else:
+            ranked: list[tuple[int, int, dict[str, str]]] = []
+            for index, turn in enumerate(older):
+                normalized_content = " ".join(turn["content"].casefold().split())
+                overlap = sum(1 for term in terms if term in normalized_content)
+                # Les tours les plus récents gagnent à score égal.
+                ranked.append((overlap, index, turn))
+            ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            selected = [item[2] for item in ranked[:6] if item[0] > 0]
+            if not selected:
+                selected = older[-4:]
+        selected.sort(key=lambda turn: turns.index(turn))
+
         lines: list[str] = []
         used = 0
-        for index, turn in enumerate(older, start=1):
+        for index, turn in enumerate(selected, start=1):
             content = " ".join(turn["content"].split())
-            # Keep enough of each turn to preserve names, subjects and facts,
-            # but never allow one old message to consume the whole budget.
-            content = content[:480]
+            content = content[:360]
             line = f"{index}. {turn['role']}: {content}"
             if used + len(line) + 1 > summary_chars:
                 break
             lines.append(line)
             used += len(line) + 1
-        return recent, "Historique antérieur (extrait factuel) :\n" + "\n".join(lines)
+        label = (
+            "Historique antérieur (extrait factuel)"
+            if not normalized_query
+            else "Historique récupéré à la demande (extraits pertinents)"
+        )
+        return recent, label + ":\n" + "\n".join(lines)
 
     async def claim_session(
         self,

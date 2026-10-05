@@ -196,6 +196,44 @@ class CanonicalKnowledgeStore:
             ).mappings().all()
         return [KnowledgeRecord.model_validate(dict(row)) for row in rows]
 
+    async def current_for_ids(
+        self,
+        knowledge_ids: set[str],
+        *,
+        now: datetime | None = None,
+    ) -> dict[str, KnowledgeRecord]:
+        """Resolve the authoritative current version for indexed records."""
+        if not db_manager.is_connected or not knowledge_ids:
+            return {}
+        now = now or datetime.now(UTC)
+        names = {
+            f"knowledge_id_{index}": value
+            for index, value in enumerate(sorted(knowledge_ids))
+        }
+        placeholders = ", ".join(f":{name}" for name in names)
+        params: dict[str, Any] = {**names, "now": now}
+        async with db_manager.session() as session:
+            rows = (
+                await session.execute(
+                    text(
+                        f"""SELECT DISTINCT ON (knowledge_id) *
+                        FROM core.knowledge_records
+                        WHERE knowledge_id IN ({placeholders})
+                          AND status = 'active'
+                          AND verification_status NOT IN ('expired', 'superseded')
+                          AND (valid_from IS NULL OR valid_from <= :now)
+                          AND (valid_until IS NULL OR valid_until > :now)
+                        ORDER BY knowledge_id, source_priority ASC, version DESC,
+                                 updated_at DESC"""
+                    ),
+                    params,
+                )
+            ).mappings().all()
+        return {
+            str(row["knowledge_id"]): KnowledgeRecord.model_validate(dict(row))
+            for row in rows
+        }
+
 
 def _params(record: KnowledgeRecord) -> dict[str, Any]:
     # Keep datetime instances for asyncpg's timestamptz encoder. Only JSONB

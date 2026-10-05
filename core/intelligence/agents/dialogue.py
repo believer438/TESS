@@ -133,8 +133,11 @@ class DialogueLLMAgent:
             )
         payload = {
             "message": text,
-            "history": (history or [])[-16:],
-            "history_summary": (history_summary or "")[:7000],
+            "history": [
+                {"role": item.get("role", ""), "content": str(item.get("content", ""))[:1200]}
+                for item in (history or [])[-8:]
+            ],
+            "history_summary": (history_summary or "")[:2400],
             "context": context,
             "capabilities": capabilities or {},
         }

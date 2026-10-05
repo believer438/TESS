@@ -185,7 +185,7 @@ class OrchestratorService:
             and item.get("role") in {"user", "assistant"}
             and isinstance(item.get("content"), str)
         ]
-        conversation_summary = str((request_context or {}).get("conversation_summary") or "")[:7000]
+        conversation_summary = str((request_context or {}).get("conversation_summary") or "")[:2400]
         history_dependent = self._message_needs_history(text)
         # The durable ConversationService is authoritative. The in-memory
         # history is only used by direct callers that do not pass the API
@@ -195,7 +195,7 @@ class OrchestratorService:
             if guest_mode and not supplied_history
             else []
         )
-        conversation_history = (guest_history + supplied_history)[-16:]
+        conversation_history = (guest_history + supplied_history)[-8:]
         pending_case = (
             self._guest_cases.get(guest_case_key)
             if guest_mode
@@ -279,6 +279,7 @@ class OrchestratorService:
             and not bool((request_context or {}).get("long_thinking", False))
             and baseline_intent.intent_type == "general_query"
             and not baseline_intent.action_requested
+            and not self._orchestrator._should_retrieve_memory(effective_text)
         )
 
         resolved_text, references = self._context_engine.resolve_references(
@@ -318,7 +319,7 @@ class OrchestratorService:
                 ),
                 "progress_callback": (request_context or {}).get("progress_callback"),
                 "conversation_history": [
-                    {"role": item["role"], "content": item["content"][:4000]}
+                    {"role": item["role"], "content": item["content"][:1200]}
                     for item in conversation_history
                 ],
                 "conversation_summary": conversation_summary,
@@ -947,7 +948,7 @@ class OrchestratorService:
                     {"role": "user", "content": text[:4000]},
                     {"role": "assistant", "content": reply[:4000]},
                 ]
-            )[-12:]
+            )[-8:]
 
         return ChatMessageResponse(
             request_id=trace.request_id,

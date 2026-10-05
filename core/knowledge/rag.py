@@ -12,6 +12,7 @@ from core.memory.vector_store import (
     create_vector_store,
 )
 from core.knowledge.canonical import CanonicalKnowledgeStore, KnowledgeRecord
+from core.database import db_manager
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +51,7 @@ class RAGService:
                 namespace=namespace,
                 content=content,
                 metadata={
+                    "source_id": record.knowledge_id,
                     "knowledge_id": record.knowledge_id,
                     "knowledge_version": record.version,
                     "knowledge_status": record.status.value,
@@ -83,6 +85,38 @@ class RAGService:
             key=lambda result: result.score,
             reverse=True,
         )[:top_k]
+        canonical_ids = {
+            str(result.document.metadata["knowledge_id"])
+            for result in results
+            if result.document.metadata.get("knowledge_id")
+        }
+        if canonical_ids and db_manager.is_connected:
+            current = await self.canonical.current_for_ids(canonical_ids)
+            reconciled: list[VectorSearchResult] = []
+            for result in results:
+                knowledge_id = result.document.metadata.get("knowledge_id")
+                if not knowledge_id:
+                    reconciled.append(result)
+                    continue
+                record = current.get(str(knowledge_id))
+                if record is None:
+                    continue
+                if int(result.document.metadata.get("knowledge_version", 0)) != record.version:
+                    continue
+                result.document.metadata.update(
+                    {
+                        "source": record.source,
+                        "source_type": record.source_type,
+                        "source_priority": record.source_priority,
+                        "verification_status": record.verification_status.value,
+                        "confidence": record.confidence,
+                        "valid_from": record.valid_from,
+                        "valid_until": record.valid_until,
+                        "evidence": record.evidence,
+                    }
+                )
+                reconciled.append(result)
+            results = reconciled[:top_k]
         return [KnowledgeChunk(content=result.document.content, source_id=str(result.document.metadata.get("source_id", result.document.id)), source_type=str(result.document.metadata.get("source_type", "unknown")), citation=str(result.document.metadata.get("citation", "")), metadata={**result.document.metadata, "score": result.score}) for result in results]
 
     async def grounded_context(self, *, tenant_id: str, query: str, top_k: int = 5) -> dict[str, Any]:

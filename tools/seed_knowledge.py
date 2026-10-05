@@ -175,7 +175,14 @@ async def seed(*, dry_run: bool, include_catalog: bool) -> int:
         "postgresql+psycopg://", "postgresql://", 1
     )
     embedder = create_embedding_provider()
-    with psycopg.connect(database_url, connect_timeout=30) as conn:
+    # Supabase poolers may route consecutive transactions to different
+    # backend sessions. Disable psycopg prepared statements so a server-side
+    # prepared name cannot collide across those sessions.
+    with psycopg.connect(
+        database_url,
+        connect_timeout=30,
+        prepare_threshold=None,
+    ) as conn:
         for record in records:
             content = record.content or str(record.value)
             embedding = (await embedder.embed(content)).vector
@@ -189,6 +196,7 @@ async def seed(*, dry_run: bool, include_catalog: bool) -> int:
                 else "knowledge:public"
             )
             metadata = {
+                "source_id": record.knowledge_id,
                 "knowledge_id": record.knowledge_id,
                 "knowledge_version": record.version,
                 "knowledge_status": record.status.value,

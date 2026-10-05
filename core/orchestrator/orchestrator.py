@@ -1401,6 +1401,17 @@ class TessOrchestrator:
         """
         if not query.strip() or not user_id:
             return []
+        from core.knowledge.runtime import build_runtime_knowledge
+
+        runtime_memory = (
+            build_runtime_knowledge(
+                agent_registry=self.agent_registry,
+                tool_registry=self.tool_registry,
+                workflow_engine=self.workflow_engine,
+            )
+            if self._should_retrieve_memory(query)
+            else []
+        )
         try:
             scoped_results = await self.memory.vector.search(
                 query,
@@ -1421,8 +1432,8 @@ class TessOrchestrator:
             )[:top_k]
         except Exception as exc:
             logger.warning("RAG mémoire indisponible pour la session: %s", exc)
-            return []
-        return [
+            return runtime_memory
+        semantic_memory = [
             {
                 "id": result.document.id,
                 "content": result.document.content[:2000],
@@ -1435,6 +1446,7 @@ class TessOrchestrator:
             }
             for result in results
         ]
+        return [*runtime_memory, *semantic_memory]
 
     @staticmethod
     def _should_retrieve_memory(query: str) -> bool:
@@ -1468,6 +1480,8 @@ class TessOrchestrator:
                 "ton architecture",
                 "tes agents",
                 "tes outils",
+                "quels agents",
+                "quels outils",
                 "quel modèle",
                 "quel modele",
                 "peux-tu faire",
