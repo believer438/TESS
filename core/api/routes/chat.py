@@ -15,8 +15,7 @@ from core.api.dependencies import ChatUserDep, TraceDep
 from core.api.schemas import ChatMessageRequest, ChatMessageResponse, ChatRequest
 from core.security.input_safety import detect_prompt_injection, sanitize_untrusted_text
 from core.intelligence.request_budget import request_budget
-from core.intelligence.preprocessor import preprocess_text
-from core.intelligence.agents.intent_classifier import is_casual_conversation
+from core.intelligence.preprocessor import is_casual_conversation, preprocess_text
 from fastapi import HTTPException
 
 router = APIRouter()

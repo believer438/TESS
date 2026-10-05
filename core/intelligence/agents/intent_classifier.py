@@ -15,30 +15,10 @@ from core.intelligence.types import LLMMessage, LLMRole
 from core.types.common import RiskLevel
 from core.types.context_models import IntentResult, IntentSeverity
 from core.intelligence.capabilities import compact_capability_catalog
+from core.intelligence.preprocessor import is_casual_conversation
 
 logger = logging.getLogger(__name__)
 
-
-def is_casual_conversation(text: str) -> bool:
-    """Recognise only the bounded, no-action Fast Path vocabulary.
-
-    This is a routing optimisation and safety guard, not the conversational
-    brain. Anything outside this deliberately small contract continues through
-    the normal LLM/orchestrator path.
-    """
-    normalized = re.sub(r"[^a-zàâçéèêëîïôûùüÿñæœ'\s?]", " ", text.lower())
-    normalized = re.sub(r"\s+", " ", normalized).strip()
-    normalized = re.sub(r"\b(?:tess|assistant)\b", " ", normalized)
-    normalized = re.sub(r"\s+", " ", normalized).strip()
-    return bool(re.fullmatch(
-        r"(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
-        r"comment ca va|ça va|ca va|comment vas[- ]tu|comment allez[- ]vous|"
-        r"tu vas bien|qui es[- ]tu)"
-        r"(?:[\s,]+(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
-        r"comment ca va|ça va|ca va|comment vas[- ]tu|comment allez[- ]vous|"
-        r"tu vas bien|qui es[- ]tu))*\s*[?!.]*",
-        normalized,
-    ))
 
 _INTENT_SYSTEM_PROMPT = """Tu es le classificateur d'intentions de TESS.
 Analyse le message et son contexte sans supposer le pays, la ville ou une

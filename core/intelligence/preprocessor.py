@@ -67,6 +67,27 @@ def preprocess_text(text: str, *, has_attachment: bool = False) -> InputProfile:
     )
 
 
+def is_casual_conversation(text: str) -> bool:
+    """Return whether the bounded no-action Fast Path may be used.
+
+    This is deliberately a routing guard, not an answer generator. Messages
+    outside this small contract continue through the LLM and orchestrator.
+    """
+    normalized = re.sub(r"[^a-zàâçéèêëîïôûùüÿñæœ'\s?]", " ", text.lower())
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    normalized = re.sub(r"\b(?:tess|assistant)\b", " ", normalized)
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    return bool(re.fullmatch(
+        r"(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
+        r"comment ca va|ça va|ca va|comment vas[- ]tu|comment allez[- ]vous|"
+        r"tu vas bien|qui es[- ]tu)"
+        r"(?:[\s,]+(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
+        r"comment ca va|ça va|ca va|comment vas[- ]tu|comment allez[- ]vous|"
+        r"tu vas bien|qui es[- ]tu))*\s*[?!.]*",
+        normalized,
+    ))
+
+
 def _guess_language(text: str) -> str:
     if not text:
         return "unknown"
@@ -77,4 +98,4 @@ def _guess_language(text: str) -> str:
     return "unknown"
 
 
-__all__ = ["InputProfile", "preprocess_text"]
+__all__ = ["InputProfile", "is_casual_conversation", "preprocess_text"]
