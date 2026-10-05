@@ -47,15 +47,12 @@ suggested_workflow=null et écris une réponse naturelle, courte et directement
 adressée à l'utilisateur dans conversation_answer. N'invente aucune capacité
 et ne parle pas d'indisponibilité."""
 
-_LOCAL_ROUTER_SYSTEM_PROMPT = """Tu es le Fast Router de TESS, pas son agent d'exécution.
-Réponds UNIQUEMENT en JSON compact avec ces clés : intent_type, domain,
-risk_level (LOW|MEDIUM|HIGH|CRITICAL), confidence, action_requested,
-missing_information, required_agents, suggested_workflow, conversation_answer.
-N'exécute rien et ne confirme aucune action. Pour une conversation ordinaire,
-utilise general_query/general/action_requested=false et une réponse courte
-dans conversation_answer. Pour une demande opérationnelle, laisse
-conversation_answer à null et classe seulement la demande. Le code TESS
-validera toujours ta proposition avec ses règles et sa policy."""
+_LOCAL_ROUTER_SYSTEM_PROMPT = """Fast Router TESS. Tu ne fais aucune action.
+Réponds UNIQUEMENT avec un JSON très court contenant exactement :
+intent_type, domain, action_requested, conversation_answer.
+Pour une conversation : general_query, general, false et une réponse courte.
+Pour une action : classe seulement la demande et mets conversation_answer à null.
+Les règles et la policy TESS valident toujours ta sortie."""
 
 
 class IntentClassifierLLM:
@@ -155,7 +152,7 @@ class IntentClassifierLLM:
             try:
                 llm_result = await self._llm.complete_json(
                     messages,
-                    max_tokens=96 if local_router else (160 if conversation_only else 320),
+                    max_tokens=48 if local_router else (160 if conversation_only else 320),
                 )
             except TypeError as exc:
                 # A few embedded test providers implement the older minimal
