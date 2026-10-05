@@ -1,0 +1,80 @@
+"""Prétraitement déterministe avant tout routeur ou modèle."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class InputProfile:
+    input_type: str
+    language: str
+    characters: int
+    estimated_tokens: int
+    has_attachment: bool
+    complexity: str
+    priority: str
+    requires_history_hint: bool
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "input_type": self.input_type,
+            "language": self.language,
+            "characters": self.characters,
+            "estimated_tokens": self.estimated_tokens,
+            "has_attachment": self.has_attachment,
+            "complexity": self.complexity,
+            "priority": self.priority,
+            "requires_history_hint": self.requires_history_hint,
+        }
+
+
+def preprocess_text(text: str, *, has_attachment: bool = False) -> InputProfile:
+    normalized = " ".join(text.split())
+    characters = len(text)
+    estimated_tokens = max(1, (characters + 3) // 4) if characters else 0
+    words = len(normalized.split())
+    sensitive = any(
+        marker in normalized.casefold()
+        for marker in ("danger", "urgence", "couteau", "arme", "violence", "me frappe")
+    )
+    complex_markers = (
+        "analyse", "compare", "résume", "resume", "planifie", "explique",
+        "document", "plusieurs", "détaille", "detaille",
+    )
+    if sensitive:
+        complexity, priority = "high", "high"
+    elif characters > 6000 or words > 1000:
+        complexity, priority = "high", "normal"
+    elif characters > 1200 or any(marker in normalized.casefold() for marker in complex_markers):
+        complexity, priority = "medium", "normal"
+    else:
+        complexity, priority = "low", "normal"
+    history_hint = any(
+        marker in normalized.casefold()
+        for marker in ("rappelle", "historique", "notre conversation", "ce sujet", "résume", "resume")
+    )
+    return InputProfile(
+        input_type="document" if has_attachment else "text",
+        language=_guess_language(normalized),
+        characters=characters,
+        estimated_tokens=estimated_tokens,
+        has_attachment=has_attachment,
+        complexity=complexity,
+        priority=priority,
+        requires_history_hint=history_hint,
+    )
+
+
+def _guess_language(text: str) -> str:
+    if not text:
+        return "unknown"
+    if re.search(r"\b(le|la|les|une|des|est|bonjour|avec|pour)\b", text.casefold()):
+        return "fr"
+    if re.search(r"\b(the|and|you|with|for|hello)\b", text.casefold()):
+        return "en"
+    return "unknown"
+
+
+__all__ = ["InputProfile", "preprocess_text"]

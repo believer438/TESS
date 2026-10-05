@@ -14,6 +14,7 @@ from core.api.dependencies import ChatUserDep, TraceDep
 from core.api.schemas import ChatMessageRequest, ChatMessageResponse, ChatRequest
 from core.security.input_safety import detect_prompt_injection, sanitize_untrusted_text
 from core.intelligence.request_budget import request_budget
+from core.intelligence.preprocessor import preprocess_text
 from fastapi import HTTPException
 
 router = APIRouter()
@@ -33,6 +34,7 @@ async def _process_message(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if detect_prompt_injection(text):
         raise HTTPException(status_code=400, detail="Tentative de contournement des politiques détectée")
+    input_profile = preprocess_text(text)
     session_id = body.session_id or user.session_id
     conversation_history: list[dict[str, str]] = []
     conversation_summary = ""
@@ -91,9 +93,11 @@ async def _process_message(
                 "conversation_history": conversation_history,
                 "conversation_summary": conversation_summary,
                 "progress_callback": progress_callback,
+                "input_profile": input_profile.as_dict(),
             },
         )
         result.data["llm_budget"] = llm_budget.snapshot()
+        result.data["input_profile"] = input_profile.as_dict()
     if conversations is not None:
         try:
             await conversations.append_turn(
