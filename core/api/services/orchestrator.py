@@ -34,6 +34,7 @@ from core.intent.engine import IntentEngine
 from core.mission.models import CreateMissionInput
 from core.mission.system import infer_mission_type
 from core.memory.vector_store import VectorDocument
+from core.knowledge.gate import assess_grounding, requires_grounding, safe_unknown_answer
 from core.orchestrator.orchestrator import ProcessMessageInput, TessOrchestrator
 from core.types.common import TraceContext as CoreTraceContext
 from core.ecosystem.service import EcosystemRegistry
@@ -280,6 +281,7 @@ class OrchestratorService:
             and baseline_intent.intent_type == "general_query"
             and not baseline_intent.action_requested
             and not self._orchestrator._should_retrieve_memory(effective_text)
+            and not requires_grounding(effective_text)
         )
 
         resolved_text, references = self._context_engine.resolve_references(
@@ -301,6 +303,7 @@ class OrchestratorService:
                 if self._ecosystem is not None
                 else {"registry_available": False}
             )
+        knowledge_gate = assess_grounding(text, relevant_memory)
         merged_context = {
             **(tess_ctx.model_dump(mode="json") if tess_ctx else {}),
             "roles": user.roles,
@@ -327,6 +330,7 @@ class OrchestratorService:
             },
             "confirmation_present": bool((request_context or {}).get("confirmed", False)),
             "relevant_memory": relevant_memory,
+            "knowledge_gate": knowledge_gate.as_context(),
             "authoritative_runtime": [
                 item for item in relevant_memory
                 if item.get("metadata", {}).get("source_type") == "runtime_authoritative"
@@ -405,6 +409,8 @@ class OrchestratorService:
         informational_question = bool(report.get("informational_question"))
         informational_request = bool(report.get("informational_request"))
         dialogue_state = report.get("dialogue_state")
+        if knowledge_gate.must_admit_unknown and not dialogue_state:
+            dialogue_state = "knowledge_gap"
         alert_mode = bool((request_context or {}).get("alert_mode", False))
         case = report.get("case")
         saved_case = None
@@ -773,6 +779,8 @@ class OrchestratorService:
                         "missing_information": (
                             (dialogue_case or {}).get("collected", {}).get("missing_information", [])
                             if isinstance(dialogue_case, dict)
+                            else list(knowledge_gate.missing_topics)
+                            if knowledge_gate.must_admit_unknown
                             else []
                         ),
                         "informational_question": informational_question,
@@ -787,6 +795,7 @@ class OrchestratorService:
                             "follow_ups": follow_up_results,
                         },
                         "relevant_memory": relevant_memory,
+                        "knowledge_gate": knowledge_gate.as_context(),
                         "authoritative_runtime": data.get("authoritative_runtime", []),
                         "ecosystem_registry": ecosystem_context,
                         "coordination_response": data["request_context"].get("coordination_response"),
@@ -923,6 +932,12 @@ class OrchestratorService:
                     if second is not None:
                         decision = second
             if decision is not None and decision.answer.strip():
+                if knowledge_gate.must_admit_unknown:
+                    decision = decision.model_copy(update={
+                        "answer": safe_unknown_answer(knowledge_gate),
+                        "needs_clarification": True,
+                        "missing": list(knowledge_gate.missing_topics),
+                    })
                 reply = decision.answer.strip()
                 data["dialogue_decision"] = decision.model_dump()
                 intelligence["dialogue_structured"] = True
@@ -932,8 +947,12 @@ class OrchestratorService:
                 # réponse LLM réussie et ne jamais inventer un résultat.
                 intelligence["fallback"] = True
                 reply = (
-                    "TESS est temporairement indisponible : le LLM n’a pas pu formuler "
-                    "la réponse. Aucune action externe n’a été exécutée par cette réponse."
+                    safe_unknown_answer(knowledge_gate)
+                    if knowledge_gate.must_admit_unknown
+                    else (
+                        "TESS est temporairement indisponible : le LLM n’a pas pu formuler "
+                        "la réponse. Aucune action externe n’a été exécutée par cette réponse."
+                    )
                 )
         data["intelligence"] = intelligence
 

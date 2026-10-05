@@ -1,0 +1,146 @@
+"""Grounding gate for factual and technical dialogue.
+
+The gate does not answer a question and never invents evidence. It only
+decides whether the dialogue model has authoritative material to use. The
+orchestrator remains responsible for retrieval and tool execution.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import re
+from typing import Any
+
+
+_GROUNDING_MARKERS = (
+    "quel modèle", "quel modele", "quelle version", "quel port", "endpoint",
+    "api", "configuration", "configuré", "configure", "actuellement",
+    "déployé", "deploye", "architecture", "base de données", "database",
+    "postgres", "supabase", "redis", "openrouter", "agent", "outil",
+    "workflow", "capacité", "capacite", "peux-tu faire", "peux tu faire",
+    "est-ce que .* existe", "est ce que .* existe", "qui es-tu", "qui es tu",
+    "ton créateur", "ton createur", "ta mission", "tes limites",
+)
+
+_TOPIC_LABELS = (
+    ("modèle", ("modèle", "modele", "provider", "openrouter")),
+    ("configuration/runtime", ("version", "port", "endpoint", "configuration", "configuré", "deploy", "actuellement")),
+    ("architecture", ("architecture", "base de données", "database", "postgres", "supabase", "redis")),
+    ("agents et outils", ("agent", "outil", "workflow", "capacité", "capacite")),
+    ("identité de T.E.S.S.", ("qui es-tu", "qui es tu", "créateur", "createur", "mission", "limites")),
+)
+
+_TOPIC_CATEGORIES = {
+    "modèle": {"model", "provider", "ai", "runtime"},
+    "configuration/runtime": {"runtime", "configuration", "deployment"},
+    "architecture": {"architecture", "database", "integration"},
+    "agents et outils": {"agent", "tool", "workflow", "capability"},
+    "identité de T.E.S.S.": {"identity", "mission", "safety"},
+}
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeGateResult:
+    requires_grounding: bool
+    has_authoritative_evidence: bool
+    must_admit_unknown: bool
+    missing_topics: tuple[str, ...] = field(default_factory=tuple)
+    evidence_ids: tuple[str, ...] = field(default_factory=tuple)
+
+    def as_context(self) -> dict[str, Any]:
+        return {
+            "requires_grounding": self.requires_grounding,
+            "has_authoritative_evidence": self.has_authoritative_evidence,
+            "must_admit_unknown": self.must_admit_unknown,
+            "missing_topics": list(self.missing_topics),
+            "evidence_ids": list(self.evidence_ids),
+        }
+
+
+def requires_grounding(text: str) -> bool:
+    """Return whether the message asks for TESS-owned technical knowledge."""
+    normalized = " ".join(text.casefold().split())
+    if not normalized:
+        return False
+    for marker in _GROUNDING_MARKERS:
+        if " .* " in marker:
+            continue
+        if re.search(rf"(?<!\w){re.escape(marker)}(?!\w)", normalized):
+            return True
+    return (
+        normalized.startswith(("est-ce que", "est ce que"))
+        and " existe" in normalized
+    )
+
+
+def assess_grounding(
+    text: str,
+    relevant_memory: list[dict[str, Any]] | None,
+) -> KnowledgeGateResult:
+    """Assess only provenance, never semantic truth from the LLM itself."""
+    if not requires_grounding(text):
+        return KnowledgeGateResult(False, False, False)
+    normalized = text.casefold()
+    requested_topics = tuple(
+        label
+        for label, markers in _TOPIC_LABELS
+        if any(marker in normalized for marker in markers)
+    )
+    if not requested_topics:
+        requested_topics = ("cette information technique",)
+
+    evidence_ids: list[str] = []
+    for item in relevant_memory or []:
+        metadata = item.get("metadata") if isinstance(item, dict) else None
+        if not isinstance(metadata, dict):
+            continue
+        if metadata.get("verification_status") != "verified":
+            continue
+        if metadata.get("knowledge_status", "active") != "active":
+            continue
+        source_type = str(metadata.get("source_type", "")).casefold()
+        category = str(metadata.get("category", "")).casefold()
+        knowledge_id = str(metadata.get("knowledge_id", "")).casefold()
+        content = str(item.get("content", item.get("text", ""))).casefold()
+        evidence_is_relevant = source_type == "runtime_authoritative"
+        if not evidence_is_relevant:
+            for topic in requested_topics:
+                topic_tokens = _TOPIC_CATEGORIES.get(topic, set())
+                if category in topic_tokens or any(token in knowledge_id for token in topic_tokens):
+                    evidence_is_relevant = True
+                    break
+                query_tokens = [token for token in re.findall(r"[\wÀ-ÿ]+", normalized) if len(token) >= 5]
+                if query_tokens and sum(token in content for token in query_tokens) >= 2:
+                    evidence_is_relevant = True
+                    break
+        if not evidence_is_relevant:
+            continue
+        evidence_id = metadata.get("knowledge_id") or item.get("id")
+        if evidence_id:
+            evidence_ids.append(str(evidence_id))
+    has_evidence = bool(evidence_ids)
+    return KnowledgeGateResult(
+        requires_grounding=True,
+        has_authoritative_evidence=has_evidence,
+        must_admit_unknown=not has_evidence,
+        missing_topics=requested_topics,
+        evidence_ids=tuple(dict.fromkeys(evidence_ids)),
+    )
+
+
+def safe_unknown_answer(result: KnowledgeGateResult) -> str:
+    """Produce a deterministic non-hallucinatory answer for a knowledge gap."""
+    topics = ", ".join(result.missing_topics)
+    return (
+        f"Je ne peux pas confirmer {topics} avec les sources et outils disponibles. "
+        "Je préfère ne pas l'inventer. L'orchestrateur doit d'abord vérifier "
+        "cette information ou signaler qu'elle reste inconnue."
+    )
+
+
+__all__ = [
+    "KnowledgeGateResult",
+    "assess_grounding",
+    "requires_grounding",
+    "safe_unknown_answer",
+]
