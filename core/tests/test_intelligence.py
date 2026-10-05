@@ -52,6 +52,18 @@ class TestProviderFactory:
         # désormais son propre fallback heuristique.
         assert provider.provider_name == "llm-gateway"
 
+    def test_ollama_is_local_and_has_no_cloud_fallback(self) -> None:
+        settings = AISettings(
+            ai_provider=AIProviderName.OLLAMA,
+            ollama_base_url="http://127.0.0.1:11434/v1",
+            ollama_model="qwen3:0.6b",
+        )
+        provider = create_llm_provider(settings)
+        assert provider.provider_name == "llm-gateway"
+        assert settings.effective_provider() == AIProviderName.OLLAMA
+        assert settings.has_llm_credentials() is True
+        assert settings.ai_max_tokens == 384
+
     def test_fallback_without_api_key(self, heuristic_settings: AISettings) -> None:
         llm = create_llm_provider(heuristic_settings)
         assert isinstance(llm, HeuristicLLMProvider)

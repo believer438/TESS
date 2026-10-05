@@ -73,6 +73,20 @@ def create_llm_provider(settings: AISettings | None = None) -> LLMProvider:
         return LLMGateway(AzureOpenAILLMProvider(cfg), HeuristicLLMProvider())
     if provider == AIProviderName.ANTHROPIC:
         return LLMGateway(AnthropicLLMProvider(cfg), HeuristicLLMProvider())
+    if provider == AIProviderName.OLLAMA:
+        # Ollama expose une API compatible OpenAI. Aucun fallback cloud n'est
+        # branché ici afin que le mode local ne consomme jamais de tokens
+        # distants lorsque le runtime local est indisponible.
+        return LLMGateway(
+            OpenAILLMProvider(
+                cfg,
+                provider_name="ollama",
+                api_key="ollama-local",
+                base_url=cfg.ollama_base_url,
+                model=cfg.ollama_model,
+                fallback_to_heuristic=False,
+            )
+        )
     return HeuristicLLMProvider()
 
 
@@ -93,6 +107,10 @@ def create_embedding_provider(settings: AISettings | None = None) -> EmbeddingPr
         return AzureOpenAIEmbeddingProvider(cfg)
     if provider == AIProviderName.ANTHROPIC:
         return AnthropicEmbeddingProvider(cfg)
+    if provider == AIProviderName.OLLAMA:
+        # Le modèle conversationnel local n'est pas supposé fournir des
+        # embeddings; ne lançons pas un appel réseau supplémentaire.
+        return HeuristicEmbeddingProvider(cfg.vector_dimension)
     return HeuristicEmbeddingProvider(cfg.vector_dimension)
 
 

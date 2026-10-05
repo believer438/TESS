@@ -106,6 +106,7 @@ class AIProviderName(StrEnum):
     GROQ = "groq"
     AZURE_OPENAI = "azure_openai"
     ANTHROPIC = "anthropic"
+    OLLAMA = "ollama"
     HEURISTIC = "heuristic"
 
 
@@ -176,7 +177,9 @@ class AISettings(BaseSettings):
     # A chat turn must fail over quickly; waiting 30 seconds for one provider
     # makes even a greeting feel frozen when the provider is unavailable.
     ai_timeout_seconds: float = 8.0
-    ai_max_tokens: int = 1024
+    # Les appels courts (classification et dialogue) ne doivent pas réserver
+    # inutilement un grand budget chez un provider facturé au token.
+    ai_max_tokens: int = 384
     ai_temperature: float = 0.2
     # Le LLM est le cerveau par défaut. Le mode heuristique reste disponible
     # uniquement comme dégradation explicite lorsque les fournisseurs sont
@@ -217,6 +220,14 @@ class AISettings(BaseSettings):
         default="openai/gpt-oss-20b",
         validation_alias=AliasChoices("GROQ_MODEL", "TESS_GROQ_MODEL"),
     )
+    ollama_base_url: str = Field(
+        default="http://127.0.0.1:11434/v1",
+        validation_alias=AliasChoices("OLLAMA_BASE_URL", "TESS_OLLAMA_BASE_URL"),
+    )
+    ollama_model: str = Field(
+        default="qwen3:0.6b",
+        validation_alias=AliasChoices("OLLAMA_MODEL", "TESS_OLLAMA_MODEL"),
+    )
 
     vector_backend: VectorBackend = VectorBackend.MEMORY
     vector_dimension: int = 1536
@@ -225,6 +236,8 @@ class AISettings(BaseSettings):
     def has_llm_credentials(self) -> bool:
         if self.ai_provider == AIProviderName.HEURISTIC:
             return False
+        if self.ai_provider == AIProviderName.OLLAMA:
+            return True
         if self.ai_provider == AIProviderName.OPENROUTER:
             return bool(self.openrouter_api_key or self.ai_api_key)
         if self.ai_provider == AIProviderName.AZURE_OPENAI:
@@ -237,6 +250,8 @@ class AISettings(BaseSettings):
         # une clé trouvée dans l'environnement global.
         if self.ai_provider == AIProviderName.HEURISTIC:
             return AIProviderName.HEURISTIC
+        if self.ai_provider == AIProviderName.OLLAMA:
+            return AIProviderName.OLLAMA
         if self.has_llm_credentials():
             return self.ai_provider
         if self.openrouter_api_key:
