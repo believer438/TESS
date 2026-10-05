@@ -7,22 +7,35 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import bcrypt
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 
 from .config import get_settings
 
 settings = get_settings()
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=settings.bcrypt_rounds)
-
-
 def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
+    # Appel direct à bcrypt : passlib 1.7.x initialise son backend avec un
+    # vecteur de test >72 octets et casse avec les versions récentes de bcrypt.
+    # Le format produit reste le bcrypt ``$2b$...`` compatible avec les hashes
+    # déjà présents en base.
+    encoded = password.encode("utf-8")
+    if len(encoded) > 72:
+        raise ValueError("Le mot de passe ne peut pas dépasser 72 octets")
+    return bcrypt.hashpw(
+        encoded,
+        bcrypt.gensalt(rounds=settings.bcrypt_rounds),
+    ).decode("ascii")
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return pwd_context.verify(plain, hashed)
+    encoded = plain.encode("utf-8")
+    if len(encoded) > 72 or not hashed:
+        return False
+    try:
+        return bcrypt.checkpw(encoded, hashed.encode("ascii"))
+    except (ValueError, UnicodeEncodeError):
+        return False
 
 
 def hash_token(token: str) -> str:

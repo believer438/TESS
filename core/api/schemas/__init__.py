@@ -5,7 +5,7 @@ from enum import Enum
 from typing import Any
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class RiskLevel(str, Enum):
@@ -103,12 +103,22 @@ class ChatRequest(BaseModel):
     """Contrat public `/chat`; `/chat/message` reste rétrocompatible."""
 
     message: str = Field(min_length=1, max_length=8000)
+    # Compatibilité avec les builds frontend plus anciens qui nommaient le
+    # champ ``text``. Le contrat canonique reste ``message``.
+    text: str | None = Field(default=None, min_length=1, max_length=8000)
     session_id: str | None = None
     mode: str = Field(default="assistant", min_length=1, max_length=32)
     analysis_mode: bool = False
     long_thinking: bool = False
     alert_mode: bool = False
     confirmed: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_legacy_text_field(cls, value: object) -> object:
+        if isinstance(value, dict) and not value.get("message") and value.get("text"):
+            return {**value, "message": value["text"]}
+        return value
 
 
 class ChatMessageResponse(BaseModel):

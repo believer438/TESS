@@ -36,7 +36,15 @@ async def _process_message(
     resolved_user = user.model_copy(update={"session_id": session_id})
     conversation_history: list[dict[str, str]] = []
     conversations = getattr(request.app.state.tess, "conversations", None)
-    is_guest = "guest" in user.roles
+    # Le middleware peut reconstruire une identité de développement avec des
+    # rôles par défaut ; l'identifiant guest reste alors la source fiable pour
+    # le chat public. Une session authentifiée conserve toujours son token et
+    # son identité réelle.
+    is_guest = (
+        "guest" in user.roles
+        or user.user_id.startswith("guest_")
+        or user.session_id.startswith("guest_")
+    )
     if conversations is not None and not is_guest:
         try:
             previous_messages = await conversations.messages_for_user(user.user_id, session_id)

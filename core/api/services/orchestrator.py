@@ -309,6 +309,25 @@ class OrchestratorService:
             # externe : l'action n'était pas disponible pour être exécutée.
             status = "UNAVAILABLE"
             report["status"] = status
+        # Le mode invité autorise la conversation, mais jamais l'exécution.
+        # Certains classifieurs peuvent conserver une décision d'authentification
+        # issue d'un intent ambigu ; une réponse CONVERSATIONAL ne doit toutefois
+        # pas être présentée au frontend comme une opération protégée.
+        if (
+            guest_mode
+            and not execution_results
+            and status in {"CONVERSATIONAL", "NEEDS_INFORMATION", "DENIED", "UNAVAILABLE"}
+        ):
+            result.policy = result.policy.model_copy(
+                update={
+                    "requires_authentication": False,
+                    "requires_confirmation": False,
+                    "applied_policies": [
+                        *result.policy.applied_policies,
+                        "guest-conversation-no-execution",
+                    ],
+                }
+            )
         informational_question = bool(report.get("informational_question"))
         informational_request = bool(report.get("informational_request"))
         dialogue_state = report.get("dialogue_state")

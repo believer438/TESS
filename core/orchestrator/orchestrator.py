@@ -1642,6 +1642,25 @@ class TessOrchestrator:
         user_roles: frozenset[str],
     ) -> PolicyDecision:
         """Évaluation policy intent — PolicyEngine + garde-fous bypass."""
+        intent_type = str(intent.entities.get("intent_type", ""))
+        # Une session invitée peut converser sans compte. Cela ne lui donne
+        # aucun droit d'exécution : les intents opérationnels continuent de
+        # passer par le PolicyEngine et restent protégés par l'authentification.
+        # Ce cas explicite évite que le rôle technique ``guest`` soit traité
+        # comme une tentative d'accès à un agent pour un simple dialogue.
+        if (
+            input_data.context.get("request_context", {}).get("guest_mode") is True
+            and intent_type == "general_query"
+            and intent.risk_level == RiskLevel.LOW
+        ):
+            return PolicyDecision(
+                allowed=True,
+                requires_confirmation=False,
+                requires_authentication=False,
+                requires_human_escalation=False,
+                reason="Conversation publique à faible risque — aucune authentification requise",
+                applied_policies=["guest-conversation-low-risk"],
+            )
         return evaluate_intent_policy(
             self.policy_engine,
             raw_text=intent.raw_text,
