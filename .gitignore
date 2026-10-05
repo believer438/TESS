@@ -20,3 +20,4 @@ tmp/
 data/runtime/
 __pycache__/
 *.py[cod]
+*.egg-info/
