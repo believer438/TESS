@@ -36,6 +36,17 @@ Une question sur une action n'est pas une demande d'exécution. Un signalement
 incomplet doit rester une demande de précisions. Ne propose et n'annonce
 jamais d'action exécutée : tu fais uniquement la classification."""
 
+_FAST_CONVERSATION_SYSTEM_PROMPT = """Tu es TESS. Classe ce message de conversation
+sans action externe. Réponds UNIQUEMENT en JSON avec exactement ces champs :
+intent_type, domain, risk_level, entities, confidence, reasoning,
+action_requested, needs_clarification, missing_information, required_agents,
+suggested_workflow, conversation_answer, clarification_answer.
+Pour une conversation ordinaire, utilise intent_type=general_query,
+domain=general, action_requested=false, required_agents=[],
+suggested_workflow=null et écris une réponse naturelle, courte et directement
+adressée à l'utilisateur dans conversation_answer. N'invente aucune capacité
+et ne parle pas d'indisponibilité."""
+
 
 class IntentClassifierLLM:
     """Combine IntentEngine heuristique + enrichissement LLM optionnel."""
@@ -91,11 +102,16 @@ class IntentClassifierLLM:
                     domain=baseline.classified_domain,
                     query=resolved_text or text,
                 )
+            system_prompt = (
+                _FAST_CONVERSATION_SYSTEM_PROMPT
+                if conversation_only
+                else _INTENT_SYSTEM_PROMPT
+            )
             messages = [
                     LLMMessage(
                         role=LLMRole.SYSTEM,
                         content=(
-                            _INTENT_SYSTEM_PROMPT
+                            system_prompt
                             + "\nLe catalogue ci-dessous est la seule source des capacités réelles. "
                             "Une capacité absente ou indisponible ne doit pas être proposée comme exécutable.\n"
                             + ("Le mode Alerte est activé, mais il ne transforme pas une conversation en incident. "
@@ -119,7 +135,10 @@ class IntentClassifierLLM:
                     LLMMessage(role=LLMRole.USER, content=resolved_text or text),
                 ]
             try:
-                llm_result = await self._llm.complete_json(messages, max_tokens=320)
+                llm_result = await self._llm.complete_json(
+                    messages,
+                    max_tokens=160 if conversation_only else 320,
+                )
             except TypeError as exc:
                 # A few embedded test providers implement the older minimal
                 # signature. Keep them compatible without removing the
