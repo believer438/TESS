@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections.abc import Awaitable, Callable
 
 from fastapi import APIRouter, Request
@@ -29,6 +30,7 @@ async def _process_message(
     request: Request,
     progress_callback: Callable[[str], Awaitable[None]] | None = None,
 ) -> ChatMessageResponse:
+    request_started = time.perf_counter()
     try:
         text = sanitize_untrusted_text(body.text)
     except (TypeError, ValueError) as exc:
@@ -39,6 +41,7 @@ async def _process_message(
     session_id = body.session_id or user.session_id
     conversation_history: list[dict[str, str]] = []
     conversation_summary = ""
+    context_started = time.perf_counter()
     conversations = getattr(request.app.state.tess, "conversations", None)
     # Le middleware peut reconstruire une identité de développement avec des
     # rôles par défaut ; l'identifiant guest reste alors la source fiable pour
@@ -81,6 +84,8 @@ async def _process_message(
             # Une conversation inaccessible ne doit jamais être réutilisée.
             conversation_history = []
             conversation_summary = ""
+    context_ms = round((time.perf_counter() - context_started) * 1000, 2)
+    orchestration_started = time.perf_counter()
     with request_budget(trace.request_id) as llm_budget:
         result = await request.app.state.tess.orchestrator.process_message(
             text,
@@ -103,7 +108,11 @@ async def _process_message(
         result.data["llm_budget"] = llm_budget.snapshot()
         result.data["fast_path"] = fast_path
         result.data["input_profile"] = input_profile.as_dict()
+        result.data.setdefault("timings_ms", {})["orchestration"] = round(
+            (time.perf_counter() - orchestration_started) * 1000, 2
+        )
     if conversations is not None:
+        persistence_started = time.perf_counter()
         try:
             await conversations.append_turn(
                 user_id=resolved_user.user_id,
@@ -123,6 +132,14 @@ async def _process_message(
         except Exception:
             # Conversation history must not make a valid assistant response fail.
             logger.exception("Conversation history append failed")
+        persistence_ms = round((time.perf_counter() - persistence_started) * 1000, 2)
+    else:
+        persistence_ms = 0.0
+    result.data.setdefault("timings_ms", {}).update({
+        "context": context_ms,
+        "persistence": persistence_ms,
+        "total": round((time.perf_counter() - request_started) * 1000, 2),
+    })
     return result
 
 
@@ -261,7 +278,7 @@ async def stream_chat_message(
             yield f"data: {json.dumps({'type': 'activity', 'activity': {'id': execution.get('task_id') or agent_id, 'title': f'Agent {agent_id}', 'detail': execution.get('error') or execution.get('status'), 'status': 'completed' if execution.get('success') else 'error', 'metadata': {'agent_id': agent_id, 'task_id': execution.get('task_id') or ''}}}, ensure_ascii=False)}\n\n"
             await asyncio.sleep(0)
         yield f"data: {json.dumps({'type': 'delta', 'delta': result.reply}, ensure_ascii=False)}\n\n"
-        yield f"data: {json.dumps({'type': 'meta', 'session_id': result.session_id, 'mission_id': result.mission_id, 'mode': body.mode, 'alert_mode': body.alert_mode, 'analysis_mode': body.analysis_mode, 'long_thinking': body.long_thinking, 'llm_budget': (result.data or {}).get('llm_budget'), 'input_profile': (result.data or {}).get('input_profile'), 'fast_path': (result.data or {}).get('fast_path', False)}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'type': 'meta', 'session_id': result.session_id, 'mission_id': result.mission_id, 'mode': body.mode, 'alert_mode': body.alert_mode, 'analysis_mode': body.analysis_mode, 'long_thinking': body.long_thinking, 'llm_budget': (result.data or {}).get('llm_budget'), 'input_profile': (result.data or {}).get('input_profile'), 'timings_ms': (result.data or {}).get('timings_ms'), 'fast_path': (result.data or {}).get('fast_path', False)}, ensure_ascii=False)}\n\n"
         yield f"data: {json.dumps({'type': 'status', 'status': 'completed'}, ensure_ascii=False)}\n\n"
         yield "data: [DONE]\n\n"
 
