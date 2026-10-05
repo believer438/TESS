@@ -69,7 +69,10 @@ async def _process_message(
             "mode": body.mode,
             "analysis_mode": body.analysis_mode,
             "long_thinking": body.long_thinking,
-            "alert_mode": body.alert_mode and not is_guest,
+            # Le mode alerte sert d'abord à recueillir les faits. L'invité peut
+            # donc l'activer ; l'absence de token/confirmation continue de
+            # bloquer toute action externe.
+            "alert_mode": body.alert_mode,
             "confirmed": body.confirmed and not is_guest,
             "guest_mode": is_guest,
             "conversation_history": conversation_history,

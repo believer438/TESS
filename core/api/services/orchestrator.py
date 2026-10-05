@@ -400,18 +400,39 @@ class OrchestratorService:
                     event={"type": "DRAFT_PREPARED", "document_type": draft_case.document_type},
                 )
         elif pending_case and status in {"WAITING_APPROVAL", "WAITING_HUMAN"}:
-            saved_case = await self._case_service.create_or_update(
-                user_id=user.user_id,
-                session_id=user.session_id,
-                values={
-                    **case_updates,
-                    "status": CaseStatus.AWAITING_CONFIRMATION,
-                    "mission_id": result.mission_id or pending_case.mission_id,
-                    "next_question": "Confirmez-vous explicitement cette action ?",
-                },
-                existing=pending_case,
-                event={"type": "AWAITING_CONFIRMATION", "message": text},
-            )
+            case_values = {
+                **case_updates,
+                "status": CaseStatus.AWAITING_CONFIRMATION,
+                "mission_id": result.mission_id or pending_case.mission_id,
+                "next_question": "Confirmez-vous explicitement cette action ?",
+            }
+            if guest_mode:
+                # Un invité peut arriver jusqu'à un dossier complet en attente,
+                # mais ce brouillon reste en mémoire de session et ne devient
+                # jamais une action autorisée ni une communication externe.
+                now = datetime.now(UTC)
+                saved_case = pending_case.model_copy(
+                    update={
+                        **case_values,
+                        "updated_at": now,
+                        "events": [
+                            *pending_case.events,
+                            {"at": now.isoformat(), "type": "AWAITING_CONFIRMATION", "message": text},
+                        ],
+                    }
+                )
+                saved_case = saved_case.model_copy(
+                    update={"draft_document": render_case_document(saved_case)}
+                )
+                self._guest_cases[guest_case_key] = saved_case
+            else:
+                saved_case = await self._case_service.create_or_update(
+                    user_id=user.user_id,
+                    session_id=user.session_id,
+                    values=case_values,
+                    existing=pending_case,
+                    event={"type": "AWAITING_CONFIRMATION", "message": text},
+                )
         elif pending_case and status not in {
             "NEEDS_INFORMATION",
             "AWAITING_CONFIRMATION",

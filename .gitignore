@@ -11,3 +11,5 @@ coverage/
 secrets/
 tmp/
 data/runtime/
+__pycache__/
+*.py[cod]
