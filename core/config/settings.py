@@ -196,7 +196,9 @@ class AISettings(BaseSettings):
     # inutilement un grand budget chez un provider facturé au token.
     ai_max_tokens: int = 384
     ai_prompt_char_budget: int = Field(
-        default=6400,
+        # 5 600 caractères ≈ 1 400 tokens, sous les plafonds gratuits
+        # observés chez OpenRouter avant les éventuels tokens de marge.
+        default=5600,
         validation_alias=AliasChoices(
             "TESS_AI_PROMPT_CHAR_BUDGET", "AI_PROMPT_CHAR_BUDGET", "ai_prompt_char_budget"
         ),
