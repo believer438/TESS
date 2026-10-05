@@ -5,8 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from core.memory.persistent import SQLiteVectorStore
-from core.memory.vector_store import VectorDocument, VectorSearchResult
+from core.memory.vector_store import (
+    VectorDocument,
+    VectorSearchResult,
+    VectorStore,
+    create_vector_store,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,8 +23,12 @@ class KnowledgeChunk:
 
 
 class RAGService:
-    def __init__(self, store: SQLiteVectorStore | None = None) -> None:
-        self.store = store or SQLiteVectorStore()
+    def __init__(self, store: VectorStore | Any | None = None) -> None:
+        # Production follows the configured TESS vector backend (Supabase
+        # pgvector in the live environment). Tests and explicit local tools can
+        # still inject SQLiteVectorStore/InMemoryVectorStore through the same
+        # contract; the default must never silently choose SQLite.
+        self.store = store or create_vector_store()
 
     async def ingest(self, *, tenant_id: str, source_id: str, content: str, source_type: str, citation: str, metadata: dict[str, Any] | None = None) -> str:
         return await self.store.upsert(VectorDocument(content=content, namespace=f"tenant:{tenant_id}", metadata={"source_id": source_id, "source_type": source_type, "citation": citation, **(metadata or {})}))

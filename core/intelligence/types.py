@@ -23,6 +23,22 @@ class LLMUsage(BaseModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+    cost_usd: float | None = Field(default=None, ge=0.0)
+
+
+class LLMCallMetrics(BaseModel):
+    """Safe observability record for one gateway call (no prompt content)."""
+
+    provider: str
+    model: str
+    status: str
+    duration_ms: int = Field(ge=0)
+    fallback: bool = False
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    cost_usd: float | None = Field(default=None, ge=0.0)
+    error: str | None = None
 
 
 class LLMResponse(BaseModel):

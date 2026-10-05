@@ -74,6 +74,12 @@ class TestProviderFactory:
         assert result.provider == "groq"
         assert result.fallback is False
 
+        gateway = LLMGateway(Down(), Up())
+        await gateway.complete([LLMMessage(role="user", content="bonjour")])
+        assert gateway.runtime_status == "DEGRADED"
+        assert gateway.health_snapshot()["fallback_used"] is True
+        assert "openrouter" in (gateway.health_snapshot()["last_error"] or "")
+
     @pytest.mark.asyncio
     async def test_llm_gateway_health_reflects_total_provider_failure(self) -> None:
         class Down(LLMProvider):
@@ -92,6 +98,37 @@ class TestProviderFactory:
         assert snapshot["status"] == "DEGRADED"
         assert snapshot["provider"] == "unavailable"
         assert "quota exhausted" in (snapshot["last_error"] or "")
+        assert snapshot["last_call_status"] == "failed"
+        assert isinstance(snapshot["last_duration_ms"], int)
+
+    @pytest.mark.asyncio
+    async def test_llm_gateway_records_safe_usage_metrics(self) -> None:
+        class Up(LLMProvider):
+            @property
+            def provider_name(self) -> str:
+                return "openrouter"
+
+            async def complete(self, messages, **kwargs):
+                from core.intelligence.types import LLMUsage
+
+                return LLMResponse(
+                    content="ok",
+                    model="test-model",
+                    provider="openrouter",
+                    usage=LLMUsage(prompt_tokens=3, completion_tokens=2, total_tokens=5, cost_usd=0.001),
+                )
+
+        gateway = LLMGateway(Up())
+        await gateway.complete([LLMMessage(role="user", content="bonjour")])
+        snapshot = gateway.health_snapshot()
+        assert snapshot["last_call_status"] == "success"
+        assert snapshot["last_model"] == "test-model"
+        assert snapshot["last_usage"] == {
+            "prompt_tokens": 3,
+            "completion_tokens": 2,
+            "total_tokens": 5,
+            "cost_usd": 0.001,
+        }
 
     @pytest.mark.asyncio
     async def test_heuristic_llm_complete(self, heuristic_settings: AISettings) -> None:
@@ -116,6 +153,11 @@ class TestProviderFactory:
 
 
 class TestIntentClassifierLLM:
+    def test_registry_backed_intent_never_invents_supervisor_capability(self) -> None:
+        registry = AgentRegistry([])
+        result = IntentEngine(agent_registry=registry).classify("je veux une capacité inconnue")
+        assert result.required_agents == []
+
     def test_registered_agent_keyword_is_routable_without_core_edit(self) -> None:
         class Plugin:
             definition = AgentDefinition(

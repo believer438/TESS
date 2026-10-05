@@ -593,6 +593,23 @@ class TessOrchestrator:
         if self._llm_planner is None:
             return local_plan, "deterministic"
 
+        # A validated single-agent, non-urgent request already has an
+        # executable registry plan. Do not spend a second LLM round-trip to
+        # restate it; reserve cognitive planning for multi-agent, urgent or
+        # explicitly analytical work. Intent classification and final
+        # dialogue still use the gateway for this request.
+        request_context = context.get("request_context", {}) if isinstance(context, dict) else {}
+        priority_value = priority.value if hasattr(priority, "value") else str(priority)
+        mission_type_value = mission_type.value if hasattr(mission_type, "value") else str(mission_type)
+        if (
+            len(agents) <= 1
+            and priority_value not in {"P0", "P1"}
+            and mission_type_value not in {"FIRE_EMERGENCY", "MEDICAL_ASSISTANCE"}
+            and not bool(request_context.get("analysis_mode"))
+            and not bool(request_context.get("long_thinking"))
+        ):
+            return local_plan, "deterministic_simple"
+
         capabilities: dict[str, list[str]] = {}
         for agent_id in agents:
             agent = self.agent_registry.get(agent_id)
@@ -632,7 +649,7 @@ class TessOrchestrator:
             llm_plan = await self._llm_planner.build_plan(
                 intent,
                 domain=str(context.get("domain", "general")),
-                priority=priority.value if hasattr(priority, "value") else str(priority),
+                priority=priority_value,
                 available_agents=agents,
                 context={
                     "agent_capabilities": capabilities,
@@ -1274,6 +1291,7 @@ class TessOrchestrator:
                 "suggested_workflow": intent_result.suggested_workflow,
                 "resolved_references": [r.model_dump() for r in resolved_refs],
                 "conversation_answer": intent_result.metadata.get("conversation_answer"),
+                "clarification_answer": intent_result.metadata.get("clarification_answer"),
             },
         )
 

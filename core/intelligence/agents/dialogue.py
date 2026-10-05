@@ -131,8 +131,12 @@ class DialogueLLMAgent:
             )
         except Exception as exc:
             logger.warning("Dialogue LLM indisponible: %s", exc)
+            if context.get("dialogue_state") == "safety_intake":
+                return self._safety_intake_fallback(context)
             return None
         if response.fallback or not response.structured:
+            if context.get("dialogue_state") == "safety_intake":
+                return self._safety_intake_fallback(context)
             return None
         try:
             decision = DialogueDecision.model_validate(response.structured)
@@ -143,7 +147,13 @@ class DialogueLLMAgent:
         status = str(outcome.get("status", ""))
         safety_intake = context.get("dialogue_state") == "safety_intake"
         vague_safety_answer = safety_intake and self._is_vague_safety_answer(decision.answer)
-        if status in {"NEEDS_INFORMATION", "AWAITING_CONFIRMATION"} and ("?" not in decision.answer or vague_safety_answer):
+        if (
+            (safety_intake and vague_safety_answer)
+            or (
+                status in {"NEEDS_INFORMATION", "AWAITING_CONFIRMATION"}
+                and "?" not in decision.answer
+            )
+        ):
             # Do not repair a missing question with a backend template. Ask
             # the same cognitive provider to reformulate its own answer from
             # the structured state it just received.
@@ -173,12 +183,18 @@ class DialogueLLMAgent:
                     max_tokens=450,
                 )
                 if repaired.fallback or not repaired.structured:
+                    if safety_intake:
+                        return self._safety_intake_fallback(context)
                     return None
                 decision = DialogueDecision.model_validate(repaired.structured)
                 if "?" not in decision.answer or (safety_intake and self._is_vague_safety_answer(decision.answer)):
+                    if safety_intake:
+                        return self._safety_intake_fallback(context)
                     return None
             except Exception as exc:
                 logger.warning("Reformulation dialogue indisponible: %s", exc)
+                if safety_intake:
+                    return self._safety_intake_fallback(context)
                 return None
         # Le modèle propose; l'orchestrateur décide et exécute.
         decision.execute_now = False
@@ -197,6 +213,42 @@ class DialogueLLMAgent:
             "immediat", "qui est", "avec vous", "enregistrer", "coordon",
         )
         return any(item in normalized for item in vague) and not any(item in normalized for item in concrete)
+
+    @staticmethod
+    def _safety_intake_fallback(context: dict[str, Any]) -> DialogueDecision:
+        """Keep a safety intake actionable when the provider is unavailable.
+
+        This is not an intent classifier and it never authorizes an external
+        action. It is a schema-driven continuity response for the already
+        validated ``safety_intake`` state, so a transient provider failure
+        cannot erase a person's report or replace it with a vague question.
+        """
+        outcome = context.get("outcome") or {}
+        missing = set(outcome.get("missing_information") or [])
+        questions: list[str] = []
+        if {"location", "country", "city_or_location"} & missing:
+            questions.append("Dans quel quartier ou à quelle adresse vous trouvez-vous ?")
+        if "danger_immediate" in missing:
+            questions.append("Le danger est-il immédiat maintenant ?")
+        if "people_affected" in missing:
+            questions.append("Qui est avec vous ou directement exposé ?")
+        if "requested_action" in missing:
+            questions.append(
+                "Voulez-vous seulement enregistrer les faits, ou demander une coordination ?"
+            )
+        if not questions:
+            questions = [
+                "Dans quel quartier êtes-vous ? Le danger est-il immédiat maintenant ?"
+            ]
+        return DialogueDecision(
+            kind="INCOMPLETE_REPORT",
+            intent="safety_intake",
+            needs_clarification=True,
+            answer=(
+                "Je comprends que la situation peut être dangereuse. "
+                + " ".join(questions)
+            ),
+        )
 
 
 __all__ = ["DialogueDecision", "DialogueLLMAgent"]

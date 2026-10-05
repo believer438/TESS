@@ -30,6 +30,7 @@ from core.intelligence.factory import (
 from core.intelligence.gateway import AIGateway, create_ai_gateway
 from core.intelligence.types import (
     EmbeddingResult,
+    LLMCallMetrics,
     LLMMessage,
     LLMResponse,
     LLMRole,
@@ -48,6 +49,7 @@ __all__ = [
     "IntentClassifierLLM",
     "IntelligenceCapabilities",
     "LLMMessage",
+    "LLMCallMetrics",
     "LLMProvider",
     "LLMResponse",
     "LLMRole",

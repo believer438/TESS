@@ -77,10 +77,17 @@ class CaseService:
     without a database, never a second source of truth in production.
     """
 
-    def __init__(self, *, path: str | Path | None = None, store: Any | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        path: str | Path | None = None,
+        store: Any | None = None,
+        situation_service: Any | None = None,
+    ) -> None:
         self.path = Path(path or os.getenv("TESS_CASES_PATH", "data/runtime/cases.json"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.store = store
+        self.situation_service = situation_service
         self._records: dict[str, dict[str, Any]] = {}
         self._lock = asyncio.Lock()
         if self.store is None:
@@ -123,6 +130,10 @@ class CaseService:
             else:
                 self._records[case.case_id] = case.model_dump(mode="json")
                 await self._persist()
+            if self.situation_service is not None:
+                # Situation State is a projection of the case, never a second
+                # source of truth. Keep it synchronized after the case commit.
+                await self.situation_service.sync_case(case)
             return case
 
     async def create_or_update(

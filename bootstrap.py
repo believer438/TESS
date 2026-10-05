@@ -22,6 +22,8 @@ from core.api.services.identity import IdentityService
 from core.api.services.orchestrator import OrchestratorService
 from core.cases import CaseService
 from core.cases.persistence import PostgresCaseStore
+from core.situations import SituationStateService
+from core.situations.persistence import PostgresSituationStateStore
 from core.intelligence.factory import create_llm_provider
 from core.api.services.policy import PolicyService
 from core.api.state import AppState
@@ -246,6 +248,9 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
     identity = IdentityService(db_available=db_available)
     context_engine = ContextEngine()
     intent_engine = IntentEngine()
+    situation_states = SituationStateService(
+        store=PostgresSituationStateStore(db_manager) if db_available else None
+    )
 
     orchestrator = OrchestratorService(
         tess.orchestrator,
@@ -255,7 +260,8 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
         intent_engine=tess.orchestrator.intent_engine,
         llm_provider=create_llm_provider(),
         case_service=CaseService(
-            store=PostgresCaseStore(db_manager) if db_available else None
+            store=PostgresCaseStore(db_manager) if db_available else None,
+            situation_service=situation_states,
         ),
     )
 

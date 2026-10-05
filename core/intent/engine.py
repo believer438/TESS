@@ -75,6 +75,7 @@ class IntentEngine:
         root = Path(__file__).resolve().parents[2]
         self.workflows_dir = workflows_dir or (root / "workflows")
         self.agent_registry = agent_registry
+        self._registry_backed = agent_registry is not None
         self.domain_agents = self._build_domain_agents(agent_registry)
         self._triggers = self._load_triggers()
 
@@ -95,8 +96,9 @@ class IntentEngine:
             agent_id = str(getattr(definition, "agent_id", ""))
             for domain in getattr(definition, "supported_domains", []) or []:
                 dynamic.setdefault(str(domain), []).append(agent_id)
-        for domain, agent_ids in self.DOMAIN_AGENTS.items():
-            dynamic.setdefault(domain, list(agent_ids))
+        # With a live registry, absence means absence. Do not reintroduce a
+        # generic supervisor as an executable business agent: the supervisor
+        # monitors execution, while capability discovery must remain honest.
         return {domain: list(dict.fromkeys(agent_ids)) for domain, agent_ids in dynamic.items()}
 
     def _load_triggers(self) -> list[WorkflowTrigger]:
@@ -142,7 +144,8 @@ class IntentEngine:
             intent_type = f"{dynamic_domain}_request"
         risk = workflow_match.risk_level if workflow_match else self._infer_risk(source)
         severity = self._risk_to_severity(risk, domain)
-        agents = list(workflow_match.agents) if workflow_match else self.domain_agents.get(domain, ["supervisor-agent"])
+        default_agents = [] if self._registry_backed else ["supervisor-agent"]
+        agents = list(workflow_match.agents) if workflow_match else self.domain_agents.get(domain, default_agents)
         location_required = self._needs_location(intent_type, source)
         requires_confirmation = risk in (RiskLevel.HIGH, RiskLevel.CRITICAL) or intent_type in (
             "banking_query",

@@ -186,6 +186,13 @@ class OrchestratorService:
             if guest_mode
             else await self._case_service.get_pending(user.user_id, user.session_id)
         )
+        situation_service = getattr(self._case_service, "situation_service", None)
+        situation_state = None
+        if pending_case is not None and situation_service is not None and not guest_mode:
+            situation_state = await situation_service.get_for_case(
+                pending_case.case_id,
+                user.user_id,
+            )
         effective_text = text
         if pending_case and pending_case.status == CaseStatus.NEEDS_INFORMATION:
             # Le nouveau message complète le même dossier; il ne crée pas une
@@ -256,6 +263,10 @@ class OrchestratorService:
             "confirmation_present": bool((request_context or {}).get("confirmed", False)),
             "relevant_memory": relevant_memory,
             "ecosystem_registry": ecosystem_context,
+            "situation_state": (
+                situation_state.model_dump(mode="json")
+                if situation_state is not None else None
+            ),
         }
         self._context_engine.record_turn(user.session_id, "user", text)
 
@@ -479,6 +490,13 @@ class OrchestratorService:
             CaseStatus.AWAITING_CONFIRMATION,
         }:
             data["case"] = pending_case.model_dump(mode="json")
+        if situation_service is not None and saved_case is not None and not guest_mode:
+            situation_state = await situation_service.get_for_case(
+                saved_case.case_id,
+                user.user_id,
+            )
+        if situation_state is not None:
+            data["situation_state"] = situation_state.model_dump(mode="json")
         if waiting_for_user:
             data["waiting_for_user"] = True
         commerce_payloads: list[dict] = []
@@ -592,6 +610,10 @@ class OrchestratorService:
                         "status": status,
                         "mission_id": result.mission_id or None,
                         "case": dialogue_case,
+                        "situation_state": (
+                            situation_state.model_dump(mode="json")
+                            if situation_state is not None else None
+                        ),
                         "waiting_for_user": bool(waiting_for_user),
                         "missing_information": (
                             (dialogue_case or {}).get("collected", {}).get("missing_information", [])
@@ -704,6 +726,13 @@ class OrchestratorService:
                                 event={"type": "COORDINATION_CASE_ATTACHED", "plans": len(attached_plans)},
                             )
                     data["case"] = saved_case.model_dump(mode="json")
+                    if situation_service is not None and not guest_mode:
+                        situation_state = await situation_service.get_for_case(
+                            saved_case.case_id,
+                            user.user_id,
+                        )
+                        if situation_state is not None:
+                            data["situation_state"] = situation_state.model_dump(mode="json")
                     # Second cognitive pass: the first pass identifies the
                     # need; this pass receives only verified registry results
                     # and formulates the user-facing conclusion.
@@ -718,6 +747,10 @@ class OrchestratorService:
                             "ecosystem_resolution": ecosystem_resolution,
                             "coordination_response": data["request_context"].get("coordination_response"),
                             "case": dialogue_case,
+                            "situation_state": (
+                                situation_state.model_dump(mode="json")
+                                if situation_state is not None else None
+                            ),
                             "waiting_for_user": bool(waiting_for_user),
                             "missing_information": [],
                             "errors": execution_errors,
@@ -1039,11 +1072,29 @@ class OrchestratorService:
         return self._session_contexts.get(session_id)
 
     async def list_cases(self, user_id: str) -> list[dict]:
-        return [case.model_dump(mode="json") for case in await self._case_service.list_for_user(user_id)]
+        cases = await self._case_service.list_for_user(user_id)
+        situation_service = getattr(self._case_service, "situation_service", None)
+        states = {
+            state.case_id: state.model_dump(mode="json")
+            for state in await situation_service.list_for_user(user_id)
+        } if situation_service is not None else {}
+        return [
+            {**case.model_dump(mode="json"), "situation_state": states.get(case.case_id)}
+            for case in cases
+        ]
 
     async def get_case(self, case_id: str, user_id: str) -> dict | None:
         case = await self._case_service.get(case_id, user_id)
-        return case.model_dump(mode="json") if case else None
+        if case is None:
+            return None
+        payload = case.model_dump(mode="json")
+        situation_service = getattr(self._case_service, "situation_service", None)
+        state = (
+            await situation_service.get_for_case(case.case_id, user_id)
+            if situation_service is not None else None
+        )
+        payload["situation_state"] = state.model_dump(mode="json") if state else None
+        return payload
 
     async def list_missions(
         self, status: ApiMissionStatus | None = None, *, user_id: str | None = None

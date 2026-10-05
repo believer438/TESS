@@ -130,6 +130,11 @@ class OpenAILLMProvider(LLMProvider):
 
         choice = data["choices"][0]["message"]["content"]
         usage_raw = data.get("usage", {})
+        raw_cost = usage_raw.get("cost")
+        try:
+            cost_usd = float(raw_cost) if raw_cost is not None else None
+        except (TypeError, ValueError):
+            cost_usd = None
         structured = None
         if json_mode:
             try:
@@ -145,6 +150,7 @@ class OpenAILLMProvider(LLMProvider):
                 prompt_tokens=usage_raw.get("prompt_tokens", 0),
                 completion_tokens=usage_raw.get("completion_tokens", 0),
                 total_tokens=usage_raw.get("total_tokens", 0),
+                cost_usd=cost_usd,
             ),
             structured=structured,
             fallback=False,

@@ -61,6 +61,10 @@ async def _runtime_dependencies(request: Request) -> dict[str, dict | str]:
             "provider": llm_snapshot.get("provider") or provider,
             "last_success_at": llm_snapshot.get("last_success_at"),
             "last_error": llm_snapshot.get("last_error"),
+            "last_model": llm_snapshot.get("last_model"),
+            "last_duration_ms": llm_snapshot.get("last_duration_ms"),
+            "last_call_status": llm_snapshot.get("last_call_status"),
+            "last_usage": llm_snapshot.get("last_usage"),
         },
         "rag": {"status": rag_status, "backend": rag_backend, "documents": rag_documents},
     }

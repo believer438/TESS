@@ -7,7 +7,7 @@ import time
 from datetime import UTC, datetime
 
 from core.intelligence.base import LLMProvider
-from core.intelligence.types import LLMMessage, LLMResponse
+from core.intelligence.types import LLMCallMetrics, LLMMessage, LLMResponse
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +26,8 @@ class LLMGateway(LLMProvider):
         self.last_error: str | None = None
         self.last_provider: str | None = None
         self.last_success_at: datetime | None = None
+        self.last_metrics: LLMCallMetrics | None = None
+        self.last_fallback_used: bool = False
 
     @property
     def provider_name(self) -> str:
@@ -36,15 +38,56 @@ class LLMGateway(LLMProvider):
         """Observed health without issuing a new provider request."""
         if self.last_response is None:
             return "UNKNOWN"
-        return "UP" if not self.last_response.fallback else "DEGRADED"
+        return (
+            "DEGRADED"
+            if self.last_response.fallback or self.last_fallback_used
+            else "UP"
+        )
 
-    def health_snapshot(self) -> dict[str, str | None]:
+    def health_snapshot(self) -> dict[str, object | None]:
+        metrics = self.last_metrics
         return {
             "status": self.runtime_status,
             "provider": self.last_provider or self.provider_name,
             "last_success_at": self.last_success_at.isoformat() if self.last_success_at else None,
             "last_error": self.last_error,
+            "last_model": metrics.model if metrics else None,
+            "last_duration_ms": metrics.duration_ms if metrics else None,
+            "last_call_status": metrics.status if metrics else None,
+            "fallback_used": self.last_fallback_used,
+            "last_usage": (
+                {
+                    "prompt_tokens": metrics.prompt_tokens,
+                    "completion_tokens": metrics.completion_tokens,
+                    "total_tokens": metrics.total_tokens,
+                    "cost_usd": metrics.cost_usd,
+                }
+                if metrics else None
+            ),
         }
+
+    def _record_metrics(
+        self,
+        response: LLMResponse,
+        *,
+        started: float,
+        status: str,
+        fallback: bool,
+        error: str | None = None,
+    ) -> None:
+        usage = response.usage
+        self.last_metrics = LLMCallMetrics(
+            provider=response.provider,
+            model=response.model,
+            status=status,
+            duration_ms=max(0, int((time.monotonic() - started) * 1000)),
+            fallback=fallback,
+            prompt_tokens=usage.prompt_tokens,
+            completion_tokens=usage.completion_tokens,
+            total_tokens=usage.total_tokens,
+            cost_usd=usage.cost_usd,
+            error=error[:500] if error else None,
+        )
 
     async def complete(
         self,
@@ -55,6 +98,7 @@ class LLMGateway(LLMProvider):
         json_mode: bool = False,
     ) -> LLMResponse:
         started = time.monotonic()
+        primary_failure: str | None = None
         try:
             response = await self._primary.complete(
                 messages,
@@ -62,15 +106,18 @@ class LLMGateway(LLMProvider):
                 max_tokens=max_tokens,
                 json_mode=json_mode,
             )
+            duration_ms = int((time.monotonic() - started) * 1000)
             logger.info(
                 "llm_gateway provider=%s model=%s status=success duration_ms=%d fallback=false",
                 response.provider,
                 response.model,
-                int((time.monotonic() - started) * 1000),
+                duration_ms,
             )
+            self._record_metrics(response, started=started, status="success", fallback=False)
             self.last_response = response
             self.last_provider = response.provider
             self.last_error = None
+            self.last_fallback_used = False
             self.last_success_at = datetime.now(UTC)
             return response
         except Exception as primary_error:
@@ -80,7 +127,8 @@ class LLMGateway(LLMProvider):
                 int((time.monotonic() - started) * 1000),
                 primary_error,
             )
-            self.last_error = f"{self._primary.provider_name}: {primary_error}"[:500]
+            primary_failure = f"{self._primary.provider_name}: {primary_error}"[:500]
+            self.last_error = primary_failure
 
         if self._fallback is not None:
             fallback_started = time.monotonic()
@@ -91,15 +139,25 @@ class LLMGateway(LLMProvider):
                     max_tokens=max_tokens,
                     json_mode=json_mode,
                 )
+                duration_ms = int((time.monotonic() - fallback_started) * 1000)
                 logger.info(
                     "llm_gateway provider=%s model=%s status=success duration_ms=%d fallback=true",
                     response.provider,
                     response.model,
-                    int((time.monotonic() - fallback_started) * 1000),
+                    duration_ms,
+                )
+                self._record_metrics(
+                    response,
+                    started=fallback_started,
+                    status="fallback_success",
+                    fallback=True,
                 )
                 self.last_response = response
                 self.last_provider = response.provider
-                self.last_error = None
+                # Keep the primary failure visible: a fallback response is
+                # useful, but it is not equivalent to a healthy primary path.
+                self.last_error = primary_failure
+                self.last_fallback_used = True
                 self.last_success_at = datetime.now(UTC)
                 return response
             except Exception as fallback_error:
@@ -121,6 +179,14 @@ class LLMGateway(LLMProvider):
             fallback=True,
         )
         self.last_provider = "unavailable"
+        self.last_fallback_used = True
+        self._record_metrics(
+            self.last_response,
+            started=started,
+            status="failed",
+            fallback=True,
+            error=self.last_error,
+        )
         return self.last_response
 
 

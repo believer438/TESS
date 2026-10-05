@@ -44,6 +44,26 @@ class RepairingLLM(StructuredLLM):
         )
 
 
+class UnavailableLLM(StructuredLLM):
+    async def complete_json(self, messages, **kwargs):
+        raise TimeoutError("provider timeout")
+
+
+class VagueSafetyLLM(StructuredLLM):
+    def __init__(self):
+        self.calls = 0
+
+    async def complete_json(self, messages, **kwargs):
+        self.calls += 1
+        return LLMResponse(
+            content="{}", model="test-model", provider="test",
+            structured={
+                "kind": "INCOMPLETE_REPORT",
+                "answer": "Je comprends. Pouvez-vous me donner plus de détails ?",
+            },
+        )
+
+
 @pytest.mark.asyncio
 async def test_dialogue_model_can_never_authorize_execution() -> None:
     decision = await DialogueLLMAgent(StructuredLLM()).decide(
@@ -64,6 +84,26 @@ async def test_dialogue_reasks_llm_for_direct_question_when_state_requires_input
     )
     assert decision is not None
     assert "?" in decision.answer
+    assert llm.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_safety_vague_answer_is_rejected_without_case_status() -> None:
+    llm = VagueSafetyLLM()
+    decision = await DialogueLLMAgent(llm).decide(
+        "Il y a une personne derrière ma maison",
+        context={
+            "dialogue_state": "safety_intake",
+            "outcome": {
+                "missing_information": [
+                    "location", "danger_immediate", "people_affected", "requested_action"
+                ],
+            },
+        },
+    )
+    assert decision is not None
+    assert "quartier" in decision.answer
+    assert "plus de détails" not in decision.answer
     assert llm.calls == 2
 
 
@@ -107,3 +147,43 @@ def test_safety_dialogue_rejects_vague_question() -> None:
     assert DialogueLLMAgent._is_vague_safety_answer(
         "Dans quel quartier êtes-vous ? Le danger est-il immédiat ?"
     ) is False
+
+
+@pytest.mark.asyncio
+async def test_concrete_classifier_clarification_does_not_trigger_second_llm_call() -> None:
+    class MustNotBeCalled(StructuredLLM):
+        async def complete_json(self, messages, **kwargs):
+            raise AssertionError("une clarification déjà formulée ne doit pas refaire un appel")
+
+    decision = await DialogueLLMAgent(MustNotBeCalled()).decide(
+        "Il y a une personne derrière ma maison",
+        context={
+            "dialogue_state": "safety_intake",
+            "_precomputed_answer": "Dans quel quartier êtes-vous ? Le danger est-il immédiat ?",
+            "outcome": {"status": "NEEDS_INFORMATION"},
+        },
+    )
+    assert decision is not None
+    assert decision.needs_clarification is True
+    assert "quartier" in decision.answer
+
+
+@pytest.mark.asyncio
+async def test_safety_intake_keeps_concrete_questions_when_llm_is_unavailable() -> None:
+    decision = await DialogueLLMAgent(UnavailableLLM()).decide(
+        "Il y a une personne derrière ma maison",
+        context={
+            "dialogue_state": "safety_intake",
+            "outcome": {
+                "status": "NEEDS_INFORMATION",
+                "missing_information": [
+                    "location", "danger_immediate", "people_affected", "requested_action"
+                ],
+            },
+        },
+    )
+    assert decision is not None
+    assert decision.needs_clarification is True
+    assert "quartier" in decision.answer
+    assert "danger" in decision.answer
+    assert "plus de détails" not in decision.answer

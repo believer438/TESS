@@ -110,7 +110,7 @@ Préfixe principal : `TESS_` (AI Gateway)
 | `TESS_AI_AZURE_DEPLOYMENT` | *(vide)* | Déploiement chat Azure |
 | `TESS_AI_AZURE_EMBEDDING_DEPLOYMENT` | *(vide)* | Déploiement embeddings Azure |
 | `TESS_AI_AZURE_API_VERSION` | `2024-02-15-preview` | Version API Azure |
-| `TESS_AI_TIMEOUT_SECONDS` | `30` | Timeout HTTP providers |
+| `TESS_AI_TIMEOUT_SECONDS` | `8` | Timeout HTTP providers; keep the normal chat path responsive |
 | `TESS_AI_MAX_TOKENS` | `1024` | Tokens max par complétion |
 | `TESS_AI_TEMPERATURE` | `0.2` | Température LLM |
 | `TESS_VECTOR_BACKEND` | `memory` | Backend vectoriel : `memory`, `pgvector` |

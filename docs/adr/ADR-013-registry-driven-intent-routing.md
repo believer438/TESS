@@ -28,6 +28,8 @@ tool.
 - ajouter un agent déclaré au registre suffit pour le rendre routable par son
   domaine et ses mots-clés ;
 - les capacités absentes restent refusées ou expliquées ;
+- en mode registre réel, l'absence d'agent reste une absence : le superviseur
+  de surveillance n'est jamais injecté comme agent métier de remplacement ;
 - les tests unitaires sans bootstrap conservent leur comportement historique ;
 - les tables historiques devront être retirées après migration complète des
   consommateurs qui les utilisent encore.
