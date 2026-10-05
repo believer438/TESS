@@ -17,7 +17,7 @@ _GROUNDING_MARKERS = (
     "api", "configuration", "configuré", "configure", "actuellement",
     "déployé", "deploye", "architecture", "base de données", "database",
     "postgres", "supabase", "redis", "openrouter", "agent", "outil",
-    "workflow", "capacité", "capacite", "peux-tu faire", "peux tu faire",
+    "workflow", "capacité", "capacite",
     "est-ce que .* existe", "est ce que .* existe", "qui es-tu", "qui es tu",
     "ton créateur", "ton createur", "ta mission", "tes limites",
 )

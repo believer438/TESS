@@ -9,6 +9,10 @@ def test_unrelated_chat_is_not_gated():
     assert not requires_grounding("Bonjour, comment vas-tu ?")
 
 
+def test_general_capability_question_is_not_technical_grounding():
+    assert not requires_grounding("Qu'est-ce que tu peux faire ?")
+
+
 def test_verified_runtime_evidence_is_accepted():
     result = assess_grounding(
         "Quel modèle utilise TESS ?",
