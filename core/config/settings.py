@@ -184,6 +184,14 @@ class AISettings(BaseSettings):
     # A chat turn must fail over quickly; waiting 30 seconds for one provider
     # makes even a greeting feel frozen when the provider is unavailable.
     ai_timeout_seconds: float = 8.0
+    # Le Fast Router local doit échouer vite afin de ne jamais bloquer la
+    # conversation derrière un fournisseur distant ou une requête lente.
+    ollama_timeout_seconds: float = Field(
+        default=4.0,
+        validation_alias=AliasChoices(
+            "TESS_OLLAMA_TIMEOUT_SECONDS", "OLLAMA_TIMEOUT_SECONDS", "ollama_timeout_seconds"
+        ),
+    )
     # Les appels courts (classification et dialogue) ne doivent pas réserver
     # inutilement un grand budget chez un provider facturé au token.
     ai_max_tokens: int = 384
