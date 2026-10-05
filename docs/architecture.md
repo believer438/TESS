@@ -170,8 +170,14 @@ sur `/notifications`.
 `core/tasks/runtime.py` fournit le contrat worker local partagé par les
 invocations d'outils et les futures queues externes. `run()` conserve le
 chemin synchrone idempotent existant; `submit()` place une tâche en arrière-plan
-et permet de suivre son état avec `get()` ou `list()`. Les états exposés sont
+dans une file bornée, avec priorité `critical/high/normal/low`, concurrence
+limitée et rejet contrôlé `TASK_QUEUE_FULL` lorsque la capacité est atteinte.
+Les états exposés sont
 `PENDING`, `RUNNING`, `PAUSED`, `COMPLETED`, `FAILED` et `CANCELLED`.
+
+La capacité courante, sans payload de tâche, est consultable par
+`GET /api/v1/tools/runtime`. Les tâches conversationnelles courtes ne passent
+pas par cette file : elles utilisent le Fast Path ou le flux SSE direct.
 
 La pause et l'annulation ne coupent jamais brutalement une intégration déjà en
 cours : elles sont acceptées avant l'exécution, et la reprise réutilise la même
