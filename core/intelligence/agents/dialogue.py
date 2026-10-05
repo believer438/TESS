@@ -79,6 +79,14 @@ uniquement si la situation nécessite réellement un acteur/capacité externe;
 ne déduis jamais un rôle ou un territoire qui n'est pas établi dans le contexte.
 """
 
+_LOCAL_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS, un assistant prudent.
+Réponds directement en français en 1 à 4 phrases. Tu ne déclenches aucune
+action et tu ne prétends jamais avoir contacté quelqu'un ou terminé une tâche.
+Pour une situation sensible, reconnais le danger et pose une question
+concrète sur le lieu, le danger immédiat, les personnes exposées ou le besoin
+de documenter. Pour une question ordinaire, réponds naturellement.
+"""
+
 
 class DialogueDecision(BaseModel):
     kind: str = "ANSWER"
@@ -133,6 +141,49 @@ class DialogueLLMAgent:
                 ),
                 needs_clarification=context.get("outcome", {}).get("status") == "NEEDS_INFORMATION",
                 answer=precomputed_answer.strip(),
+            )
+        local_dialogue = (
+            getattr(self._llm, "provider_name", None) == "ollama"
+            or getattr(self._llm, "primary_provider_name", None) == "ollama"
+        )
+        if local_dialogue:
+            # Qwen3:0.6b est très efficace comme Fast Router mais dépense trop
+            # de temps à reproduire le contrat JSON complet du dialogue. Le
+            # contrôle reste dans l'orchestrateur; localement, le modèle ne
+            # produit que la formulation utilisateur.
+            compact_context = self._compact_context(context)
+            local_payload = json.dumps(
+                {
+                    "message": text,
+                    "state": compact_context.get("dialogue_state"),
+                    "outcome": compact_context.get("outcome", {}),
+                },
+                ensure_ascii=False,
+                default=str,
+            )[:3600]
+            try:
+                response = await self._llm.complete(
+                    [
+                        LLMMessage(role=LLMRole.SYSTEM, content=_LOCAL_DIALOGUE_SYSTEM_PROMPT),
+                        LLMMessage(role=LLMRole.USER, content=local_payload),
+                    ],
+                    temperature=0.0,
+                    max_tokens=160,
+                    json_mode=False,
+                )
+            except Exception as exc:
+                logger.warning("Dialogue local indisponible: %s", exc)
+                return None
+            answer = response.content.strip()
+            if not answer or response.fallback:
+                return None
+            return DialogueDecision(
+                kind="ANSWER",
+                intent="general_query",
+                needs_clarification=compact_context.get("dialogue_state") in {
+                    "safety_intake", "alert_intake"
+                },
+                answer=answer,
             )
         payload = {
             "message": text,
