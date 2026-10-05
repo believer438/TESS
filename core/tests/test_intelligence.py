@@ -48,7 +48,9 @@ class TestProviderFactory:
             ai_base_url="https://api.groq.com/openai/v1",
         )
         provider = create_llm_provider(settings)
-        assert provider.provider_name == "groq"
+        # Même Groq passe par la porte unique : aucun provider ne possède
+        # désormais son propre fallback heuristique.
+        assert provider.provider_name == "llm-gateway"
 
     def test_fallback_without_api_key(self, heuristic_settings: AISettings) -> None:
         llm = create_llm_provider(heuristic_settings)

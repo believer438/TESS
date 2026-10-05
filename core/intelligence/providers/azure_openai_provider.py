@@ -8,7 +8,7 @@ from typing import Any
 
 from core.intelligence.base import EmbeddingProvider, LLMProvider
 from core.intelligence.config import AISettings
-from core.intelligence.providers.heuristic import HeuristicEmbeddingProvider, HeuristicLLMProvider
+from core.intelligence.providers.heuristic import HeuristicEmbeddingProvider
 from core.intelligence.types import EmbeddingResult, LLMMessage, LLMResponse, LLMUsage
 
 logger = logging.getLogger(__name__)
@@ -17,7 +17,6 @@ logger = logging.getLogger(__name__)
 class AzureOpenAILLMProvider(LLMProvider):
     def __init__(self, settings: AISettings) -> None:
         self._settings = settings
-        self._fallback = HeuristicLLMProvider()
 
     @property
     def provider_name(self) -> str:
@@ -40,12 +39,7 @@ class AzureOpenAILLMProvider(LLMProvider):
         try:
             import httpx
         except ImportError:
-            return await self._fallback.complete(
-                messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                json_mode=json_mode,
-            )
+            raise RuntimeError("Azure OpenAI provider requires httpx")
 
         payload: dict[str, Any] = {
             "messages": [{"role": m.role.value, "content": m.content} for m in messages],
@@ -66,13 +60,7 @@ class AzureOpenAILLMProvider(LLMProvider):
                 response.raise_for_status()
                 data = response.json()
         except Exception as exc:
-            logger.warning("Azure OpenAI LLM indisponible (%s) — fallback heuristique", exc)
-            return await self._fallback.complete(
-                messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                json_mode=json_mode,
-            )
+            raise RuntimeError(f"Azure OpenAI LLM indisponible: {exc}") from exc
 
         choice = data["choices"][0]["message"]["content"]
         usage_raw = data.get("usage", {})

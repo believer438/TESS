@@ -8,7 +8,7 @@ from typing import Any
 
 from core.intelligence.base import EmbeddingProvider, LLMProvider
 from core.intelligence.config import AISettings
-from core.intelligence.providers.heuristic import HeuristicEmbeddingProvider, HeuristicLLMProvider
+from core.intelligence.providers.heuristic import HeuristicEmbeddingProvider
 from core.intelligence.types import EmbeddingResult, LLMMessage, LLMResponse, LLMRole, LLMUsage
 
 logger = logging.getLogger(__name__)
@@ -17,7 +17,6 @@ logger = logging.getLogger(__name__)
 class AnthropicLLMProvider(LLMProvider):
     def __init__(self, settings: AISettings) -> None:
         self._settings = settings
-        self._fallback = HeuristicLLMProvider()
 
     @property
     def provider_name(self) -> str:
@@ -34,12 +33,7 @@ class AnthropicLLMProvider(LLMProvider):
         try:
             import httpx
         except ImportError:
-            return await self._fallback.complete(
-                messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                json_mode=json_mode,
-            )
+            raise RuntimeError("Anthropic provider requires httpx")
 
         system_parts = [m.content for m in messages if m.role == LLMRole.SYSTEM]
         user_messages = [
@@ -75,13 +69,7 @@ class AnthropicLLMProvider(LLMProvider):
                 response.raise_for_status()
                 data = response.json()
         except Exception as exc:
-            logger.warning("Anthropic LLM indisponible (%s) — fallback heuristique", exc)
-            return await self._fallback.complete(
-                messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                json_mode=json_mode,
-            )
+            raise RuntimeError(f"Anthropic LLM indisponible: {exc}") from exc
 
         blocks = data.get("content", [])
         content = "".join(block.get("text", "") for block in blocks if block.get("type") == "text")

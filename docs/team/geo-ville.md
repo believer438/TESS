@@ -36,3 +36,10 @@ Chaque résultat expose `confidence`, `sources`, `freshness` et `retrieved_at`.
 En Phase 0, `freshness=PHASE0_SEED` signifie que TESS n'affirme pas une
 actualité temps réel. Les agents passent par cette façade et ne lisent pas une
 intégration externe directement.
+
+Lorsque PostgreSQL/Supabase est disponible, le bootstrap charge exclusivement
+les lieux, repères et relations présents dans `geo.places`, `geo.landmarks` et
+`geo.place_relations`. Une base geo vide produit un catalogue vide marqué
+`SUPABASE_GEO`; le graphe `PHASE0_SEED` est réservé au mode dégradé et aux
+tests. Les tables geo sont protégées par RLS et ne sont pas accessibles
+directement aux rôles client.

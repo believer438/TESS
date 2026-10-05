@@ -44,7 +44,7 @@ class OpenAILLMProvider(LLMProvider):
         base_url: str | None = None,
         model: str | None = None,
         fallback: LLMProvider | None = None,
-        fallback_to_heuristic: bool = True,
+        fallback_to_heuristic: bool = False,
     ) -> None:
         self._settings = settings
         self._provider_name = provider_name

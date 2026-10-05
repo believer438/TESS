@@ -79,3 +79,14 @@ def test_completed_workflow_accepts_verified_read_only_result():
         },
     )
     assert TessOrchestrator._workflow_completion_is_verified(execution) is True
+
+
+def test_memory_retrieval_skips_greetings_but_keeps_safety_context():
+    assert TessOrchestrator._should_retrieve_memory("salut") is False
+    assert TessOrchestrator._should_retrieve_memory("comment ça va ?") is False
+    assert TessOrchestrator._should_retrieve_memory(
+        "mon mari a un couteau et je suis sous le lit"
+    ) is True
+    assert TessOrchestrator._should_retrieve_memory(
+        "je veux retrouver les informations de mon dossier"
+    ) is True

@@ -175,13 +175,13 @@ class TessOrchestrator:
         )
         tess_ctx = self.context_engine.assemble(input_data.session_id)
         supplied_memory = input_data.context.get("relevant_memory") if isinstance(input_data.context, dict) else None
-        relevant_memory = (
-            list(supplied_memory)
-            if isinstance(supplied_memory, list)
-            else await self._retrieve_relevant_memory(
+        relevant_memory = list(supplied_memory) if isinstance(supplied_memory, list) else (
+            await self._retrieve_relevant_memory(
                 user_id=input_data.user_id,
                 query=input_data.text,
             )
+            if self._should_retrieve_memory(input_data.text)
+            else []
         )
         request_context = input_data.context.get("request_context", {}) if isinstance(input_data.context, dict) else {}
 
@@ -1383,6 +1383,38 @@ class TessOrchestrator:
             }
             for result in results
         ]
+
+    @staticmethod
+    def _should_retrieve_memory(query: str) -> bool:
+        """Évite un appel embeddings pour une conversation sans contexte utile."""
+        normalized = " ".join(query.lower().split())
+        if not normalized:
+            return False
+        if len(normalized) >= 80:
+            return True
+        return any(
+            marker in normalized
+            for marker in (
+                "souviens",
+                "rappelle",
+                "important",
+                "dossier",
+                "situation",
+                "problème",
+                "probleme",
+                "besoin",
+                "préférence",
+                "preference",
+                "danger",
+                "couteau",
+                "menace",
+                "urgence",
+                "frappe",
+                "peur",
+                "sous le lit",
+                "personne chez",
+            )
+        )
 
     async def _execute_workflow(
         self,

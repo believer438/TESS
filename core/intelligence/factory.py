@@ -56,18 +56,23 @@ def create_llm_provider(settings: AISettings | None = None) -> LLMProvider:
         return LLMGateway(primary, fallback)
     if provider in {AIProviderName.OPENAI, AIProviderName.GROQ}:
         if provider == AIProviderName.GROQ:
-            return OpenAILLMProvider(
+            primary = OpenAILLMProvider(
                 cfg,
                 provider_name=provider.value,
                 api_key=cfg.groq_api_key or cfg.ai_api_key,
                 base_url=cfg.groq_base_url if cfg.groq_api_key else cfg.ai_base_url,
                 model=cfg.groq_model if cfg.groq_api_key else cfg.ai_model,
+                fallback_to_heuristic=False,
             )
-        return OpenAILLMProvider(cfg, provider_name=provider.value)
+            return LLMGateway(primary, HeuristicLLMProvider())
+        return LLMGateway(
+            OpenAILLMProvider(cfg, provider_name=provider.value, fallback_to_heuristic=False),
+            HeuristicLLMProvider(),
+        )
     if provider == AIProviderName.AZURE_OPENAI:
-        return AzureOpenAILLMProvider(cfg)
+        return LLMGateway(AzureOpenAILLMProvider(cfg), HeuristicLLMProvider())
     if provider == AIProviderName.ANTHROPIC:
-        return AnthropicLLMProvider(cfg)
+        return LLMGateway(AnthropicLLMProvider(cfg), HeuristicLLMProvider())
     return HeuristicLLMProvider()
 
 

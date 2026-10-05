@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from core.files.service import FileService
     from core.ecosystem.service import EcosystemRegistry
     from core.coordination.service import CoordinationService
+    from core.knowledge.rag import RAGService
 
 
 @dataclass
@@ -64,3 +65,4 @@ class AppState:
     files: FileService | None = None
     ecosystem: EcosystemRegistry | None = None
     coordination: CoordinationService | None = None
+    rag: RAGService | None = None

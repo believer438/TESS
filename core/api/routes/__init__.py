@@ -28,6 +28,7 @@ from core.api.routes.files import router as files_router
 from core.api.routes.cases import router as cases_router
 from core.api.routes.ecosystem import router as ecosystem_router
 from core.api.routes.coordination import router as coordination_router
+from core.api.routes.knowledge import router as knowledge_router
 
 api_router = APIRouter()
 api_router.include_router(chat_router, prefix="/chat", tags=["chat"])
@@ -56,3 +57,4 @@ api_router.include_router(files_router, prefix="/files", tags=["files"])
 api_router.include_router(cases_router, prefix="/cases", tags=["cases"])
 api_router.include_router(ecosystem_router, prefix="/ecosystem", tags=["ecosystem"])
 api_router.include_router(coordination_router, prefix="/coordination", tags=["coordination"])
+api_router.include_router(knowledge_router, prefix="/knowledge", tags=["knowledge"])

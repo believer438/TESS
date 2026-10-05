@@ -41,6 +41,7 @@ from core.tasks.followups import FollowUpService
 from core.memory.service import UserMemoryService
 from core.notifications.service import NotificationService
 from core.learning.service import LearningService
+from core.knowledge.rag import RAGService
 from core.autonomy.gatekeeper import AutonomyGatekeeper
 from core.city.service import CityKnowledgeService
 from core.communication.channels import ChannelIngressService
@@ -101,6 +102,7 @@ class TessPlatformBootstrap:
     files: FileService
     ecosystem: EcosystemRegistry
     coordination: CoordinationService
+    rag: RAGService
     _mission_persistence_attached: bool = field(default=False, repr=False)
 
     @property
@@ -177,6 +179,7 @@ class TessPlatformBootstrap:
             files=self.files,
             ecosystem=self.ecosystem,
             coordination=self.coordination,
+            rag=self.rag,
         )
 
 
@@ -338,6 +341,7 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
         store=learning_store,
         knowledge_index=tess.orchestrator.memory.vector,
     )
+    rag = RAGService(store=tess.orchestrator.memory.vector)
     gatekeeper = AutonomyGatekeeper()
     from core.knowledge.local_graph import GomaLocalGraph
 
@@ -386,6 +390,7 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
         files=files,
         ecosystem=ecosystem,
         coordination=coordination,
+        rag=rag,
         _mission_persistence_attached=mission_persistence_attached,
     )
 
