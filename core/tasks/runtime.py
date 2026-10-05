@@ -26,15 +26,65 @@ class TaskRecord:
     error: str | None = None
     created_at: float = field(default_factory=monotonic)
     updated_at: float = field(default_factory=monotonic)
+    priority: str = "normal"
+    queue_time_ms: int = 0
 
 
 class TaskRuntime:
     """Runtime local déterministe; l'adapter Redis/queue peut reprendre le même contrat."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, max_concurrency: int = 4, max_queue_size: int = 64) -> None:
+        if max_concurrency < 1:
+            raise ValueError("max_concurrency doit être supérieur ou égal à 1")
+        if max_queue_size < 1:
+            raise ValueError("max_queue_size doit être supérieur ou égal à 1")
         self._records: dict[str, TaskRecord] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._workers: dict[str, asyncio.Task[TaskRecord]] = {}
+        self._queue: asyncio.PriorityQueue[tuple[int, int, str, Callable[[], Awaitable[dict[str, Any]]], int]] = asyncio.PriorityQueue(maxsize=max_queue_size)
+        self._queue_size = max_queue_size
+        self._pending_submitted = 0
+        self._sequence = 0
+        self._queue_lock = asyncio.Lock()
+        self._semaphore = asyncio.Semaphore(max_concurrency)
+        self._dispatcher: asyncio.Task[None] | None = None
+        self.max_concurrency = max_concurrency
+
+    @staticmethod
+    def _priority_value(priority: str) -> int:
+        values = {"critical": 0, "high": 1, "normal": 2, "low": 3, "p0": 0, "p1": 1, "p2": 2, "p3": 2, "p4": 3}
+        return values.get(str(priority).casefold(), 2)
+
+    def _ensure_dispatcher(self) -> None:
+        if self._dispatcher is None or self._dispatcher.done():
+            self._dispatcher = asyncio.create_task(self._dispatch_loop(), name="tess-task-dispatcher")
+
+    async def _dispatch_loop(self) -> None:
+        while True:
+            priority, sequence, idempotency_key, handler, max_attempts = await self._queue.get()
+            del priority, sequence
+            async with self._queue_lock:
+                self._pending_submitted = max(0, self._pending_submitted - 1)
+            record = self._records.get(idempotency_key)
+            if record is None or record.state in {TaskState.PAUSED, TaskState.CANCELLED}:
+                self._queue.task_done()
+                continue
+            await self._semaphore.acquire()
+            worker = asyncio.create_task(
+                self._run_submitted(idempotency_key, handler, max_attempts, permit_acquired=True),
+                name=f"tess-task-{record.task_id}",
+            )
+            self._workers[idempotency_key] = worker
+            self._queue.task_done()
+
+    async def capacity(self) -> dict[str, int]:
+        async with self._queue_lock:
+            return {
+                "max_concurrency": self.max_concurrency,
+                "active": len(self._workers),
+                "queued": self._pending_submitted,
+                "max_queue_size": self._queue_size,
+            }
 
     async def run(
         self,
@@ -71,6 +121,7 @@ class TaskRuntime:
         handler: Callable[[], Awaitable[dict[str, Any]]],
         *,
         max_attempts: int = 3,
+        priority: str = "normal",
     ) -> TaskRecord:
         """Place une tâche dans le worker local et retourne son état initial.
 
@@ -82,12 +133,24 @@ class TaskRuntime:
             existing = self._records.get(idempotency_key)
             if existing is not None:
                 return existing
-            record = TaskRecord(task_id=task_id, idempotency_key=idempotency_key)
+            async with self._queue_lock:
+                if self._pending_submitted >= self._queue_size:
+                    raise RuntimeError("TASK_QUEUE_FULL")
+                self._sequence += 1
+                self._pending_submitted += 1
+                sequence = self._sequence
+            record = TaskRecord(task_id=task_id, idempotency_key=idempotency_key, priority=priority)
             self._records[idempotency_key] = record
-            self._workers[idempotency_key] = asyncio.create_task(
-                self._run_submitted(idempotency_key, handler, max_attempts),
-                name=f"tess-task-{task_id}",
-            )
+            try:
+                self._queue.put_nowait((
+                    self._priority_value(priority), sequence, idempotency_key, handler, max_attempts,
+                ))
+            except asyncio.QueueFull as exc:
+                async with self._queue_lock:
+                    self._pending_submitted = max(0, self._pending_submitted - 1)
+                self._records.pop(idempotency_key, None)
+                raise RuntimeError("TASK_QUEUE_FULL") from exc
+            self._ensure_dispatcher()
             return record
 
     async def _run_submitted(
@@ -95,8 +158,12 @@ class TaskRuntime:
         idempotency_key: str,
         handler: Callable[[], Awaitable[dict[str, Any]]],
         max_attempts: int,
+        *,
+        permit_acquired: bool = False,
     ) -> TaskRecord:
         lock = self._locks[idempotency_key]
+        if not permit_acquired:
+            await self._semaphore.acquire()
         try:
             async with lock:
                 record = self._records[idempotency_key]
@@ -104,6 +171,7 @@ class TaskRuntime:
                     return record
                 return await self._execute_locked(record, handler, max_attempts)
         finally:
+            self._semaphore.release()
             self._workers.pop(idempotency_key, None)
 
     async def _execute_locked(
@@ -118,6 +186,7 @@ class TaskRuntime:
             record.attempts += 1
             record.state = TaskState.RUNNING
             record.updated_at = monotonic()
+            record.queue_time_ms = max(0, int((record.updated_at - record.created_at) * 1000))
             try:
                 record.result = await handler()
                 record.state = TaskState.COMPLETED

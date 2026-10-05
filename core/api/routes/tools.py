@@ -57,6 +57,15 @@ async def register_tool(
     return tool_definition_to_schema(registry.get(body.tool_id))
 
 
+@router.get("/runtime")
+async def tool_runtime_capacity(request: Request, _user: UserDep) -> dict:
+    """Expose bounded worker capacity without exposing task payloads."""
+    runtime = getattr(request.app.state, "tool_invocation_runtime", None)
+    if runtime is None:
+        raise HTTPException(status_code=503, detail="Task runtime indisponible")
+    return await runtime.capacity()
+
+
 @router.post("/{tool_id}/invoke")
 async def invoke_tool(
     tool_id: str,
