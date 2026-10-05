@@ -91,7 +91,10 @@ class IntentClassifierLLM:
         action_clarification = self._clarification_for_sensitive_action(text, baseline)
         clarification = self._clarification_for_incomplete_report(text, baseline)
         llm_result = None
-        local_router = getattr(self._llm, "provider_name", None) == "ollama"
+        local_router = (
+            getattr(self._llm, "provider_name", None) == "ollama"
+            or getattr(self._llm, "primary_provider_name", None) == "ollama"
+        )
         try:
             # A greeting, a follow-up question or a pure informational turn
             # does not need the registry catalogue. Omitting it saves several

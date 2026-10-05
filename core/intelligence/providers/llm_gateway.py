@@ -34,6 +34,11 @@ class LLMGateway(LLMProvider):
         return "llm-gateway"
 
     @property
+    def primary_provider_name(self) -> str:
+        """Expose the selected primary without breaking provider neutrality."""
+        return self._primary.provider_name
+
+    @property
     def runtime_status(self) -> str:
         """Observed health without issuing a new provider request."""
         if self.last_response is None:
