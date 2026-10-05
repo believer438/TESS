@@ -25,6 +25,7 @@ from core.intelligence.providers.heuristic import (
     StubTTSProvider,
 )
 from core.intelligence.providers.openai_provider import OpenAIEmbeddingProvider, OpenAILLMProvider
+from core.intelligence.providers.ollama_provider import OllamaLLMProvider
 from core.intelligence.providers.llm_gateway import LLMGateway
 
 
@@ -74,19 +75,9 @@ def create_llm_provider(settings: AISettings | None = None) -> LLMProvider:
     if provider == AIProviderName.ANTHROPIC:
         return LLMGateway(AnthropicLLMProvider(cfg), HeuristicLLMProvider())
     if provider == AIProviderName.OLLAMA:
-        # Ollama expose une API compatible OpenAI. Aucun fallback cloud n'est
-        # branché ici afin que le mode local ne consomme jamais de tokens
+        # Aucun fallback cloud : le mode local ne consomme jamais de tokens
         # distants lorsque le runtime local est indisponible.
-        return LLMGateway(
-            OpenAILLMProvider(
-                cfg,
-                provider_name="ollama",
-                api_key="ollama-local",
-                base_url=cfg.ollama_base_url,
-                model=cfg.ollama_model,
-                fallback_to_heuristic=False,
-            )
-        )
+        return LLMGateway(OllamaLLMProvider(cfg))
     return HeuristicLLMProvider()
 
 

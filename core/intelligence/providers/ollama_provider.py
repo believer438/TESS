@@ -1,0 +1,86 @@
+"""Provider Ollama natif, sans coût réseau ni raisonnement caché inutile."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from core.intelligence.base import LLMProvider
+from core.intelligence.config import AISettings
+from core.intelligence.types import LLMMessage, LLMResponse, LLMUsage
+
+
+class OllamaLLMProvider(LLMProvider):
+    """Appelle l'API native Ollama pour contrôler explicitement ``think``."""
+
+    def __init__(self, settings: AISettings) -> None:
+        self._settings = settings
+        self._base_url = settings.ollama_base_url.rstrip("/")
+        self._model = settings.ollama_model
+
+    @property
+    def provider_name(self) -> str:
+        return "ollama"
+
+    async def complete(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        json_mode: bool = False,
+    ) -> LLMResponse:
+        try:
+            import httpx
+        except ImportError as exc:
+            raise RuntimeError("httpx requis pour le provider Ollama") from exc
+
+        options: dict[str, Any] = {
+            "temperature": (
+                temperature if temperature is not None else self._settings.ai_temperature
+            ),
+            "num_predict": max_tokens or self._settings.ai_max_tokens,
+        }
+        payload: dict[str, Any] = {
+            "model": self._model,
+            "messages": [{"role": item.role.value, "content": item.content} for item in messages],
+            "stream": False,
+            # qwen3 peut consommer toute la sortie en raisonnement interne
+            # pour une salutation. TESS demande une réponse utile directement.
+            "think": False,
+            "options": options,
+        }
+        if json_mode:
+            payload["format"] = "json"
+
+        async with httpx.AsyncClient(timeout=self._settings.ai_timeout_seconds) as client:
+            response = await client.post(f"{self._base_url}/api/chat", json=payload)
+            response.raise_for_status()
+            data = response.json()
+
+        content = str((data.get("message") or {}).get("content") or "")
+        structured = None
+        if json_mode:
+            try:
+                structured = json.loads(content)
+            except json.JSONDecodeError:
+                structured = None
+        usage = LLMUsage(
+            prompt_tokens=int(data.get("prompt_eval_count") or 0),
+            completion_tokens=int(data.get("eval_count") or 0),
+            total_tokens=(
+                int(data.get("prompt_eval_count") or 0)
+                + int(data.get("eval_count") or 0)
+            ),
+        )
+        return LLMResponse(
+            content=content,
+            model=data.get("model", self._model),
+            provider=self.provider_name,
+            usage=usage,
+            structured=structured,
+            fallback=False,
+        )
+
+
+__all__ = ["OllamaLLMProvider"]

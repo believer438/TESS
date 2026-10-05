@@ -55,7 +55,7 @@ class TestProviderFactory:
     def test_ollama_is_local_and_has_no_cloud_fallback(self) -> None:
         settings = AISettings(
             ai_provider=AIProviderName.OLLAMA,
-            ollama_base_url="http://127.0.0.1:11434/v1",
+            ollama_base_url="http://127.0.0.1:11434",
             ollama_model="qwen3:0.6b",
         )
         provider = create_llm_provider(settings)

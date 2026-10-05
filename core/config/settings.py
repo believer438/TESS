@@ -221,7 +221,7 @@ class AISettings(BaseSettings):
         validation_alias=AliasChoices("GROQ_MODEL", "TESS_GROQ_MODEL"),
     )
     ollama_base_url: str = Field(
-        default="http://127.0.0.1:11434/v1",
+        default="http://127.0.0.1:11434",
         validation_alias=AliasChoices("OLLAMA_BASE_URL", "TESS_OLLAMA_BASE_URL"),
     )
     ollama_model: str = Field(
