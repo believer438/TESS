@@ -176,7 +176,6 @@ class DialogueLLMAgent:
             try:
                 if on_token is not None:
                     parts: list[str] = []
-                    last_provider = self._llm
                     async for chunk in self._llm.stream(
                         local_messages, temperature=0.0, max_tokens=96, json_mode=False
                     ):

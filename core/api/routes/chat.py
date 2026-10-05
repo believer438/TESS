@@ -233,12 +233,11 @@ async def stream_chat_message(
     trace: TraceDep,
     request: Request,
 ) -> StreamingResponse:
-    """Flux SSE canonique : progression opérationnelle puis réponse validée.
+    """Flux SSE canonique : statuts contrôlés puis deltas de réponse validés.
 
-    L'orchestrateur actuel produit une réponse atomique ; le contrat SSE permet
-    déjà au frontend de recevoir les états et agents sans exposer le raisonnement
-    privé. Un provider LLM réellement token-streaming pourra remplacer uniquement
-    la dernière phase ``response.delta``.
+    Les providers compatibles remontent des chunks réels; les providers sans
+    streaming utilisent automatiquement un delta atomique de compatibilité.
+    Aucun raisonnement privé n'est envoyé au frontend.
     """
     async def events():
         phase_titles = {
