@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from core.api.dependencies import ChatUserDep, TraceDep
 from core.api.schemas import ChatMessageRequest, ChatMessageResponse, ChatRequest
 from core.security.input_safety import detect_prompt_injection, sanitize_untrusted_text
+from core.intelligence.request_budget import request_budget
 from fastapi import HTTPException
 
 router = APIRouter()
@@ -74,26 +75,25 @@ async def _process_message(
             # Une conversation inaccessible ne doit jamais être réutilisée.
             conversation_history = []
             conversation_summary = ""
-    result = await request.app.state.tess.orchestrator.process_message(
-        text,
-        resolved_user,
-        trace,
-        authorization=request.headers.get("Authorization"),
-        request_context={
-            "mode": body.mode,
-            "analysis_mode": body.analysis_mode,
-            "long_thinking": body.long_thinking,
-            # Le mode alerte sert d'abord à recueillir les faits. L'invité peut
-            # donc l'activer ; l'absence de token/confirmation continue de
-            # bloquer toute action externe.
-            "alert_mode": body.alert_mode,
-            "confirmed": body.confirmed and not is_guest,
-            "guest_mode": is_guest,
-            "conversation_history": conversation_history,
-            "conversation_summary": conversation_summary,
-            "progress_callback": progress_callback,
-        },
-    )
+    with request_budget(trace.request_id) as llm_budget:
+        result = await request.app.state.tess.orchestrator.process_message(
+            text,
+            resolved_user,
+            trace,
+            authorization=request.headers.get("Authorization"),
+            request_context={
+                "mode": body.mode,
+                "analysis_mode": body.analysis_mode,
+                "long_thinking": body.long_thinking,
+                "alert_mode": body.alert_mode,
+                "confirmed": body.confirmed and not is_guest,
+                "guest_mode": is_guest,
+                "conversation_history": conversation_history,
+                "conversation_summary": conversation_summary,
+                "progress_callback": progress_callback,
+            },
+        )
+        result.data["llm_budget"] = llm_budget.snapshot()
     if conversations is not None:
         try:
             await conversations.append_turn(

@@ -7,6 +7,7 @@ import time
 from datetime import UTC, datetime
 
 from core.intelligence.base import LLMProvider
+from core.intelligence.request_budget import current_budget
 from core.intelligence.types import LLMCallMetrics, LLMMessage, LLMResponse
 
 logger = logging.getLogger(__name__)
@@ -103,6 +104,9 @@ class LLMGateway(LLMProvider):
         json_mode: bool = False,
     ) -> LLMResponse:
         started = time.monotonic()
+        budget = current_budget()
+        if budget is not None:
+            budget.reserve(messages, max_tokens)
         primary_failure: str | None = None
         try:
             response = await self._primary.complete(
@@ -124,6 +128,8 @@ class LLMGateway(LLMProvider):
             self.last_error = None
             self.last_fallback_used = False
             self.last_success_at = datetime.now(UTC)
+            if budget is not None:
+                budget.record(response)
             return response
         except Exception as primary_error:
             logger.warning(
@@ -164,6 +170,8 @@ class LLMGateway(LLMProvider):
                 self.last_error = primary_failure
                 self.last_fallback_used = True
                 self.last_success_at = datetime.now(UTC)
+                if budget is not None:
+                    budget.record(response)
                 return response
             except Exception as fallback_error:
                 logger.error(
