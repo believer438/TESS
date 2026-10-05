@@ -29,9 +29,13 @@ from core.intelligence.providers.ollama_provider import OllamaLLMProvider
 from core.intelligence.providers.llm_gateway import LLMGateway
 
 
-def create_llm_provider(settings: AISettings | None = None) -> LLMProvider:
+def create_llm_provider(
+    settings: AISettings | None = None,
+    *,
+    provider_override: AIProviderName | None = None,
+) -> LLMProvider:
     cfg = settings or get_ai_settings()
-    provider = cfg.effective_provider()
+    provider = provider_override or cfg.effective_provider()
     if provider == AIProviderName.OPENROUTER:
         primary = OpenAILLMProvider(
             cfg,

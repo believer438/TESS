@@ -133,6 +133,7 @@ class AISettings(BaseSettings):
             field_name: values[field_name]
             for field_name in (
                 "ai_provider",
+                "ai_router_provider",
                 "ai_api_key",
                 "ai_base_url",
                 "ai_model",
@@ -150,6 +151,12 @@ class AISettings(BaseSettings):
     ai_provider: AIProviderName = Field(
         default=AIProviderName.OPENROUTER,
         validation_alias=AliasChoices("TESS_AI_PROVIDER", "AI_PROVIDER", "ai_provider"),
+    )
+    ai_router_provider: AIProviderName | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "TESS_AI_ROUTER_PROVIDER", "AI_ROUTER_PROVIDER", "ai_router_provider"
+        ),
     )
     ai_api_key: str | None = Field(
         default=None,

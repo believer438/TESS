@@ -164,13 +164,19 @@ class PgVectorStore(VectorStore):
             await session.execute(
                 text(
                     f"""INSERT INTO {self._table}
-                    (id, namespace, content, embedding, metadata)
-                    VALUES (:id, :namespace, :content, CAST(:embedding AS vector), CAST(:metadata AS jsonb))
+                    (id, namespace, content, embedding, metadata,
+                     knowledge_id, knowledge_version, knowledge_status)
+                    VALUES (:id, :namespace, :content, CAST(:embedding AS vector),
+                     CAST(:metadata AS jsonb), :knowledge_id, :knowledge_version,
+                     :knowledge_status)
                     ON CONFLICT (id) DO UPDATE SET
                       namespace = EXCLUDED.namespace,
                       content = EXCLUDED.content,
                       embedding = EXCLUDED.embedding,
                       metadata = EXCLUDED.metadata,
+                      knowledge_id = EXCLUDED.knowledge_id,
+                      knowledge_version = EXCLUDED.knowledge_version,
+                      knowledge_status = EXCLUDED.knowledge_status,
                       updated_at = now()"""
                 ),
                 {
@@ -179,6 +185,9 @@ class PgVectorStore(VectorStore):
                     "content": document.content,
                     "embedding": vector_literal,
                     "metadata": json.dumps(document.metadata, ensure_ascii=False),
+                    "knowledge_id": document.metadata.get("knowledge_id"),
+                    "knowledge_version": document.metadata.get("knowledge_version"),
+                    "knowledge_status": document.metadata.get("knowledge_status", "active"),
                 },
             )
         return document.id
@@ -214,6 +223,7 @@ class PgVectorStore(VectorStore):
                 await session.execute(
                     text(
                         f"""SELECT id, namespace, content, metadata,
+                        knowledge_id, knowledge_version, knowledge_status,
                         (embedding <=> CAST(:query_embedding AS vector)) AS distance
                         FROM {self._table}
                         {where}
@@ -229,7 +239,12 @@ class PgVectorStore(VectorStore):
                     id=str(row["id"]),
                     namespace=str(row["namespace"]),
                     content=str(row["content"]),
-                    metadata=row["metadata"] or {},
+                    metadata={
+                        **(row["metadata"] or {}),
+                        **({"knowledge_id": row["knowledge_id"]} if row["knowledge_id"] else {}),
+                        **({"knowledge_version": row["knowledge_version"]} if row["knowledge_version"] else {}),
+                        "knowledge_status": row["knowledge_status"],
+                    },
                 ),
                 score=max(0.0, min(1.0, 1.0 - float(row["distance"]))),
                 distance=float(row["distance"]),

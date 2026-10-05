@@ -1831,7 +1831,10 @@ def _create_intent_classifier(
 
     return IntentClassifierLLM(
         intent_engine=intent_engine,
-        llm=create_llm_provider(settings),
+        llm=create_llm_provider(
+            settings,
+            provider_override=settings.ai_router_provider,
+        ),
         capability_provider=(
             lambda: build_capability_catalog(
                 agent_registry=agent_registry,

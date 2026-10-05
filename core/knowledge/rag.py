@@ -11,6 +11,7 @@ from core.memory.vector_store import (
     VectorStore,
     create_vector_store,
 )
+from core.knowledge.canonical import CanonicalKnowledgeStore, KnowledgeRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,12 +30,59 @@ class RAGService:
         # still inject SQLiteVectorStore/InMemoryVectorStore through the same
         # contract; the default must never silently choose SQLite.
         self.store = store or create_vector_store()
+        self.canonical = CanonicalKnowledgeStore()
 
     async def ingest(self, *, tenant_id: str, source_id: str, content: str, source_type: str, citation: str, metadata: dict[str, Any] | None = None) -> str:
         return await self.store.upsert(VectorDocument(content=content, namespace=f"tenant:{tenant_id}", metadata={"source_id": source_id, "source_type": source_type, "citation": citation, **(metadata or {})}))
 
+    async def ingest_canonical(self, record: KnowledgeRecord) -> str:
+        """Persist a canonical record, then index exactly that version."""
+        await self.canonical.save(record)
+        namespace = (
+            f"tenant:{record.tenant_id}"
+            if record.visibility in {"tenant", "private"} and record.tenant_id
+            else "knowledge:public"
+        )
+        content = record.content or str(record.value)
+        return await self.store.upsert(
+            VectorDocument(
+                id=f"knowledge:{record.knowledge_id}:v{record.version}",
+                namespace=namespace,
+                content=content,
+                metadata={
+                    "knowledge_id": record.knowledge_id,
+                    "knowledge_version": record.version,
+                    "knowledge_status": record.status.value,
+                    "visibility": record.visibility,
+                    "subject": record.subject,
+                    "category": record.category,
+                    "source": record.source,
+                    "source_type": record.source_type,
+                    "source_priority": record.source_priority,
+                    "verification_status": record.verification_status.value,
+                    "confidence": record.confidence,
+                    "citation": record.source,
+                    "evidence": record.evidence,
+                },
+            )
+        )
+
     async def retrieve(self, *, tenant_id: str, query: str, top_k: int = 5) -> list[KnowledgeChunk]:
-        results: list[VectorSearchResult] = await self.store.search(query, namespace=f"tenant:{tenant_id}", top_k=top_k, min_score=0.05)
+        tenant_results = await self.store.search(
+            query, namespace=f"tenant:{tenant_id}", top_k=top_k, min_score=0.05
+        )
+        public_results = await self.store.search(
+            query, namespace="knowledge:public", top_k=top_k, min_score=0.05
+        )
+        results = sorted(
+            [
+                result
+                for result in [*tenant_results, *public_results]
+                if result.document.metadata.get("knowledge_status", "active") == "active"
+            ],
+            key=lambda result: result.score,
+            reverse=True,
+        )[:top_k]
         return [KnowledgeChunk(content=result.document.content, source_id=str(result.document.metadata.get("source_id", result.document.id)), source_type=str(result.document.metadata.get("source_type", "unknown")), citation=str(result.document.metadata.get("citation", "")), metadata={**result.document.metadata, "score": result.score}) for result in results]
 
     async def grounded_context(self, *, tenant_id: str, query: str, top_k: int = 5) -> dict[str, Any]:

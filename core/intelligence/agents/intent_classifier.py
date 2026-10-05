@@ -47,6 +47,16 @@ suggested_workflow=null et écris une réponse naturelle, courte et directement
 adressée à l'utilisateur dans conversation_answer. N'invente aucune capacité
 et ne parle pas d'indisponibilité."""
 
+_LOCAL_ROUTER_SYSTEM_PROMPT = """Tu es le Fast Router de TESS, pas son agent d'exécution.
+Réponds UNIQUEMENT en JSON compact avec ces clés : intent_type, domain,
+risk_level (LOW|MEDIUM|HIGH|CRITICAL), confidence, action_requested,
+missing_information, required_agents, suggested_workflow, conversation_answer.
+N'exécute rien et ne confirme aucune action. Pour une conversation ordinaire,
+utilise general_query/general/action_requested=false et une réponse courte
+dans conversation_answer. Pour une demande opérationnelle, laisse
+conversation_answer à null et classe seulement la demande. Le code TESS
+validera toujours ta proposition avec ses règles et sa policy."""
+
 
 class IntentClassifierLLM:
     """Combine IntentEngine heuristique + enrichissement LLM optionnel."""
@@ -82,6 +92,7 @@ class IntentClassifierLLM:
         action_clarification = self._clarification_for_sensitive_action(text, baseline)
         clarification = self._clarification_for_incomplete_report(text, baseline)
         llm_result = None
+        local_router = getattr(self._llm, "provider_name", None) == "ollama"
         try:
             # A greeting, a follow-up question or a pure informational turn
             # does not need the registry catalogue. Omitting it saves several
@@ -92,7 +103,7 @@ class IntentClassifierLLM:
                 or informational_question
                 or informational_request
             )
-            if not needs_capability_catalog:
+            if local_router or not needs_capability_catalog:
                 capability_catalog = {}
             elif capability_catalog is None and self._capability_provider is not None:
                 capability_catalog = self._capability_provider()
@@ -103,41 +114,48 @@ class IntentClassifierLLM:
                     query=resolved_text or text,
                 )
             system_prompt = (
-                _FAST_CONVERSATION_SYSTEM_PROMPT
-                if conversation_only
-                else _INTENT_SYSTEM_PROMPT
+                _LOCAL_ROUTER_SYSTEM_PROMPT
+                if local_router
+                else (_FAST_CONVERSATION_SYSTEM_PROMPT if conversation_only else _INTENT_SYSTEM_PROMPT)
             )
+            router_text = (
+                self._compact_router_input(resolved_text or text)
+                if local_router
+                else (resolved_text or text)
+            )
+            system_suffix = ""
+            if not local_router:
+                system_suffix = (
+                    "\nLe catalogue ci-dessous est la seule source des capacités réelles. "
+                    "Une capacité absente ou indisponible ne doit pas être proposée comme exécutable.\n"
+                    + ("Le mode Alerte est activé, mais il ne transforme pas une conversation en incident. "
+                       "Classe un incident uniquement si le message contient réellement un fait, un danger "
+                       "ou une demande de signalement/action. Une salutation, une question de politesse ou "
+                       "une demande d'explication reste general_query.\n" if alert_mode else "")
+                    + json.dumps({
+                        "conversation_only": conversation_only,
+                        "informational_question": informational_question,
+                        "informational_request": informational_request or capability_question,
+                        "safety_missing_information": (
+                            (action_clarification or clarification).missing_information
+                            if (action_clarification or clarification) is not None
+                            else []
+                        ),
+                    }, ensure_ascii=False)
+                    + "\n"
+                    + json.dumps(capability_catalog, ensure_ascii=False)[:6000]
+                )
             messages = [
                     LLMMessage(
                         role=LLMRole.SYSTEM,
-                        content=(
-                            system_prompt
-                            + "\nLe catalogue ci-dessous est la seule source des capacités réelles. "
-                            "Une capacité absente ou indisponible ne doit pas être proposée comme exécutable.\n"
-                            + ("Le mode Alerte est activé, mais il ne transforme pas une conversation en incident. "
-                               "Classe un incident uniquement si le message contient réellement un fait, un danger "
-                               "ou une demande de signalement/action. Une salutation, une question de politesse ou "
-                               "une demande d'explication reste general_query.\n" if alert_mode else "")
-                            + json.dumps({
-                                "conversation_only": conversation_only,
-                                "informational_question": informational_question,
-                                "informational_request": informational_request or capability_question,
-                                "safety_missing_information": (
-                                    (action_clarification or clarification).missing_information
-                                    if (action_clarification or clarification) is not None
-                                    else []
-                                ),
-                            }, ensure_ascii=False)
-                            + "\n"
-                            + json.dumps(capability_catalog, ensure_ascii=False)[:6000]
-                        ),
+                        content=system_prompt + system_suffix,
                     ),
-                    LLMMessage(role=LLMRole.USER, content=resolved_text or text),
+                    LLMMessage(role=LLMRole.USER, content=router_text),
                 ]
             try:
                 llm_result = await self._llm.complete_json(
                     messages,
-                    max_tokens=160 if conversation_only else 320,
+                    max_tokens=96 if local_router else (160 if conversation_only else 320),
                 )
             except TypeError as exc:
                 # A few embedded test providers implement the older minimal
@@ -265,6 +283,16 @@ class IntentClassifierLLM:
         if alert_mode and merged.intent_type != "general_query":
             merged = self._mark_alert_intake(merged, text)
         return merged
+
+    @staticmethod
+    def _compact_router_input(text: str, limit: int = 900) -> str:
+        """Bound router input while retaining the beginning and conclusion."""
+        normalized = text.strip()
+        if len(normalized) <= limit:
+            return normalized
+        head = limit // 2
+        tail = limit - head
+        return f"{normalized[:head]}\n[...texte long tronqué...]\n{normalized[-tail:]}"
 
     @staticmethod
     def _mark_alert_intake(result: IntentResult, text: str) -> IntentResult:

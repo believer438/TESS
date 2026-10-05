@@ -64,6 +64,17 @@ class TestProviderFactory:
         assert settings.has_llm_credentials() is True
         assert settings.ai_max_tokens == 384
 
+    def test_router_provider_can_override_core_provider(self) -> None:
+        settings = AISettings(
+            ai_provider=AIProviderName.HEURISTIC,
+            ai_router_provider=AIProviderName.OLLAMA,
+        )
+        provider = create_llm_provider(
+            settings,
+            provider_override=settings.ai_router_provider,
+        )
+        assert provider.provider_name == "llm-gateway"
+
     def test_fallback_without_api_key(self, heuristic_settings: AISettings) -> None:
         llm = create_llm_provider(heuristic_settings)
         assert isinstance(llm, HeuristicLLMProvider)
