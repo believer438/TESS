@@ -107,6 +107,29 @@ async def _process_message(
         result.data["llm_budget"] = llm_budget.snapshot()
         result.data["fast_path"] = fast_path
         result.data["input_profile"] = input_profile.as_dict()
+        budget_snapshot = result.data["llm_budget"]
+        providers = budget_snapshot.get("providers") or []
+        route_kind = (
+            "fast_path"
+            if fast_path
+            else "deterministic_runtime"
+            if not budget_snapshot.get("model_calls")
+            else "local_model"
+            if any(provider == "ollama" for provider in providers)
+            else "external_model"
+        )
+        result.data["routing"] = {
+            "path": route_kind,
+            "reason": (
+                "casual_conversation"
+                if fast_path
+                else "runtime_catalog_or_rules"
+                if route_kind == "deterministic_runtime"
+                else "cognitive_generation_required"
+            ),
+            "models": budget_snapshot.get("models", []),
+            "providers": providers,
+        }
         result.data.setdefault("timings_ms", {})["orchestration"] = round(
             (time.perf_counter() - orchestration_started) * 1000, 2
         )
@@ -154,6 +177,7 @@ async def _process_message(
                 None,
             ),
             "provider": (budget_snapshot.get("providers") or [intelligence.get("provider")])[0],
+            "model": (budget_snapshot.get("models") or [None])[0],
             "input_tokens": budget_snapshot.get("estimated_prompt_tokens", 0),
             "output_tokens": budget_snapshot.get("completion_tokens", 0),
             "latency_ms": result.data["timings_ms"].get("total", 0),
@@ -302,7 +326,7 @@ async def stream_chat_message(
             yield f"data: {json.dumps({'type': 'activity', 'activity': {'id': execution.get('task_id') or agent_id, 'title': f'Agent {agent_id}', 'detail': execution.get('error') or execution.get('status'), 'status': 'completed' if execution.get('success') else 'error', 'metadata': {'agent_id': agent_id, 'task_id': execution.get('task_id') or ''}}}, ensure_ascii=False)}\n\n"
             await asyncio.sleep(0)
         yield f"data: {json.dumps({'type': 'delta', 'delta': result.reply}, ensure_ascii=False)}\n\n"
-        yield f"data: {json.dumps({'type': 'meta', 'session_id': result.session_id, 'mission_id': result.mission_id, 'mode': body.mode, 'alert_mode': body.alert_mode, 'analysis_mode': body.analysis_mode, 'long_thinking': body.long_thinking, 'llm_budget': (result.data or {}).get('llm_budget'), 'input_profile': (result.data or {}).get('input_profile'), 'timings_ms': (result.data or {}).get('timings_ms'), 'fast_path': (result.data or {}).get('fast_path', False)}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'type': 'meta', 'session_id': result.session_id, 'mission_id': result.mission_id, 'mode': body.mode, 'alert_mode': body.alert_mode, 'analysis_mode': body.analysis_mode, 'long_thinking': body.long_thinking, 'llm_budget': (result.data or {}).get('llm_budget'), 'input_profile': (result.data or {}).get('input_profile'), 'timings_ms': (result.data or {}).get('timings_ms'), 'routing': (result.data or {}).get('routing'), 'fast_path': (result.data or {}).get('fast_path', False)}, ensure_ascii=False)}\n\n"
         yield f"data: {json.dumps({'type': 'status', 'status': 'completed'}, ensure_ascii=False)}\n\n"
         yield "data: [DONE]\n\n"
 

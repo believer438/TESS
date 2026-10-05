@@ -26,6 +26,7 @@ class LLMRequestBudget:
     completion_tokens: int = 0
     cost_usd: float = 0.0
     providers: list[str] = field(default_factory=list)
+    models: list[str] = field(default_factory=list)
     blocked_calls: int = 0
 
     def reserve(self, messages: list[LLMMessage], max_tokens: int | None) -> None:
@@ -49,6 +50,8 @@ class LLMRequestBudget:
             self.cost_usd += response.usage.cost_usd
         if response.provider not in self.providers:
             self.providers.append(response.provider)
+        if response.model not in self.models:
+            self.models.append(response.model)
 
     def snapshot(self) -> dict[str, object]:
         return {
@@ -61,6 +64,7 @@ class LLMRequestBudget:
             "max_prompt_tokens": self.max_prompt_tokens,
             "max_completion_tokens": self.max_completion_tokens,
             "providers": list(self.providers),
+            "models": list(self.models),
             "blocked_calls": self.blocked_calls,
         }
 

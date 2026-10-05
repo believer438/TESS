@@ -25,4 +25,5 @@ def test_request_budget_records_safe_usage_only() -> None:
     )
     snapshot = budget.snapshot()
     assert snapshot["providers"] == ["ollama"]
+    assert snapshot["models"] == ["qwen3:0.6b"]
     assert snapshot["completion_tokens"] == 4
