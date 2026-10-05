@@ -72,13 +72,25 @@ class IntentClassifierLLM:
         clarification = self._clarification_for_incomplete_report(text, baseline)
         llm_result = None
         try:
-            if capability_catalog is None and self._capability_provider is not None:
-                capability_catalog = self._capability_provider()
-            capability_catalog = compact_capability_catalog(
-                capability_catalog or {},
-                domain=baseline.classified_domain,
-                query=resolved_text or text,
+            # A greeting, a follow-up question or a pure informational turn
+            # does not need the registry catalogue. Omitting it saves several
+            # thousand input tokens while the LLM still performs the cognitive
+            # classification itself.
+            needs_capability_catalog = not (
+                conversation_only
+                or informational_question
+                or informational_request
             )
+            if not needs_capability_catalog:
+                capability_catalog = {}
+            elif capability_catalog is None and self._capability_provider is not None:
+                capability_catalog = self._capability_provider()
+            if needs_capability_catalog:
+                capability_catalog = compact_capability_catalog(
+                    capability_catalog or {},
+                    domain=baseline.classified_domain,
+                    query=resolved_text or text,
+                )
             llm_result = await self._llm.complete_json(
                 [
                     LLMMessage(
@@ -106,7 +118,7 @@ class IntentClassifierLLM:
                         ),
                     ),
                     LLMMessage(role=LLMRole.USER, content=resolved_text or text),
-                ]
+                ],
             )
         except Exception as exc:
             logger.debug("IntentClassifierLLM — LLM indisponible: %s", exc)

@@ -128,6 +128,85 @@ class ConversationService:
                 raise PermissionError("Conversation inaccessible")
             return [ConversationMessage.model_validate(item) for item in record.get("messages", [])]
 
+    async def context_for_user(
+        self,
+        user_id: str,
+        session_id: str,
+        *,
+        recent_turns: int = 16,
+        summary_chars: int = 6000,
+    ) -> tuple[list[dict[str, str]], str]:
+        """Construit un contexte borné sans perdre l'historique ancien.
+
+        L'endpoint de lecture conserve tous les messages. Le LLM, lui, reçoit
+        les derniers tours dans leur forme originale et un condensé factuel
+        des tours plus anciens. Cela évite de dépasser les limites de tokens
+        tout en permettant à TESS de retrouver un sujet évoqué longtemps
+        auparavant.
+        """
+        messages = await self.messages_for_user(user_id, session_id)
+        if not messages:
+            return [], ""
+        turns = [
+            {"role": item.role, "content": item.content}
+            for item in messages
+            if item.role in {"user", "assistant"} and item.content.strip()
+        ]
+        recent_turns = max(2, min(recent_turns, 32))
+        summary_chars = max(500, min(summary_chars, 12000))
+        recent = turns[-recent_turns:]
+        older = turns[:-recent_turns]
+        if not older:
+            return recent, ""
+
+        lines: list[str] = []
+        used = 0
+        for index, turn in enumerate(older, start=1):
+            content = " ".join(turn["content"].split())
+            # Keep enough of each turn to preserve names, subjects and facts,
+            # but never allow one old message to consume the whole budget.
+            content = content[:480]
+            line = f"{index}. {turn['role']}: {content}"
+            if used + len(line) + 1 > summary_chars:
+                break
+            lines.append(line)
+            used += len(line) + 1
+        return recent, "Historique antérieur (extrait factuel) :\n" + "\n".join(lines)
+
+    async def claim_session(
+        self,
+        guest_user_id: str,
+        user_id: str,
+        session_id: str,
+    ) -> bool:
+        """Transfère une session invitée vers son compte authentifié.
+
+        Le transfert est borné au couple ``guest_user_id/session_id`` et ne
+        remplace jamais une conversation existante du compte. Les stores
+        PostgreSQL peuvent implémenter ce contrat plus tard ; les sessions
+        invitées actuelles sont volontairement stockées dans le fallback local
+        car elles n'ont pas d'UUID utilisateur.
+        """
+        if not guest_user_id or not user_id or not session_id:
+            return False
+        async with self._lock:
+            record = self._records.get(session_id)
+            if record is None or record.get("user_id") != guest_user_id:
+                return False
+            existing = next(
+                (
+                    value
+                    for key, value in self._records.items()
+                    if key == session_id and value.get("user_id") == user_id
+                ),
+                None,
+            )
+            if existing is not None:
+                return False
+            record["user_id"] = user_id
+            await self._persist()
+            return True
+
     async def delete(self, user_id: str, session_id: str) -> bool:
         if self.store is not None and self._db_user(user_id) is not None:
             return await self.store.delete(user_id, session_id)

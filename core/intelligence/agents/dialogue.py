@@ -51,6 +51,10 @@ recommande une aide locale urgente en termes généraux sans inventer de numéro
 ou de contact.
 Une question sur une action n'est pas une demande d'exécution.
 Si des informations manquent, demande-les clairement.
+Utilise history et history_summary lorsque la demande porte sur un échange
+antérieur, un résumé, une référence comme « cela », « notre sujet » ou une
+information déjà donnée. Si ces champs sont vides, réponds uniquement avec le
+message courant et l'état vérifié.
 Si une capacité n'est pas disponible, explique la limite et propose seulement
 une alternative présente dans le catalogue. Ne fabrique ni numéro, ni service,
 ni confirmation, ni résultat. Les règles de l'orchestrateur sont supérieures.
@@ -96,7 +100,15 @@ class DialogueLLMAgent:
     def provider_name(self) -> str:
         return self._llm.provider_name
 
-    async def decide(self, text: str, *, history: list[dict[str, str]] | None = None, context: dict[str, Any] | None = None, capabilities: dict[str, Any] | None = None) -> DialogueDecision | None:
+    async def decide(
+        self,
+        text: str,
+        *,
+        history: list[dict[str, str]] | None = None,
+        history_summary: str | None = None,
+        context: dict[str, Any] | None = None,
+        capabilities: dict[str, Any] | None = None,
+    ) -> DialogueDecision | None:
         context = context or {}
         precomputed_answer = context.pop("_precomputed_answer", None)
         precomputed_safety = context.get("dialogue_state") == "safety_intake"
@@ -119,7 +131,13 @@ class DialogueLLMAgent:
                 needs_clarification=context.get("outcome", {}).get("status") == "NEEDS_INFORMATION",
                 answer=precomputed_answer.strip(),
             )
-        payload = {"message": text, "history": (history or [])[-12:], "context": context, "capabilities": capabilities or {}}
+        payload = {
+            "message": text,
+            "history": (history or [])[-16:],
+            "history_summary": (history_summary or "")[:7000],
+            "context": context,
+            "capabilities": capabilities or {},
+        }
         try:
             response = await self._llm.complete_json(
                 [
@@ -127,7 +145,7 @@ class DialogueLLMAgent:
                     LLMMessage(role=LLMRole.USER, content=json.dumps(payload, ensure_ascii=False, default=str)),
                 ],
                 temperature=0.0,
-                max_tokens=450,
+                max_tokens=320,
             )
         except Exception as exc:
             logger.warning("Dialogue LLM indisponible: %s", exc)
@@ -180,7 +198,7 @@ class DialogueLLMAgent:
                         ),
                     ],
                     temperature=0.0,
-                    max_tokens=450,
+                        max_tokens=320,
                 )
                 if repaired.fallback or not repaired.structured:
                     if safety_intake:

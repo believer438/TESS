@@ -89,3 +89,35 @@ async def test_follow_up_adds_facts_and_does_not_repeat_description_question(tmp
 
     assert updates["description"].startswith("Il y a un homme")
     assert updates["collected"]["facts"]
+
+
+async def test_guest_case_survives_restart_and_can_be_claimed(tmp_path):
+    path = tmp_path / "cases.json"
+    guest_service = CaseService(path=path)
+    guest_case = await guest_service.create_or_update(
+        user_id="guest_guest_session_1",
+        session_id="guest_session_1",
+        values={
+            "domain": "safety",
+            "status": CaseStatus.NEEDS_INFORMATION,
+            "draft_text": "Je suis cachée et je demande de l'aide",
+        },
+        event={"type": "GUEST_NEEDS_INFORMATION"},
+    )
+
+    restored = CaseService(path=path)
+    persisted = await restored.get_pending("guest_guest_session_1", "guest_session_1")
+    assert persisted is not None
+    assert persisted.case_id == guest_case.case_id
+
+    claimed = await restored.create_or_update(
+        user_id="user-1",
+        session_id="guest_session_1",
+        values=persisted.model_dump(mode="python"),
+        existing=persisted,
+        event={"type": "GUEST_CASE_CLAIMED"},
+    )
+    assert claimed.case_id == guest_case.case_id
+    assert claimed.user_id == "user-1"
+    assert await restored.get_pending("guest_guest_session_1", "guest_session_1") is None
+    assert (await restored.get_pending("user-1", "guest_session_1")).case_id == guest_case.case_id

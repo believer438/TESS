@@ -64,8 +64,11 @@ class OrchestratorService:
         self._dialogue_llm = DialogueLLMAgent(llm_provider) if llm_provider is not None else None
         self._connect_service = None
         self._session_contexts: dict[str, dict] = {}
-        # Guest conversations are intentionally not durable, but an active
-        # safety case must still survive the next message in the same session.
+        # L'historique conversationnel invité reste limité à la session. En
+        # revanche, un dossier de sécurité est persisté par CaseService afin
+        # de survivre à un redémarrage et d'être réclamable après connexion.
+        # Le cache mémoire ne sert que de filet de secours si le stockage est
+        # momentanément indisponible.
         self._guest_cases: dict[tuple[str, str], CaseRecord] = {}
         self._guest_histories: dict[tuple[str, str], list[dict[str, str]]] = {}
         self._case_service = case_service or CaseService()
@@ -171,21 +174,80 @@ class OrchestratorService:
                 permissions=user.permissions,
             )
 
-        guest_mode = bool((request_context or {}).get("guest_mode", False))
+        guest_mode = bool((request_context or {}).get("guest_mode", False)) or (
+            "guest" in user.roles
+            or user.user_id.startswith("guest_")
+        )
         guest_case_key = (user.user_id, user.session_id)
-        guest_history = self._guest_histories.get(guest_case_key, []) if guest_mode else []
         supplied_history = [
             item for item in (request_context or {}).get("conversation_history", [])
             if isinstance(item, dict)
             and item.get("role") in {"user", "assistant"}
             and isinstance(item.get("content"), str)
         ]
-        conversation_history = (guest_history + supplied_history)[-12:]
+        conversation_summary = str((request_context or {}).get("conversation_summary") or "")[:7000]
+        history_dependent = self._message_needs_history(text)
+        # The durable ConversationService is authoritative. The in-memory
+        # history is only used by direct callers that do not pass the API
+        # history; otherwise combining both would duplicate every turn.
+        guest_history = (
+            self._guest_histories.get(guest_case_key, [])
+            if guest_mode and not supplied_history
+            else []
+        )
+        conversation_history = (guest_history + supplied_history)[-16:]
         pending_case = (
             self._guest_cases.get(guest_case_key)
             if guest_mode
             else await self._case_service.get_pending(user.user_id, user.session_id)
         )
+        if guest_mode and pending_case is None:
+            try:
+                pending_case = await self._case_service.get_pending(
+                    user.user_id,
+                    user.session_id,
+                )
+            except Exception:
+                logger.exception("Lecture du dossier invité persisté indisponible")
+        # Un dossier préparé en mode invité peut être réclamé après connexion
+        # si le frontend conserve son session_id. Le transfert est strictement
+        # borné à cette session, change le propriétaire avant toute reprise et
+        # ne déclenche aucune action externe.
+        if not guest_mode and pending_case is None and user.session_id.startswith("guest_"):
+            guest_entry = next(
+                (
+                    (key, value)
+                    for key, value in self._guest_cases.items()
+                    if key[1] == user.session_id
+                ),
+                None,
+            )
+            if guest_entry is None:
+                try:
+                    persisted_guest_case = await self._case_service.get_pending(
+                        f"guest_{user.session_id}",
+                        user.session_id,
+                    )
+                    if persisted_guest_case is not None:
+                        guest_entry = ((f"guest_{user.session_id}", user.session_id), persisted_guest_case)
+                except Exception:
+                    logger.exception("Lecture du dossier invité à réclamer indisponible")
+            if guest_entry is not None:
+                guest_key, guest_case = guest_entry
+                pending_case = guest_case.model_copy(
+                    update={
+                        "user_id": user.user_id,
+                        "session_id": user.session_id,
+                    }
+                )
+                await self._case_service.create_or_update(
+                    user_id=user.user_id,
+                    session_id=user.session_id,
+                    values=pending_case.model_dump(mode="python"),
+                    existing=guest_case,
+                    event={"type": "GUEST_CASE_CLAIMED", "guest_session_id": user.session_id},
+                )
+                self._guest_cases.pop(guest_key, None)
         situation_service = getattr(self._case_service, "situation_service", None)
         situation_state = None
         if pending_case is not None and situation_service is not None and not guest_mode:
@@ -259,6 +321,8 @@ class OrchestratorService:
                     {"role": item["role"], "content": item["content"][:4000]}
                     for item in conversation_history
                 ],
+                "conversation_summary": conversation_summary,
+                "history_dependent": history_dependent,
             },
             "confirmation_present": bool((request_context or {}).get("confirmed", False)),
             "relevant_memory": relevant_memory,
@@ -315,8 +379,13 @@ class OrchestratorService:
         # pas être présentée au frontend comme une opération protégée.
         if (
             guest_mode
-            and not execution_results
-            and status in {"CONVERSATIONAL", "NEEDS_INFORMATION", "DENIED", "UNAVAILABLE"}
+            and (
+                status == "DENIED"
+                or (
+                    not execution_results
+                    and status in {"CONVERSATIONAL", "NEEDS_INFORMATION", "UNAVAILABLE"}
+                )
+            )
         ):
             result.policy = result.policy.model_copy(
                 update={
@@ -381,6 +450,29 @@ class OrchestratorService:
                 }
                 saved_case = CaseRecord.model_validate(guest_values)
                 self._guest_cases[guest_case_key] = saved_case
+                try:
+                    persisted_case = await self._case_service.create_or_update(
+                        user_id=user.user_id,
+                        session_id=user.session_id,
+                        values=case_values,
+                        existing=pending_case,
+                        event={"type": "GUEST_NEEDS_INFORMATION", "message": text},
+                    )
+                    saved_case = await self._case_service.create_or_update(
+                        user_id=user.user_id,
+                        session_id=user.session_id,
+                        values={
+                            "draft_document": render_case_document(persisted_case),
+                            "title": persisted_case.title or self._case_title(effective_text),
+                        },
+                        existing=persisted_case,
+                        event={"type": "DRAFT_PREPARED", "document_type": persisted_case.document_type},
+                    )
+                    self._guest_cases[guest_case_key] = saved_case
+                except Exception:
+                    # La réponse reste exploitable avec le cache de session,
+                    # mais aucune réussite de persistance n'est annoncée.
+                    logger.exception("Persistance du dossier invité indisponible")
             else:
                 draft_case = await self._case_service.create_or_update(
                     user_id=user.user_id,
@@ -425,6 +517,20 @@ class OrchestratorService:
                     update={"draft_document": render_case_document(saved_case)}
                 )
                 self._guest_cases[guest_case_key] = saved_case
+                try:
+                    saved_case = await self._case_service.create_or_update(
+                        user_id=user.user_id,
+                        session_id=user.session_id,
+                        values={
+                            **case_values,
+                            "draft_document": render_case_document(saved_case),
+                        },
+                        existing=pending_case,
+                        event={"type": "GUEST_AWAITING_CONFIRMATION", "message": text},
+                    )
+                    self._guest_cases[guest_case_key] = saved_case
+                except Exception:
+                    logger.exception("Persistance du dossier invité en attente indisponible")
             else:
                 saved_case = await self._case_service.create_or_update(
                     user_id=user.user_id,
@@ -629,11 +735,14 @@ class OrchestratorService:
             decision = await self._dialogue_llm.decide(
                 text,
                 history=data["request_context"].get("conversation_history", []),
+                history_summary=data["request_context"].get("conversation_summary", ""),
                 context={
                     "locale": user.locale,
                     "timezone": user.timezone,
                     "mode": data["request_context"].get("mode", "assistant"),
                     "dialogue_state": dialogue_state,
+                    "conversation_summary": data["request_context"].get("conversation_summary", ""),
+                    "history_dependent": data["request_context"].get("history_dependent", False),
                     "_precomputed_answer": (
                         (
                             result.intent.entities.get("conversation_answer")
@@ -643,6 +752,7 @@ class OrchestratorService:
                             status in {"CONVERSATIONAL", "NEEDS_INFORMATION"}
                             and not execution_results
                             and isinstance(result.intent.entities, dict)
+                            and not data["request_context"].get("history_dependent", False)
                         )
                         else None
                     ),
@@ -800,6 +910,7 @@ class OrchestratorService:
                     second = await self._dialogue_llm.decide(
                         text,
                         history=data["request_context"].get("conversation_history", []),
+                        history_summary=data["request_context"].get("conversation_summary", ""),
                         context=second_context,
                         capabilities=catalog,
                     )
@@ -1071,6 +1182,27 @@ class OrchestratorService:
     def _case_title(text: str) -> str:
         normalized = text.strip().replace("\n", " ")
         return (normalized[:120] or "Dossier TESS").capitalize()
+
+    @staticmethod
+    def _message_needs_history(text: str) -> bool:
+        """Indique quand le tour courant doit consulter la mémoire longue."""
+        normalized = " ".join(text.casefold().split())
+        markers = (
+            "de quoi ven",
+            "dont on parl",
+            "ce qu'on vient",
+            "ce que nous ven",
+            "résume",
+            "resume",
+            "rappelle",
+            "historique",
+            "notre conversation",
+            "mon nom",
+            "ce sujet",
+            "cela dont",
+            "ce dont",
+        )
+        return any(marker in normalized for marker in markers)
 
     @staticmethod
     def _extract_case_updates(

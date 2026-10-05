@@ -286,6 +286,49 @@ def test_unauthenticated_chat_uses_restricted_guest_mode(client: TestClient) -> 
     assert body["policy"]["requires_authentication"] is False
 
 
+def test_guest_safety_signal_opens_intake_without_executing_action(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/chat/message",
+        json={
+            "text": (
+                "Je suis cachée sous le lit, mon mari marche avec un couteau dans la maison "
+                "et je suis avec mon enfant."
+            ),
+            "alert_mode": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    # L'invité peut ouvrir un dossier de sécurité et répondre aux questions,
+    # mais il ne crée pas de mission et ne déclenche aucun connecteur.
+    assert body["session_id"].startswith("guest_")
+    assert body["mission_id"] is None
+    assert body["policy"]["requires_authentication"] is False
+    assert body["data"]["case"]["status"] == "NEEDS_INFORMATION"
+    assert body["data"]["dialogue_state"] in {"safety_intake", "alert_intake"}
+
+
+def test_guest_chat_reuses_server_history_for_the_same_session(client: TestClient) -> None:
+    first = client.post(
+        "/api/v1/chat/message",
+        json={"text": "Je m'appelle Amina et je parle de ma faculté."},
+    )
+    assert first.status_code == 200, first.text
+    session_id = first.json()["session_id"]
+
+    second = client.post(
+        "/api/v1/chat/message",
+        json={"text": "De quoi venions-nous de parler ?", "session_id": session_id},
+    )
+    assert second.status_code == 200, second.text
+    body = second.json()
+    history = body["data"]["request_context"]["conversation_history"]
+    assert body["session_id"] == session_id
+    assert any("Amina" in item["content"] for item in history)
+    assert any(item["role"] == "assistant" for item in history)
+
+
 def test_fire_emergency_pipeline(client: TestClient, auth_headers: dict[str, str]) -> None:
     """Scénario incendie — intent urgence + mission + agents routés."""
     response = client.post(

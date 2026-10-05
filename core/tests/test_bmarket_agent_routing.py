@@ -34,7 +34,11 @@ def test_bmarket_search_runs_through_orchestrator_and_tool_registry():
 
         assert response.intent_domain == "commerce"
         assert response.mission_id
-        assert response.data["intelligence"]["dialogue_structured"] is True
+        # This test exercises the Core orchestrator directly. The
+        # ``dialogue_structured`` marker belongs to the API facade response,
+        # not to the Core result contract; do not make this routing test
+        # depend on a provider or on a facade-only field.
+        assert response.data["execution_results"]
         assert "commerce-orchestrator" not in response.reply
         execution = response.data["execution_results"][0]
         assert "products" not in response.data

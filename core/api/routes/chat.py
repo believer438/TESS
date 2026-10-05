@@ -33,8 +33,8 @@ async def _process_message(
     if detect_prompt_injection(text):
         raise HTTPException(status_code=400, detail="Tentative de contournement des politiques détectée")
     session_id = body.session_id or user.session_id
-    resolved_user = user.model_copy(update={"session_id": session_id})
     conversation_history: list[dict[str, str]] = []
+    conversation_summary = ""
     conversations = getattr(request.app.state.tess, "conversations", None)
     # Le middleware peut reconstruire une identité de développement avec des
     # rôles par défaut ; l'identifiant guest reste alors la source fiable pour
@@ -43,23 +43,36 @@ async def _process_message(
     is_guest = (
         "guest" in user.roles
         or user.user_id.startswith("guest_")
-        or user.session_id.startswith("guest_")
     )
-    if conversations is not None and not is_guest:
+    resolved_user = user.model_copy(update={"session_id": session_id})
+    if is_guest and session_id.startswith("guest_"):
+        # Le frontend peut transmettre le session_id dans le corps sans
+        # répéter X-Session-Id. L'identité invitée reste ainsi stable entre
+        # les tours et le stockage ne change pas de propriétaire.
+        resolved_user = resolved_user.model_copy(
+            update={"user_id": f"guest_{session_id}"}
+        )
+    elif not is_guest and session_id.startswith("guest_") and conversations is not None:
         try:
-            previous_messages = await conversations.messages_for_user(user.user_id, session_id)
-            if previous_messages:
-                conversation_history = [
-                    {
-                        "role": message.role if message.role in {"user", "assistant"} else "user",
-                        "content": message.content[:4000],
-                    }
-                    for message in previous_messages[-12:]
-                    if message.content.strip()
-                ]
+            await conversations.claim_session(
+                f"guest_{session_id}",
+                resolved_user.user_id,
+                session_id,
+            )
+        except (PermissionError, ValueError):
+            logger.exception("Réclamation de l'historique invité refusée")
+    if conversations is not None:
+        try:
+            conversation_history, conversation_summary = await conversations.context_for_user(
+                resolved_user.user_id,
+                session_id,
+                recent_turns=16,
+                summary_chars=6000,
+            )
         except (PermissionError, ValueError):
             # Une conversation inaccessible ne doit jamais être réutilisée.
             conversation_history = []
+            conversation_summary = ""
     result = await request.app.state.tess.orchestrator.process_message(
         text,
         resolved_user,
@@ -76,13 +89,14 @@ async def _process_message(
             "confirmed": body.confirmed and not is_guest,
             "guest_mode": is_guest,
             "conversation_history": conversation_history,
+            "conversation_summary": conversation_summary,
             "progress_callback": progress_callback,
         },
     )
-    if conversations is not None and not is_guest:
+    if conversations is not None:
         try:
             await conversations.append_turn(
-                user_id=user.user_id,
+                user_id=resolved_user.user_id,
                 session_id=result.session_id,
                 role="user",
                 content=text,
@@ -90,7 +104,7 @@ async def _process_message(
                 title=text,
             )
             await conversations.append_turn(
-                user_id=user.user_id,
+                user_id=resolved_user.user_id,
                 session_id=result.session_id,
                 role="assistant",
                 content=result.reply,

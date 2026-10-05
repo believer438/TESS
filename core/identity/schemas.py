@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class ErrorResponse(BaseModel):
@@ -19,7 +19,7 @@ class ErrorResponse(BaseModel):
 
 class RegisterRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=8, max_length=72)
     display_name: str | None = Field(default=None, max_length=255)
     locale: str = "fr-CD"
     timezone: str = "Africa/Lubumbashi"
@@ -27,14 +27,28 @@ class RegisterRequest(BaseModel):
     device_name: str | None = None
     application_id: str | None = None
 
+    @field_validator("password")
+    @classmethod
+    def password_must_fit_bcrypt(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Le mot de passe ne peut pas dépasser 72 octets")
+        return value
+
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(min_length=1, max_length=72)
     device_type: str = "web"
     device_name: str | None = None
     device_fingerprint: str | None = None
     application_id: str | None = None
+
+    @field_validator("password")
+    @classmethod
+    def password_must_fit_bcrypt(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Le mot de passe ne peut pas dépasser 72 octets")
+        return value
 
 
 class TokenResponse(BaseModel):

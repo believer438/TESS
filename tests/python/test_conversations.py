@@ -75,6 +75,49 @@ async def test_conversation_service_isolates_users_and_prevents_session_takeover
 
 
 @pytest.mark.asyncio
+async def test_conversation_context_keeps_recent_turns_and_summarizes_older_turns(tmp_path) -> None:
+    service = ConversationService(path=tmp_path / "conversations.json")
+    for index in range(20):
+        await service.append_turn(
+            user_id="guest_guest-session",
+            session_id="guest-session",
+            role="user" if index % 2 == 0 else "assistant",
+            content=f"Tour {index}: faculté, professeurs et sujet important.",
+        )
+
+    recent, summary = await service.context_for_user(
+        "guest_guest-session",
+        "guest-session",
+        recent_turns=6,
+        summary_chars=1000,
+    )
+    assert len(recent) == 6
+    assert recent[0]["content"].startswith("Tour 14")
+    assert "Historique antérieur" in summary
+    assert "Tour 0" in summary
+
+
+@pytest.mark.asyncio
+async def test_guest_conversation_can_be_claimed_by_authenticated_account(tmp_path) -> None:
+    service = ConversationService(path=tmp_path / "conversations.json")
+    await service.append_turn(
+        user_id="guest_guest-session",
+        session_id="guest-session",
+        role="user",
+        content="Je parle de ma faculté.",
+    )
+
+    assert await service.claim_session(
+        "guest_guest-session", "account-1", "guest-session"
+    ) is True
+    messages = await service.messages_for_user("account-1", "guest-session")
+    assert messages is not None
+    assert messages[0].content == "Je parle de ma faculté."
+    with pytest.raises(PermissionError):
+        await service.messages_for_user("guest_guest-session", "guest-session")
+
+
+@pytest.mark.asyncio
 async def test_uuid_users_delegate_conversation_operations_to_durable_store(tmp_path) -> None:
     store = _MemoryConversationStore()
     service = ConversationService(path=tmp_path / "unused.json", store=store)

@@ -197,6 +197,38 @@ class TessOrchestrator:
             alert_mode=alert_mode,
             user_id=input_data.user_id,
         )
+        guest_mode = bool(request_context.get("guest_mode")) or (
+            input_data.user_id.startswith("guest_")
+            or input_data.session_id.startswith("guest_")
+        )
+        guest_safety_intake = (
+            guest_mode
+            and intent_result.action_requested
+            and (
+                intent_result.classified_domain in {"emergency", "safety"}
+                or intent_result.risk_level in {RiskLevel.HIGH, RiskLevel.CRITICAL}
+            )
+        )
+        guest_blocked_action = (
+            guest_mode
+            and intent_result.action_requested
+            and not guest_safety_intake
+        )
+        if guest_safety_intake:
+            # L'invité peut décrire une urgence et TESS peut ouvrir un dossier
+            # d'intake, mais le Core ne doit pas transformer ce premier message
+            # en mission ou en appel. La suite demande les faits manquants.
+            intent_result = intent_result.model_copy(update={
+                "intent_type": "clarification_required",
+                "action_requested": False,
+                "requested_action": None,
+                "requires_confirmation": False,
+                "metadata": {
+                    **intent_result.metadata,
+                    "dialogue_state": "safety_intake",
+                    "guest_safety_intake": True,
+                },
+            })
         # Un suivi d'un dossier NEEDS_INFORMATION reste attaché à l'action
         # initiale. Le LLM peut voir « Goma » et dériver vers la connaissance
         # locale ; il ne peut pas remplacer le contrat déjà établi du dossier.
@@ -314,6 +346,15 @@ class TessOrchestrator:
         await self._emit_phase(OrchestratorPhase.VERIFY, correlation_id, events_emitted, progress_callback)
         user_roles = self._resolve_user_roles(input_data)
         policy = self._evaluate_policy(intent, list(routed.keys()), input_data, user_roles)
+        if guest_blocked_action:
+            policy = PolicyDecision(
+                allowed=False,
+                requires_confirmation=False,
+                requires_authentication=False,
+                requires_human_escalation=False,
+                reason="Session invitée : cette action nécessite une connexion. Le chat reste disponible.",
+                applied_policies=[*policy.applied_policies, "guest-no-operational-execution"],
+            )
 
         policy_event = create_event_envelope(
             EventType.POLICY_EVALUATED,
