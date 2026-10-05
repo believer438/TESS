@@ -50,8 +50,9 @@ class OllamaLLMProvider(LLMProvider):
             "think": False,
             "options": options,
         }
-        if json_mode:
-            payload["format"] = "json"
+        # qwen3:0.6b devient beaucoup plus lent avec le mode ``format=json``
+        # sur cette petite CPU. Le prompt demande déjà le schéma; TESS parse
+        # et valide la sortie avant de l'utiliser.
 
         async with httpx.AsyncClient(timeout=self._settings.ai_timeout_seconds) as client:
             response = await client.post(f"{self._base_url}/api/chat", json=payload)

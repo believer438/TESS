@@ -2,6 +2,11 @@
 
 ## Contrat
 
+La table canonique `core.knowledge_records` est la source de vérité. La table
+`core.tess_embeddings` est uniquement son index sémantique et chaque embedding
+de connaissance doit conserver `knowledge_id`, `knowledge_version` et
+`knowledge_status`.
+
 `POST /api/v1/knowledge/search` nécessite une authentification utilisateur.
 
 ```json
@@ -11,9 +16,10 @@
 }
 ```
 
-La réponse contient uniquement les chunks du namespace de l'utilisateur,
-ainsi que `source_id`, `source_type`, `citation` et les métadonnées de
-provenance. Le backend ne mélange pas les espaces mémoire entre utilisateurs.
+La réponse contient les chunks du namespace de l'utilisateur et les
+connaissances publiques vérifiées, ainsi que `source_id`, `source_type`,
+`citation` et les métadonnées de provenance. Le backend ne mélange jamais les
+espaces mémoire privés entre utilisateurs.
 
 ## Règles
 
@@ -22,3 +28,7 @@ provenance. Le backend ne mélange pas les espaces mémoire entre utilisateurs.
   connaissance et ne bascule pas silencieusement vers un autre tenant.
 - L'ingestion de connaissances reste gouvernée par la revue humaine du module
   Learning. Ce endpoint n'autorise aucune écriture.
+- Les connaissances publiques sont écrites par un import explicite et validé,
+  jamais au démarrage de l'API.
+- Les connaissances obsolètes, expirées, supprimées ou remplacées ne sont pas
+  servies par la recherche active, mais leur historique canonique est conservé.

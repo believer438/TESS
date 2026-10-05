@@ -611,8 +611,11 @@ class IntentClassifierLLM:
         missing_information = llm_data.get("missing_information", baseline.missing_information)
         if not isinstance(missing_information, list):
             missing_information = baseline.missing_information
-        action_requested = bool(
-            llm_data.get("action_requested", baseline.action_requested)
+        raw_action_requested = llm_data.get("action_requested")
+        action_requested = (
+            raw_action_requested
+            if isinstance(raw_action_requested, bool)
+            else baseline.action_requested
         ) or baseline.intent_type not in {"general_query", "clarification_required"}
 
         if fallback:

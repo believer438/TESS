@@ -36,6 +36,9 @@ Depuis la racine du dépôt :
 ```bash
 python tools/knowledge_catalog.py validate
 python tools/knowledge_catalog.py list
+alembic -c migrations/alembic.ini upgrade head
+python tools/seed_knowledge.py
+python tools/knowledge_status.py
 ```
 
 L'ingestion vers pgvector doit rester une étape séparée et explicite. Le

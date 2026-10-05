@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 
 from core.database import db_manager
@@ -78,19 +78,13 @@ class KnowledgeRecord(BaseModel):
     conflict_group: str | None = None
     superseded_by: str | None = None
 
-    @field_validator("visibility")
-    @classmethod
-    def validate_visibility(cls, value: str) -> str:
-        if value not in {"public", "tenant", "private"}:
+    @model_validator(mode="after")
+    def validate_scope(self) -> "KnowledgeRecord":
+        if self.visibility not in {"public", "tenant", "private"}:
             raise ValueError("visibility doit être public, tenant ou private")
-        return value
-
-    @field_validator("tenant_id")
-    @classmethod
-    def validate_tenant_scope(cls, value: str | None, info):
-        if info.data.get("visibility") in {"tenant", "private"} and not value:
+        if self.visibility in {"tenant", "private"} and not self.tenant_id:
             raise ValueError("tenant_id requis pour une connaissance privée ou tenant-scoped")
-        return value
+        return self
 
 
 class CanonicalKnowledgeStore:
@@ -185,6 +179,22 @@ class CanonicalKnowledgeStore:
                 )
             ).mappings().first()
         return KnowledgeRecord.model_validate(dict(row)) if row else None
+
+    async def list_versions(self, knowledge_id: str) -> list[KnowledgeRecord]:
+        if not db_manager.is_connected:
+            raise RuntimeError("PostgreSQL requis pour la connaissance canonique")
+        async with db_manager.session() as session:
+            rows = (
+                await session.execute(
+                    text(
+                        """SELECT * FROM core.knowledge_records
+                        WHERE knowledge_id = :knowledge_id
+                        ORDER BY version DESC"""
+                    ),
+                    {"knowledge_id": knowledge_id},
+                )
+            ).mappings().all()
+        return [KnowledgeRecord.model_validate(dict(row)) for row in rows]
 
 
 def _params(record: KnowledgeRecord) -> dict[str, Any]:
