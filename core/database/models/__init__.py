@@ -4,7 +4,7 @@ from core.database.models.audit import AuditLog
 from core.database.models.commerce import Merchant, Order, OrderItem, Product
 from core.database.models.core import Conversation, Event, Message, Mission, Task
 from core.database.models.devices import DeviceCapability, DeviceRegistry, DeviceTelemetry
-from core.database.models.geo import Building, Landmark, Observation, Place, Road
+from core.database.models.geo import Building, Landmark, Observation, Place, PlaceRelation, Road
 from core.database.models.identity import (
     ConnectedAccount,
     Consent,
@@ -61,6 +61,7 @@ __all__ = [
     "AuditLog",
     # geo
     "Place",
+    "PlaceRelation",
     "Road",
     "Building",
     "Landmark",

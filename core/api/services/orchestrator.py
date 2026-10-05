@@ -917,6 +917,12 @@ class OrchestratorService:
         to the user-visible response. The task is still real persistence: any
         failure is logged and never presented as a successful memory write.
         """
+        # La conversation complète est déjà sauvegardée par le service de
+        # session. L'index sémantique sert à retrouver des faits utiles, pas à
+        # vectoriser chaque salutation ou acquiescement. Cela évite un appel
+        # embeddings externe pour ``salut`` et réduit la contention fournisseur.
+        if not self._should_index_memory(user_text=user_text, status=status):
+            return
         try:
             task = asyncio.create_task(
                 self._persist_memory_turn(
@@ -933,6 +939,32 @@ class OrchestratorService:
             return
         self._memory_tasks.add(task)
         task.add_done_callback(self._memory_tasks.discard)
+
+    @staticmethod
+    def _should_index_memory(*, user_text: str, status: str) -> bool:
+        """Décide si un tour mérite une recherche sémantique durable."""
+        normalized = " ".join(user_text.lower().split())
+        if not normalized:
+            return False
+        if status != "CONVERSATIONAL":
+            return True
+        if len(normalized) >= 80:
+            return True
+        return any(
+            marker in normalized
+            for marker in (
+                "souviens",
+                "rappelle",
+                "important",
+                "dossier",
+                "situation",
+                "problème",
+                "probleme",
+                "besoin",
+                "préférence",
+                "preference",
+            )
+        )
 
     async def _persist_memory_turn(
         self,

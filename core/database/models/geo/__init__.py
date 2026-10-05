@@ -92,3 +92,25 @@ class Observation(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     source: Mapped[str] = mapped_column(String(64), default="user", nullable=False)
 
     place: Mapped["Place | None"] = relationship(back_populates="observations")
+
+
+class PlaceRelation(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Relation vérifiée entre deux nœuds persistants du modèle territorial."""
+
+    __tablename__ = "place_relations"
+    __table_args__ = {"schema": SCHEMA_GEO}
+
+    source_place_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA_GEO}.places.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    target_place_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(f"{SCHEMA_GEO}.places.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    relation: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict, nullable=False)

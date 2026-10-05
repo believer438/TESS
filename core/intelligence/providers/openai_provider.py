@@ -21,6 +21,19 @@ _RATE_LIMIT_COOLDOWNS: dict[str, float] = {}
 _RATE_LIMIT_NOTICE_AT: dict[str, float] = {}
 
 
+def _failure_cooldown_seconds(status_code: int | None) -> float:
+    """Bound repeated waits when a provider is known to be unavailable."""
+    if status_code == 429:
+        return 60.0
+    if status_code in {401, 402, 403}:
+        # Credentials, billing and permission failures will not recover on a
+        # second request made milliseconds later.
+        return 30.0
+    if status_code is not None and status_code >= 500:
+        return 5.0
+    return 5.0
+
+
 class OpenAILLMProvider(LLMProvider):
     def __init__(
         self,
@@ -105,21 +118,20 @@ class OpenAILLMProvider(LLMProvider):
                     # The provider may return a non-JSON gateway error. Keep
                     # the safe status-only diagnostic in that case.
                     pass
-            if status_code == 429:
-                # Un 429 ne doit pas être relancé sur chaque étape du pipeline.
-                cooldown = 60.0
-                _RATE_LIMIT_COOLDOWNS[self._cooldown_key] = time.monotonic() + cooldown
-                notice_at = _RATE_LIMIT_NOTICE_AT.get(self._cooldown_key, 0.0)
-                if time.monotonic() >= notice_at:
-                    logger.warning(
-                        "%s limité par le fournisseur (%s) — cooldown de %.0fs",
-                        self._provider_name,
-                        reason,
-                        cooldown,
-                    )
-                    _RATE_LIMIT_NOTICE_AT[self._cooldown_key] = time.monotonic() + cooldown
-            else:
-                logger.warning("%s LLM indisponible — fallback heuristique actif", self._provider_name)
+            # A provider failure is shared by every cognitive facade. Without
+            # this breaker, intent, planning and dialogue each wait for the
+            # same dead provider before the gateway can answer.
+            cooldown = _failure_cooldown_seconds(status_code)
+            _RATE_LIMIT_COOLDOWNS[self._cooldown_key] = time.monotonic() + cooldown
+            notice_at = _RATE_LIMIT_NOTICE_AT.get(self._cooldown_key, 0.0)
+            if time.monotonic() >= notice_at:
+                logger.warning(
+                    "%s indisponible (%s) — cooldown de %.0fs",
+                    self._provider_name,
+                    reason,
+                    cooldown,
+                )
+                _RATE_LIMIT_NOTICE_AT[self._cooldown_key] = time.monotonic() + cooldown
             return await self._on_unavailable(
                 messages,
                 temperature=temperature,

@@ -19,6 +19,7 @@ from core.intelligence.factory import (
 )
 from core.intelligence.gateway import create_ai_gateway
 from core.intelligence.providers.llm_gateway import LLMGateway
+from core.intelligence.providers.openai_provider import _failure_cooldown_seconds
 from core.intelligence.base import LLMProvider
 from core.intelligence.types import LLMMessage, LLMResponse
 from core.intelligence.providers.heuristic import HeuristicLLMProvider
@@ -34,6 +35,12 @@ def heuristic_settings() -> AISettings:
 
 
 class TestProviderFactory:
+    def test_provider_failure_cooldowns_bound_repeated_waits(self) -> None:
+        assert _failure_cooldown_seconds(429) == 60.0
+        assert _failure_cooldown_seconds(402) == 30.0
+        assert _failure_cooldown_seconds(503) == 5.0
+        assert _failure_cooldown_seconds(None) == 5.0
+
     def test_groq_uses_openai_compatible_provider(self) -> None:
         settings = AISettings(
             ai_provider=AIProviderName.GROQ,

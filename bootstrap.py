@@ -339,7 +339,17 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
         knowledge_index=tess.orchestrator.memory.vector,
     )
     gatekeeper = AutonomyGatekeeper()
-    city = CityKnowledgeService()
+    from core.knowledge.local_graph import GomaLocalGraph
+
+    # Une base disponible est l'autorité du modèle territorial. Le seed local
+    # reste uniquement le mode dégradé/tests et ne doit pas masquer une base
+    # geo vide ou incomplète.
+    city = CityKnowledgeService(GomaLocalGraph(seed=not db_available))
+    if db_available:
+        try:
+            await city.hydrate_from_database(db_manager)
+        except Exception:
+            logger.warning("Chargement du modèle geo Supabase échoué", exc_info=True)
     channel_store = PostgresChannelMessageStore(db_manager) if db_available else None
     channel_ingress = ChannelIngressService(orchestrator, tess.event_bus, store=channel_store)
     iot_store = PostgresIoTReadingStore(db_manager) if db_available else None

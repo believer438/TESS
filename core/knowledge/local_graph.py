@@ -150,8 +150,8 @@ def _seed_goma_graph() -> tuple[list[GraphNode], list[GraphEdge]]:
 class GomaLocalGraph:
     """Graphe de connaissance locale — Goma (stub Phase 0)."""
 
-    def __init__(self) -> None:
-        nodes, edges = _seed_goma_graph()
+    def __init__(self, *, seed: bool = True) -> None:
+        nodes, edges = _seed_goma_graph() if seed else ([], [])
         self._nodes: dict[str, GraphNode] = {n.node_id: n for n in nodes}
         self._edges: list[GraphEdge] = edges
 
