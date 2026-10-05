@@ -117,6 +117,33 @@ class IntentClassifierLLM:
                     "conversation_answer": "Bonjour ! Je suis TESS. Comment puis-je vous aider ?",
                 },
             })
+        if local_router and (
+            capability_question
+            or informational_question
+            or informational_request
+        ):
+            # Pour une question explicative, le DialogueLLMAgent est déjà le
+            # cerveau chargé de formuler la réponse. Une classification Qwen
+            # séparée ne ferait que doubler l'appel sans ajouter de sécurité
+            # opérationnelle : le baseline local garde la voie générale et
+            # aucune action ne peut être autorisée par ce chemin.
+            return baseline.model_copy(update={
+                "intent_type": "general_query",
+                "classified_domain": "general",
+                "risk_level": RiskLevel.LOW,
+                "severity": IntentSeverity.INFO,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "action_requested": False,
+                "requested_action": None,
+                "metadata": {
+                    **baseline.metadata,
+                    "informational_question": informational_question,
+                    "informational_request": informational_request or capability_question,
+                    "action_not_requested": True,
+                    "single_cognitive_pass": True,
+                },
+            })
         try:
             # A greeting, a follow-up question or a pure informational turn
             # does not need the registry catalogue. Omitting it saves several

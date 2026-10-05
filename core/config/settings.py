@@ -187,7 +187,7 @@ class AISettings(BaseSettings):
     # Le Fast Router local doit échouer vite afin de ne jamais bloquer la
     # conversation derrière un fournisseur distant ou une requête lente.
     ollama_timeout_seconds: float = Field(
-        default=4.0,
+        default=8.0,
         validation_alias=AliasChoices(
             "TESS_OLLAMA_TIMEOUT_SECONDS", "OLLAMA_TIMEOUT_SECONDS", "ollama_timeout_seconds"
         ),
