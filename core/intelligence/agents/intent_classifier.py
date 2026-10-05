@@ -91,8 +91,7 @@ class IntentClassifierLLM:
                     domain=baseline.classified_domain,
                     query=resolved_text or text,
                 )
-            llm_result = await self._llm.complete_json(
-                [
+            messages = [
                     LLMMessage(
                         role=LLMRole.SYSTEM,
                         content=(
@@ -118,8 +117,16 @@ class IntentClassifierLLM:
                         ),
                     ),
                     LLMMessage(role=LLMRole.USER, content=resolved_text or text),
-                ],
-            )
+                ]
+            try:
+                llm_result = await self._llm.complete_json(messages, max_tokens=320)
+            except TypeError as exc:
+                # A few embedded test providers implement the older minimal
+                # signature. Keep them compatible without removing the
+                # production token budget from the real Gateway contract.
+                if "max_tokens" not in str(exc):
+                    raise
+                llm_result = await self._llm.complete_json(messages)
         except Exception as exc:
             logger.debug("IntentClassifierLLM — LLM indisponible: %s", exc)
             # Keep the safety constraints below even when the provider is
@@ -128,7 +135,7 @@ class IntentClassifierLLM:
 
         merged = (
             self._merge(baseline, llm_result.structured, llm_result.fallback)
-            if llm_result.structured
+            if llm_result is not None and llm_result.structured
             else baseline
         )
         # A structured response that says both ``general_query`` and
