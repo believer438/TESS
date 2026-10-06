@@ -111,11 +111,12 @@ async def _process_message(
         result.data["input_profile"] = input_profile.as_dict()
         budget_snapshot = result.data["llm_budget"]
         providers = budget_snapshot.get("providers") or []
+        model_calls = int(budget_snapshot.get("model_calls") or 0)
         route_kind = (
             "fast_path"
-            if fast_path
+            if fast_path and model_calls == 0
             else "deterministic_runtime"
-            if not budget_snapshot.get("model_calls")
+            if not model_calls
             else "local_model"
             if any(provider == "ollama" for provider in providers)
             else "external_model"
@@ -123,7 +124,9 @@ async def _process_message(
         result.data["routing"] = {
             "path": route_kind,
             "reason": (
-                "casual_conversation"
+                "short_context_candidate"
+                if fast_path and model_calls
+                else "casual_conversation"
                 if fast_path
                 else "runtime_catalog_or_rules"
                 if route_kind == "deterministic_runtime"
@@ -184,12 +187,15 @@ async def _process_message(
             "output_tokens": budget_snapshot.get("completion_tokens", 0),
             "latency_ms": result.data["timings_ms"].get("total", 0),
             "tool_calls": len(executions),
-            "status": "error" if intelligence.get("fallback") and not result.data.get("fast_path") else "success",
+            "status": "degraded" if intelligence.get("fallback") else "success",
             "estimated_cost": budget_snapshot.get("cost_usd", 0.0),
             "fallback_used": bool(intelligence.get("fallback")),
             "model_calls": budget_snapshot.get("model_calls", 0),
             "fast_path": bool(result.data.get("fast_path")),
         })
+    result.data["transport_status"] = (
+        "degraded" if intelligence.get("fallback") else "completed"
+    )
     return result
 
 
@@ -350,7 +356,7 @@ async def stream_chat_message(
         if not streamed_response:
             yield f"data: {json.dumps({'type': 'delta', 'delta': result.reply}, ensure_ascii=False)}\n\n"
         yield f"data: {json.dumps({'type': 'meta', 'session_id': result.session_id, 'mission_id': result.mission_id, 'mode': body.mode, 'alert_mode': body.alert_mode, 'analysis_mode': body.analysis_mode, 'long_thinking': body.long_thinking, 'llm_budget': (result.data or {}).get('llm_budget'), 'input_profile': (result.data or {}).get('input_profile'), 'timings_ms': (result.data or {}).get('timings_ms'), 'routing': (result.data or {}).get('routing'), 'fast_path': (result.data or {}).get('fast_path', False)}, ensure_ascii=False)}\n\n"
-        yield f"data: {json.dumps({'type': 'status', 'status': 'completed'}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'type': 'status', 'status': (result.data or {}).get('transport_status', 'completed')}, ensure_ascii=False)}\n\n"
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
