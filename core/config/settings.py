@@ -184,10 +184,11 @@ class AISettings(BaseSettings):
     # A chat turn must fail over quickly; waiting 30 seconds for one provider
     # makes even a greeting feel frozen when the provider is unavailable.
     ai_timeout_seconds: float = 8.0
-    # Le Fast Router local doit échouer vite afin de ne jamais bloquer la
-    # conversation derrière un fournisseur distant ou une requête lente.
+    # Qwen local doit pouvoir terminer son chargement à froid sur l'EC2 CPU.
+    # Cette limite concerne l'attente réseau, pas le budget de sortie ; une
+    # fois chargé, le modèle répond généralement bien plus vite.
     ollama_timeout_seconds: float = Field(
-        default=8.0,
+        default=12.0,
         validation_alias=AliasChoices(
             "TESS_OLLAMA_TIMEOUT_SECONDS", "OLLAMA_TIMEOUT_SECONDS", "ollama_timeout_seconds"
         ),
