@@ -178,10 +178,8 @@ class DialogueLLMAgent:
             or getattr(self._llm, "primary_provider_name", None) == "ollama"
         )
         if local_dialogue:
-            # Qwen3:0.6b est très efficace comme Fast Router mais dépense trop
-            # de temps à reproduire le contrat JSON complet du dialogue. Le
-            # contrôle reste dans l'orchestrateur; localement, le modèle ne
-            # produit que la formulation utilisateur.
+            # L'adaptateur local est conservé uniquement pour compatibilité
+            # technique; la production utilise le routage cloud configuré.
             compact_context = self._compact_context(context)
             outcome = compact_context.get("outcome", {})
             verified_results = outcome.get("verified_results") or {}

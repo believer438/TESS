@@ -57,7 +57,7 @@ class TestProviderFactory:
         settings = AISettings(
             ai_provider=AIProviderName.OLLAMA,
             ollama_base_url="http://127.0.0.1:11434",
-            ollama_model="qwen3:0.6b",
+            ollama_model="local-test-model",
         )
         provider = create_llm_provider(settings)
         assert provider.provider_name == "llm-gateway"

@@ -9,7 +9,7 @@ async def test_llm_metrics_are_bounded_and_aggregate_without_prompt_content() ->
     await store.record_llm_request({
         "request_id": "req-1",
         "user_id": "user-1",
-        "provider": "ollama",
+        "provider": "openrouter",
         "input_tokens": 12,
         "output_tokens": 4,
         "latency_ms": 100,

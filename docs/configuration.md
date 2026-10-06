@@ -100,8 +100,8 @@ Préfixe principal : `TESS_` (AI Gateway)
 
 | Variable | Défaut | Description |
 |----------|--------|-------------|
-| `TESS_AI_PROVIDER` | `heuristic` | Provider LLM : `heuristic`, `openai`, `groq`, `azure_openai`, `anthropic`, `ollama` |
-| `TESS_AI_ROUTER_PROVIDER` | provider principal | Provider réservé au routage rapide, par exemple `ollama` |
+| `TESS_AI_PROVIDER` | `heuristic` | Provider LLM : `heuristic`, `openai`, `groq`, `azure_openai`, `anthropic`, `ollama` (legacy) |
+| `TESS_AI_ROUTER_PROVIDER` | provider principal | Provider optionnel pour le routage rapide ; en production TESS utilise OpenRouter puis Groq |
 | `TESS_AI_API_KEY` | *(vide)* | Clé API cloud. Alias legacy : `AI_API_KEY` |
 | `TESS_AI_BASE_URL` | `https://api.openai.com/v1` | Endpoint compatible OpenAI (`https://api.groq.com/openai/v1` pour Groq) |
 | `TESS_AI_MODEL` | `gpt-4o-mini` | Modèle OpenAI chat |
@@ -114,7 +114,6 @@ Préfixe principal : `TESS_` (AI Gateway)
 | `TESS_AI_TIMEOUT_SECONDS` | `8` | Timeout HTTP providers; keep the normal chat path responsive |
 | `TESS_AI_MAX_TOKENS` | `384` | Tokens max par complétion; les tâches longues demandent leur budget explicitement |
 | `TESS_OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Endpoint natif local Ollama |
-| `TESS_OLLAMA_MODEL` | `qwen3:0.6b` | Petit modèle local recommandé pour ce serveur sans GPU |
 | `TESS_AI_TEMPERATURE` | `0.2` | Température LLM |
 | `TESS_VECTOR_BACKEND` | `memory` | Backend vectoriel : `memory`, `pgvector` |
 | `TESS_VECTOR_DIMENSION` | `1536` | Dimension des embeddings |

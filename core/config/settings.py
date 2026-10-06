@@ -184,9 +184,8 @@ class AISettings(BaseSettings):
     # A chat turn must fail over quickly; waiting 30 seconds for one provider
     # makes even a greeting feel frozen when the provider is unavailable.
     ai_timeout_seconds: float = 8.0
-    # Qwen local doit pouvoir terminer son chargement à froid sur l'EC2 CPU.
-    # Cette limite concerne l'attente réseau, pas le budget de sortie ; une
-    # fois chargé, le modèle répond généralement bien plus vite.
+    # Paramètre conservé pour compatibilité avec l'adaptateur local legacy.
+    # La configuration de production utilise OpenRouter puis Groq.
     ollama_timeout_seconds: float = Field(
         default=20.0,
         validation_alias=AliasChoices(
@@ -249,7 +248,7 @@ class AISettings(BaseSettings):
         validation_alias=AliasChoices("OLLAMA_BASE_URL", "TESS_OLLAMA_BASE_URL"),
     )
     ollama_model: str = Field(
-        default="qwen3:0.6b",
+        default="",
         validation_alias=AliasChoices("OLLAMA_MODEL", "TESS_OLLAMA_MODEL"),
     )
     ollama_context_tokens: int = Field(

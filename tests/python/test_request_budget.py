@@ -18,12 +18,12 @@ def test_request_budget_records_safe_usage_only() -> None:
     budget.record(
         LLMResponse(
             content="ok",
-            model="qwen3:0.6b",
-            provider="ollama",
+            model="test-cloud-model",
+            provider="openrouter",
             usage=LLMUsage(prompt_tokens=12, completion_tokens=4, total_tokens=16),
         )
     )
     snapshot = budget.snapshot()
-    assert snapshot["providers"] == ["ollama"]
-    assert snapshot["models"] == ["qwen3:0.6b"]
+    assert snapshot["providers"] == ["openrouter"]
+    assert snapshot["models"] == ["test-cloud-model"]
     assert snapshot["completion_tokens"] == 4

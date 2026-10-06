@@ -58,18 +58,15 @@ class OllamaLLMProvider(LLMProvider):
             "model": self._model,
             "messages": [{"role": item.role.value, "content": item.content} for item in messages],
             "stream": False,
-            # qwen3 peut consommer toute la sortie en raisonnement interne
-            # pour une salutation. TESS demande une réponse utile directement.
+            # Le mode de réflexion natif est désactivé pour garder le contrat
+            # de réponse court si l'adaptateur legacy est explicitement utilisé.
             "think": False,
-            # Évite de recharger Qwen sur chaque tour après une période courte
-            # d'inactivité; le temps de chargement à froid ne doit pas devenir
-            # une indisponibilité artificielle du dialogue.
+            # Garde le modèle local chargé quelques minutes si cet adaptateur
+            # legacy est explicitement activé.
             "keep_alive": "10m",
             "options": options,
         }
-        # qwen3:0.6b devient beaucoup plus lent avec le mode ``format=json``
-        # sur cette petite CPU. Le prompt demande déjà le schéma; TESS parse
-        # et valide la sortie avant de l'utiliser.
+        # Le prompt demande déjà le schéma; TESS parse et valide la sortie.
 
         async with httpx.AsyncClient(timeout=self._settings.ollama_timeout_seconds) as client:
             response = await client.post(f"{self._base_url}/api/chat", json=payload)

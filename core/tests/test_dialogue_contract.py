@@ -80,7 +80,7 @@ class LocalCapabilityModel:
         self.messages = messages
         return LLMResponse(
             content="Je peux répondre à tes questions et utiliser les capacités vérifiées.",
-            model="qwen3:0.6b",
+            model="local-test-model",
             provider="ollama",
         )
 
@@ -182,7 +182,7 @@ def test_capability_catalog_contains_contract_not_secrets() -> None:
 def test_self_knowledge_keeps_capability_and_outcome_separate() -> None:
     state = build_self_knowledge(
         provider="ollama",
-        model="qwen3:0.6b",
+        model="local-test-model",
         state="COMPLETED",
         catalog={"agents": [{"id": "support-agent", "status": "ONLINE"}]},
         expose_capabilities=True,
