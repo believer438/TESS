@@ -113,6 +113,16 @@ outils présents dans capabilities ; ne remplace pas cet inventaire par une
 promesse générique et n'invente aucune capacité.
 """
 
+_DIRECT_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS.
+Réponds directement au message de l'utilisateur, en français, avec une ou deux
+phrases naturelles et amicales. Ta réponse sera affichée telle quelle :
+n'écris ni JSON, ni consigne, ni exemple, ni commentaire sur le modèle, le
+prompt, le contexte, l'historique, les capacités ou l'orchestrateur. Ne répète
+pas une réponse précédente si le message a changé. N'invente aucun fait et ne
+prétends pas avoir exécuté une action. Si le message est vague, pose une
+question simple qui suit réellement ce que l'utilisateur vient de dire.
+"""
+
 
 class DialogueDecision(BaseModel):
     kind: str = "ANSWER"
@@ -177,6 +187,86 @@ class DialogueLLMAgent:
             getattr(self._llm, "provider_name", None) == "ollama"
             or getattr(self._llm, "primary_provider_name", None) == "ollama"
         )
+        outcome = context.get("outcome", {}) if isinstance(context, dict) else {}
+        if not isinstance(outcome, dict):
+            outcome = {}
+        safety_intake = context.get("dialogue_state") in {"safety_intake", "alert_intake"}
+
+        # Une conversation déjà reconnue comme telle ne doit pas payer le coût
+        # du contrat JSON complet. Le modèle reçoit seulement l'identité
+        # permanente, le message courant et un fragment de conversation utile.
+        # Les demandes opérationnelles, sensibles ou documentaires restent sur
+        # le contrat structuré contrôlé par l'orchestrateur.
+        direct_cloud_dialogue = (
+            not local_dialogue
+            and not safety_intake
+            and str(outcome.get("status", "")).upper() == "CONVERSATIONAL"
+            and not outcome.get("informational_request")
+            and not outcome.get("capability_question")
+            and not outcome.get("errors")
+            and not outcome.get("case")
+            and not any((outcome.get("verified_results") or {}).values())
+        )
+        if direct_cloud_dialogue:
+            recent = []
+            for item in (history or [])[-2:]:
+                role = "Utilisateur" if item.get("role") == "user" else "TESS"
+                content = str(item.get("content", "")).strip()[:280]
+                if content:
+                    recent.append(f"{role}: {content}")
+            direct_user = f"Message actuel de l'utilisateur : {text.strip()}"
+            if recent:
+                direct_user += "\nÉchange récent utile :\n" + "\n".join(recent)
+            try:
+                response = await self._llm.complete(
+                    [
+                        LLMMessage(role=LLMRole.SYSTEM, content=_DIRECT_DIALOGUE_SYSTEM_PROMPT),
+                        LLMMessage(role=LLMRole.USER, content=direct_user),
+                    ],
+                    temperature=0.2,
+                    max_tokens=48,
+                    json_mode=False,
+                )
+            except Exception as exc:
+                logger.warning("Dialogue direct indisponible: %s", exc)
+                return None
+            answer = response.content.strip()
+            previous_assistant = next(
+                (
+                    str(item.get("content", "")).strip()
+                    for item in reversed(history or [])
+                    if item.get("role") == "assistant" and str(item.get("content", "")).strip()
+                ),
+                "",
+            )
+            if not answer or response.fallback or self._needs_direct_repair(
+                answer, text, previous_assistant
+            ):
+                repair_user = (
+                    f"Message actuel : {text.strip()}\n"
+                    f"Réponse précédente invalide : {answer[:400]}\n"
+                    "Réécris uniquement la réponse finale naturelle adressée à l'utilisateur."
+                )
+                try:
+                    repaired = await self._llm.complete(
+                        [
+                            LLMMessage(role=LLMRole.SYSTEM, content=_DIRECT_DIALOGUE_SYSTEM_PROMPT),
+                            LLMMessage(role=LLMRole.USER, content=repair_user),
+                        ],
+                        temperature=0.2,
+                        max_tokens=48,
+                        json_mode=False,
+                    )
+                    if repaired.content.strip() and not repaired.fallback:
+                        answer = repaired.content.strip()
+                except Exception as exc:
+                    logger.warning("Reformulation directe indisponible: %s", exc)
+            if not answer or self._looks_meta(answer):
+                return None
+            if on_token is not None:
+                await on_token(answer)
+            return DialogueDecision(kind="ANSWER", intent="general_query", answer=answer)
+
         if local_dialogue:
             # L'adaptateur local est conservé uniquement pour compatibilité
             # technique; la production utilise le routage cloud configuré.
@@ -496,6 +586,36 @@ class DialogueLLMAgent:
                 }
             allowed["outcome"] = compact_outcome
         return allowed
+
+    @staticmethod
+    def _looks_meta(answer: str) -> bool:
+        normalized = " ".join(answer.casefold().split())
+        markers = (
+            "exemple de dialogue",
+            "voici le format",
+            "contexte système",
+            "contexte technique",
+            "le prompt",
+            "les consignes",
+            "en json",
+            "l'orchestrateur",
+            "l’ orchestrateur",
+        )
+        return any(marker in normalized for marker in markers)
+
+    @classmethod
+    def _needs_direct_repair(
+        cls,
+        answer: str,
+        message: str,
+        previous_assistant: str,
+    ) -> bool:
+        if cls._looks_meta(answer):
+            return True
+        if not previous_assistant:
+            return False
+        normalize = lambda value: " ".join(value.casefold().split())
+        return normalize(answer) == normalize(previous_assistant) and normalize(message) != normalize(answer)
 
     @staticmethod
     def _is_vague_safety_answer(answer: str) -> bool:

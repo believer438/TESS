@@ -91,6 +91,14 @@ class CatalogCaptureLLM:
     def __init__(self):
         self.messages = []
 
+    async def complete(self, messages, **kwargs):
+        self.messages = messages
+        return LLMResponse(
+            content="Je suis là. De quoi veux-tu parler ?",
+            model="test-model",
+            provider="openrouter",
+        )
+
     async def complete_json(self, messages, **kwargs):
         self.messages = messages
         return LLMResponse(
@@ -138,6 +146,23 @@ async def test_ordinary_external_dialogue_does_not_receive_full_capability_catal
     assert decision is not None
     assert '"capabilities": {}' in model.messages[1].content
     assert "emergency-agent" not in model.messages[1].content
+
+
+@pytest.mark.asyncio
+async def test_cloud_conversation_uses_one_small_plain_text_call() -> None:
+    model = CatalogCaptureLLM()
+    decision = await DialogueLLMAgent(model).decide(
+        "Eooo tu es là ?",
+        history=[
+            {"role": "user", "content": "salut"},
+            {"role": "assistant", "content": "Salut !"},
+        ],
+        context={"outcome": {"status": "CONVERSATIONAL"}},
+    )
+    assert decision is not None
+    assert decision.answer == "Je suis là. De quoi veux-tu parler ?"
+    assert "capabilities" not in model.messages[1].content
+    assert "JSON" not in model.messages[0].content
 
 
 @pytest.mark.asyncio
