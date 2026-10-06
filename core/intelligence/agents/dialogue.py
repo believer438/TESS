@@ -92,6 +92,9 @@ n'invente aucune préférence, aucun fait personnel ou besoin de l'utilisateur.
 Pour une situation sensible, reconnais le danger et pose une question
 concrète sur le lieu, le danger immédiat, les personnes exposées ou le besoin
 de documenter. Pour une question ordinaire, réponds naturellement.
+Si le contexte indique capability_question, décris uniquement les agents et
+outils présents dans capabilities ; ne remplace pas cet inventaire par une
+promesse générique et n'invente aucune capacité.
 """
 
 
@@ -186,7 +189,10 @@ class DialogueLLMAgent:
                     # jamais une réponse déjà rédigée par le backend. Il est
                     # omis pour une conversation ordinaire afin de ne pas
                     # faire lire des centaines de tokens au petit modèle.
-                    "capabilities": capabilities or {} if needs_capability_context else {},
+                    "capabilities": (
+                        self._compact_local_capabilities(capabilities or {})
+                        if needs_capability_context else {}
+                    ),
                 },
                 ensure_ascii=False,
                 default=str,
@@ -444,6 +450,27 @@ class DialogueLLMAgent:
                 + " ".join(questions)
             ),
         )
+
+    @staticmethod
+    def _compact_local_capabilities(capabilities: dict[str, Any]) -> dict[str, Any]:
+        """Pass only decision-relevant catalog fields to the small local model."""
+        if not isinstance(capabilities, dict):
+            return {}
+        compact: dict[str, Any] = {}
+        for section in ("agents", "tools", "workflows"):
+            items = capabilities.get(section)
+            if not isinstance(items, list):
+                continue
+            compact[section] = [
+                {
+                    key: str(item.get(key))[:180]
+                    for key in ("id", "name", "description", "domain", "supported_domains")
+                    if item.get(key) not in (None, "", [])
+                }
+                for item in items[:8]
+                if isinstance(item, dict)
+            ]
+        return compact
 
 
 __all__ = ["DialogueDecision", "DialogueLLMAgent"]
