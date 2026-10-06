@@ -6,6 +6,7 @@ import pytest
 
 from core.intelligence.agents.dialogue import DialogueLLMAgent
 from core.intelligence.capabilities import build_capability_catalog, compact_capability_catalog
+from core.intelligence.self_knowledge import build_self_knowledge
 from core.intelligence.types import LLMResponse
 
 
@@ -172,6 +173,21 @@ def test_capability_catalog_contains_contract_not_secrets() -> None:
     assert catalog["rules"]["llm_may_not_execute_tools"] is True
     assert catalog["rules"]["llm_may_not_claim_success_without_verified_result"] is True
     assert "api_key" not in str(catalog).lower()
+
+
+def test_self_knowledge_keeps_capability_and_outcome_separate() -> None:
+    state = build_self_knowledge(
+        provider="ollama",
+        model="qwen3:0.6b",
+        state="COMPLETED",
+        catalog={"agents": [{"id": "support-agent", "status": "ONLINE"}]},
+        expose_capabilities=True,
+        execution_results=[{"agent_id": "support-agent", "success": True}],
+    )
+    assert state["IDENTITY"]["name"] == "TESS"
+    assert state["CAPABILITIES"][0]["id"] == "support-agent"
+    assert state["VERIFIED_OUTCOME"]["execution_results"][0]["success"] is True
+    assert state["UNKNOWN"] == []
 
 
 def test_capability_catalog_ranks_relevant_registry_entries_without_dispatching() -> None:

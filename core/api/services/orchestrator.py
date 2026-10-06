@@ -30,6 +30,7 @@ from core.intelligence.agents.dialogue import DialogueLLMAgent
 from core.intelligence.base import LLMProvider
 from core.intelligence.capabilities import build_capability_catalog
 from core.intelligence.capabilities import compact_capability_catalog
+from core.intelligence.self_knowledge import build_self_knowledge
 from core.intent.engine import IntentEngine
 from core.mission.models import CreateMissionInput
 from core.mission.system import infer_mission_type
@@ -747,6 +748,27 @@ class OrchestratorService:
                 connect_service=self._connect_service,
                 user_id=user.user_id,
             ), domain=result.intent.classified_domain, query=text)
+            last_response = getattr(self._llm_provider, "last_response", None)
+            missing_information = (
+                (dialogue_case or {}).get("collected", {}).get("missing_information", [])
+                if isinstance(dialogue_case, dict)
+                else []
+            )
+            self_knowledge = build_self_knowledge(
+                provider=getattr(last_response, "provider", None) or self._dialogue_llm.provider_name,
+                model=getattr(last_response, "model", None),
+                state=status,
+                catalog=catalog,
+                expose_capabilities=bool(capability_question or informational_request),
+                verified_results={
+                    "products": commerce_results,
+                    "local_places": local_places,
+                    "reminders": reminder_results,
+                    "follow_ups": follow_up_results,
+                },
+                execution_results=execution_results,
+                unknown=list(execution_errors) + list(missing_information),
+            )
             decision = await self._dialogue_llm.decide(
                 text,
                 history=data["request_context"].get("conversation_history", []),
@@ -796,6 +818,7 @@ class OrchestratorService:
                         "relevant_memory": relevant_memory,
                         "knowledge_gate": knowledge_gate.as_context(),
                         "authoritative_runtime": data.get("authoritative_runtime", []),
+                        "self_knowledge": self_knowledge,
                         "ecosystem_registry": ecosystem_context,
                         "coordination_response": data["request_context"].get("coordination_response"),
                         "external_action_executed": bool(

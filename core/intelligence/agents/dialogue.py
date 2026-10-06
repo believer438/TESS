@@ -26,6 +26,9 @@ Le champ outcome du contexte est l'état vérifié faisant foi. Rédige toi-mêm
 toute réponse destinée à l'utilisateur : salutation, clarification, résultat,
 indisponibilité ou demande de confirmation. N'utilise pas de phrase métier
 préfabriquée et ne complète jamais un résultat absent.
+Dans outcome.self_knowledge, distingue IDENTITY, CAPABILITIES, AVAILABLE_NOW,
+STATE, VERIFIED_OUTCOME et UNKNOWN. N'affirme comme réalisé que ce qui figure
+dans VERIFIED_OUTCOME; traite UNKNOWN comme une information non établie.
 Pour une salutation ou une conversation légère sans demande d'action, reste
 dans le dialogue : réponds naturellement, avec kind=ANSWER, sans mission,
 sans agent et sans message d'indisponibilité de capacité. Ne transforme pas
@@ -453,6 +456,16 @@ class DialogueLLMAgent:
                     key: value
                     for key, value in verified.items()
                     if value
+                }
+            self_knowledge = outcome.get("self_knowledge")
+            if isinstance(self_knowledge, dict):
+                compact_outcome["self_knowledge"] = {
+                    key: self_knowledge.get(key)
+                    for key in (
+                        "IDENTITY", "CAPABILITIES", "AVAILABLE_NOW", "STATE",
+                        "VERIFIED_OUTCOME", "UNKNOWN",
+                    )
+                    if key in self_knowledge
                 }
             memory = outcome.get("relevant_memory")
             if isinstance(memory, list) and not safety_intake:
