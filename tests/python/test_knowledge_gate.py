@@ -7,6 +7,8 @@ def test_technical_question_requires_grounding():
 
 def test_unrelated_chat_is_not_gated():
     assert not requires_grounding("Bonjour, comment vas-tu ?")
+    assert not requires_grounding("Qui es-tu, TESS ?")
+    assert not requires_grounding("Comment vous allez, TESS ?")
 
 
 def test_general_capability_question_is_not_technical_grounding():

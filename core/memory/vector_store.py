@@ -17,6 +17,8 @@ from sqlalchemy import text
 from core.database import db_manager
 from core.intelligence.config import VectorBackend, get_ai_settings
 from core.intelligence.factory import create_embedding_provider
+from core.intelligence.factory import create_reranker
+from core.intelligence.types import RerankCandidate
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +75,7 @@ class InMemoryVectorStore(VectorStore):
     def __init__(self) -> None:
         self._items: dict[str, _StoredVector] = {}
         self._embedder = create_embedding_provider()
+        self._reranker = create_reranker()
 
     async def upsert(self, document: VectorDocument) -> str:
         embedding = await self._embedder.embed(document.content)
@@ -104,7 +107,7 @@ class InMemoryVectorStore(VectorStore):
                 )
 
         scored.sort(key=lambda r: r.score, reverse=True)
-        return scored[:top_k]
+        return await _rerank_results(self._reranker, query, scored, top_k=top_k)
 
     async def delete(self, document_id: str) -> bool:
         if document_id in self._items:
@@ -133,6 +136,7 @@ class PgVectorStore(VectorStore):
         self._table = f"core.{table_name}"
         self._dimension = dimension or get_ai_settings().vector_dimension
         self._embedder = create_embedding_provider()
+        self._reranker = create_reranker()
         self._ready = False
 
     async def _ensure_ready(self) -> None:
@@ -233,7 +237,7 @@ class PgVectorStore(VectorStore):
                     params,
                 )
             ).mappings().all()
-        return [
+        results = [
             VectorSearchResult(
                 document=VectorDocument(
                     id=str(row["id"]),
@@ -251,6 +255,7 @@ class PgVectorStore(VectorStore):
             )
             for row in rows
         ]
+        return await _rerank_results(self._reranker, query, results, top_k=top_k)
 
     async def delete(self, document_id: str) -> bool:
         await self._ensure_ready()
@@ -285,6 +290,24 @@ def _vector_literal(vector: list[float]) -> str:
     if not vector or any(not math.isfinite(float(value)) for value in vector):
         raise ValueError("Embedding vide ou non fini")
     return "[" + ",".join(format(float(value), ".9g") for value in vector) + "]"
+
+
+async def _rerank_results(reranker: Any, query: str, results: list[VectorSearchResult], *, top_k: int) -> list[VectorSearchResult]:
+    candidates = [
+        RerankCandidate(
+            candidate_id=result.document.id,
+            content=result.document.content[:4000],
+            score=result.score,
+        )
+        for result in results[:max(top_k * 4, 20)]
+    ]
+    ranked = await reranker.rerank(query, candidates, top_k=top_k)
+    by_id = {result.document.id: result for result in results}
+    return [
+        by_id[item.candidate_id].model_copy(update={"score": item.score})
+        for item in ranked
+        if item.candidate_id in by_id
+    ]
 
 
 def _cosine_distance(a: list[float], b: list[float]) -> float:

@@ -16,6 +16,7 @@ from core.intelligence.base import (
     EmbeddingProvider,
     IntelligenceCapabilities,
     LLMProvider,
+    RerankerProvider,
     STTProvider,
     TTSProvider,
 )
@@ -23,6 +24,7 @@ from core.intelligence.config import AIProviderName, AISettings, VectorBackend, 
 from core.intelligence.factory import (
     create_embedding_provider,
     create_llm_provider,
+    create_reranker,
     create_stt_provider,
     create_tts_provider,
     get_intelligence_capabilities,
@@ -30,6 +32,8 @@ from core.intelligence.factory import (
 from core.intelligence.gateway import AIGateway, create_ai_gateway
 from core.intelligence.types import (
     EmbeddingResult,
+    RerankCandidate,
+    RerankResult,
     LLMCallMetrics,
     LLMMessage,
     LLMResponse,
@@ -46,6 +50,9 @@ __all__ = [
     "AISettings",
     "EmbeddingProvider",
     "EmbeddingResult",
+    "RerankerProvider",
+    "RerankCandidate",
+    "RerankResult",
     "IntentClassifierLLM",
     "IntelligenceCapabilities",
     "LLMMessage",
@@ -67,6 +74,7 @@ __all__ = [
     "create_ai_gateway",
     "create_embedding_provider",
     "create_llm_provider",
+    "create_reranker",
     "create_stt_provider",
     "create_tts_provider",
     "get_ai_settings",

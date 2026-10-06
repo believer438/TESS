@@ -21,6 +21,7 @@ from core.intelligence.providers.azure_openai_provider import (
 from core.intelligence.providers.heuristic import (
     HeuristicEmbeddingProvider,
     HeuristicLLMProvider,
+    HeuristicReranker,
     StubSTTProvider,
     StubTTSProvider,
 )
@@ -107,6 +108,11 @@ def create_embedding_provider(settings: AISettings | None = None) -> EmbeddingPr
         # embeddings; ne lançons pas un appel réseau supplémentaire.
         return HeuristicEmbeddingProvider(cfg.vector_dimension)
     return HeuristicEmbeddingProvider(cfg.vector_dimension)
+
+
+def create_reranker(settings: AISettings | None = None):
+    """Create the cheapest safe reranker; model-backed variants are pluggable."""
+    return HeuristicReranker()
 
 
 def create_stt_provider() -> STTProvider:

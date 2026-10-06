@@ -303,6 +303,9 @@ class OrchestratorService:
                 if self._ecosystem is not None
                 else {"registry_available": False}
             )
+        # A social turn must never inherit a technical knowledge record just
+        # because the vector store found a semantically similar document.
+        # Grounding is reserved for an explicit technical/runtime question.
         knowledge_gate = assess_grounding(text, relevant_memory)
         merged_context = {
             **(tess_ctx.model_dump(mode="json") if tess_ctx else {}),

@@ -67,6 +67,18 @@ class EmbeddingResult(BaseModel):
     fallback: bool = False
 
 
+class RerankCandidate(BaseModel):
+    candidate_id: str
+    content: str
+    score: float = 0.0
+
+
+class RerankResult(BaseModel):
+    candidate_id: str
+    score: float
+    original_score: float = 0.0
+
+
 class TranscriptionResult(BaseModel):
     text: str
     language: str | None = None

@@ -83,6 +83,9 @@ ne déduis jamais un rôle ou un territoire qui n'est pas établi dans le contex
 _LOCAL_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS, un assistant prudent.
 Réponds directement en français en 1 à 4 phrases. Tu ne déclenches aucune
 action et tu ne prétends jamais avoir contacté quelqu'un ou terminé une tâche.
+Pour une salutation, une question de politesse ou une remarque sur TESS,
+réponds naturellement à la phrase reçue. Ne parle ni de base canonique,
+ni de contexte technique, ni d'autorisation, ni d'indisponibilité.
 Pour une situation sensible, reconnais le danger et pose une question
 concrète sur le lieu, le danger immédiat, les personnes exposées ou le besoin
 de documenter. Pour une question ordinaire, réponds naturellement.
@@ -154,21 +157,18 @@ class DialogueLLMAgent:
             # contrôle reste dans l'orchestrateur; localement, le modèle ne
             # produit que la formulation utilisateur.
             compact_context = self._compact_context(context)
-            if compact_context.get("outcome", {}).get("capability_question"):
-                return DialogueDecision(
-                    kind="CAPABILITY_QUESTION",
-                    intent="capability_question",
-                    answer=self._capability_answer(capabilities or {}),
-                )
             local_payload = json.dumps(
                 {
                     "message": text,
                     "state": compact_context.get("dialogue_state"),
                     "outcome": compact_context.get("outcome", {}),
+                    # Le catalogue vérifié est une donnée d'entrée du cerveau,
+                    # jamais une réponse déjà rédigée par le backend.
+                    "capabilities": capabilities or {},
                 },
                 ensure_ascii=False,
                 default=str,
-            )[:3600]
+            )[:6000]
             local_messages = [
                 LLMMessage(role=LLMRole.SYSTEM, content=_LOCAL_DIALOGUE_SYSTEM_PROMPT),
                 LLMMessage(role=LLMRole.USER, content=local_payload),
@@ -369,32 +369,6 @@ class DialogueLLMAgent:
                 }
             allowed["outcome"] = compact_outcome
         return allowed
-
-    @staticmethod
-    def _capability_answer(capabilities: dict[str, Any]) -> str:
-        """Describe the verified runtime inventory without spending an LLM call."""
-        agents = capabilities.get("agents") if isinstance(capabilities, dict) else []
-        tools = capabilities.get("tools") if isinstance(capabilities, dict) else []
-        agent_names = [
-            str(item.get("name") or item.get("id"))
-            for item in (agents or [])[:5]
-            if isinstance(item, dict) and (item.get("name") or item.get("id"))
-        ]
-        tool_names = [
-            str(item.get("name") or item.get("id"))
-            for item in (tools or [])[:5]
-            if isinstance(item, dict) and (item.get("name") or item.get("id"))
-        ]
-        parts = [
-            "Je peux répondre à tes questions, expliquer ou analyser une situation, "
-            "et utiliser les capacités enregistrées lorsque c’est nécessaire et autorisé."
-        ]
-        if agent_names:
-            parts.append(f"Agents disponibles : {', '.join(agent_names)}.")
-        if tool_names:
-            parts.append(f"Outils déclarés : {', '.join(tool_names)}.")
-        parts.append("Je ne lance pas d’action sensible sans vérification et confirmation explicite.")
-        return " ".join(parts)
 
     @staticmethod
     def _is_vague_safety_answer(answer: str) -> bool:

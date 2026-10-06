@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 import re
 from typing import Any
 
+from core.intelligence.preprocessor import is_casual_conversation
+
 
 _GROUNDING_MARKERS = (
     "quel modèle", "quel modele", "quelle version", "quel port", "endpoint",
@@ -61,6 +63,11 @@ def requires_grounding(text: str) -> bool:
     """Return whether the message asks for TESS-owned technical knowledge."""
     normalized = " ".join(text.casefold().split())
     if not normalized:
+        return False
+    # L'identité conversationnelle et les formules de politesse sont traitées
+    # par le modèle de dialogue. Elles ne doivent jamais déclencher une
+    # recherche documentaire ni une réponse brute issue de la base.
+    if is_casual_conversation(normalized):
         return False
     for marker in _GROUNDING_MARKERS:
         if " .* " in marker:

@@ -12,6 +12,8 @@ from core.intelligence.types import (
     LLMMessage,
     LLMResponse,
     LLMStreamChunk,
+    RerankCandidate,
+    RerankResult,
     SpeechSynthesisResult,
     TranscriptionResult,
 )
@@ -88,6 +90,25 @@ class EmbeddingProvider(ABC):
 
     async def embed_batch(self, texts: list[str]) -> list[EmbeddingResult]:
         return [await self.embed(text) for text in texts]
+
+
+class RerankerProvider(ABC):
+    """Contrat de reranking après la recherche vectorielle."""
+
+    @property
+    @abstractmethod
+    def provider_name(self) -> str:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def rerank(
+        self,
+        query: str,
+        candidates: list[RerankCandidate],
+        *,
+        top_k: int = 5,
+    ) -> list[RerankResult]:
+        raise NotImplementedError
 
 
 class STTProvider(ABC):

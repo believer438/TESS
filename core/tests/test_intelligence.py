@@ -242,7 +242,24 @@ class TestIntentClassifierLLM:
 
         result = await IntentClassifierLLM(llm=LocalRouter()).classify("salut")
         assert result.metadata.get("fast_path") == "casual_conversation"
-        assert result.metadata.get("conversation_answer")
+        assert "conversation_answer" not in result.metadata
+
+    @pytest.mark.asyncio
+    async def test_social_variants_stay_in_conversation_without_technical_context(self) -> None:
+        class LocalRouter:
+            provider_name = "llm-gateway"
+            primary_provider_name = "ollama"
+
+            async def complete_json(self, messages, **kwargs):
+                raise AssertionError("une conversation sociale ne doit pas être classée comme action")
+
+        classifier = IntentClassifierLLM(llm=LocalRouter())
+        for text in ("comment vous allez tess", "comment allez vous", "ce quoi ton probleme toi"):
+            result = await classifier.classify(text)
+            assert result.intent_type == "general_query"
+            assert result.classified_domain == "general"
+            assert result.action_requested is False
+            assert "conversation_answer" not in result.metadata
 
     @pytest.mark.asyncio
     async def test_novel_non_keyword_situation_reaches_llm(self) -> None:

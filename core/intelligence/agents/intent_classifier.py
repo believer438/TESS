@@ -116,7 +116,6 @@ class IntentClassifierLLM:
                     "conversation_only": True,
                     "action_not_requested": True,
                     "fast_path": "casual_conversation",
-                    "conversation_answer": "Bonjour ! Je suis TESS. Comment puis-je vous aider ?",
                 },
             })
         if local_router and (
@@ -258,13 +257,6 @@ class IntentClassifierLLM:
                 "conversation_only": True,
                 "action_not_requested": True,
             }
-            # Qwen3:0.6b peut respecter la classification tout en omettant la
-            # phrase de sortie. Une salutation ne doit alors jamais déclencher
-            # une seconde requête cloud : c'est le Fast Path public et borné.
-            if local_router and not conversation_metadata.get("conversation_answer"):
-                conversation_metadata["conversation_answer"] = (
-                    "Bonjour ! Je suis TESS. Comment puis-je vous aider ?"
-                )
             merged = merged.model_copy(update={
                 "intent_type": "general_query",
                 "classified_domain": "general",

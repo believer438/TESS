@@ -64,12 +64,20 @@ class VagueSafetyLLM(StructuredLLM):
         )
 
 
-class LocalMustNotBeCalled:
+class LocalCapabilityModel:
     provider_name = "llm-gateway"
     primary_provider_name = "ollama"
 
-    async def complete(self, *args, **kwargs):
-        raise AssertionError("la liste des capacités ne doit pas appeler Qwen")
+    def __init__(self):
+        self.messages = []
+
+    async def complete(self, messages, **kwargs):
+        self.messages = messages
+        return LLMResponse(
+            content="Je peux répondre à tes questions et utiliser les capacités vérifiées.",
+            model="qwen3:0.6b",
+            provider="ollama",
+        )
 
 
 @pytest.mark.asyncio
@@ -84,15 +92,16 @@ async def test_dialogue_model_can_never_authorize_execution() -> None:
 
 
 @pytest.mark.asyncio
-async def test_local_capability_inventory_uses_verified_catalog_without_llm_call() -> None:
-    decision = await DialogueLLMAgent(LocalMustNotBeCalled()).decide(
+async def test_local_capability_inventory_is_formulated_by_the_model() -> None:
+    model = LocalCapabilityModel()
+    decision = await DialogueLLMAgent(model).decide(
         "Qu'est-ce que tu peux faire ?",
         context={"outcome": {"capability_question": True}},
         capabilities={"agents": [{"id": "support-agent"}], "tools": []},
     )
     assert decision is not None
-    assert decision.kind == "CAPABILITY_QUESTION"
-    assert "support-agent" in decision.answer
+    assert decision.kind == "ANSWER"
+    assert "support-agent" in model.messages[1].content
 
 
 @pytest.mark.asyncio

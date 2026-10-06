@@ -7,11 +7,12 @@ from core.intelligence.agents.planning import PlanningLLMAgent
 from core.intelligence.agents.reasoning import ReasoningLLMAgent
 from core.intelligence.agents.translation import TranslationLLMAgent
 from core.intelligence.agents.vision import VisionAgent
-from core.intelligence.base import EmbeddingProvider, IntelligenceCapabilities, LLMProvider
+from core.intelligence.base import EmbeddingProvider, IntelligenceCapabilities, LLMProvider, RerankerProvider
 from core.intelligence.config import AISettings, get_ai_settings
 from core.intelligence.factory import (
     create_embedding_provider,
     create_llm_provider,
+    create_reranker,
     get_intelligence_capabilities,
 )
 
@@ -27,10 +28,12 @@ class AIGateway:
         settings: AISettings | None = None,
         llm: LLMProvider | None = None,
         embeddings: EmbeddingProvider | None = None,
+        reranker: RerankerProvider | None = None,
     ) -> None:
         self.settings = settings or get_ai_settings()
         self.llm = llm or create_llm_provider(self.settings)
         self.embeddings = embeddings or create_embedding_provider(self.settings)
+        self.reranker = reranker or create_reranker(self.settings)
         self.intent_classifier = IntentClassifierLLM(llm=self.llm)
         self.reasoning = ReasoningLLMAgent(llm=self.llm)
         self.planning = PlanningLLMAgent(llm=self.llm)

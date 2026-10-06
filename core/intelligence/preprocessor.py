@@ -79,11 +79,15 @@ def is_casual_conversation(text: str) -> bool:
     normalized = re.sub(r"\s+", " ", normalized).strip()
     return bool(re.fullmatch(
         r"(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
-        r"comment ca va|ça va|ca va|comment vas[- ]tu|comment allez[- ]vous|"
-        r"tu vas bien|qui es[- ]tu)"
+        r"comment ca va|ça va|ca va|comment vas[- ]tu|comment tu vas|"
+        r"comment vous allez|comment allez[- ]vous|tu vas bien|vous allez bien|"
+        r"qui es[- ]tu|c'est quoi ton problème(?: toi)?|c est quoi ton probleme(?: toi)?|"
+        r"ce quoi ton problème(?: toi)?|ce quoi ton probleme(?: toi)?)"
         r"(?:[\s,]+(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
-        r"comment ca va|ça va|ca va|comment vas[- ]tu|comment allez[- ]vous|"
-        r"tu vas bien|qui es[- ]tu))*\s*[?!.]*",
+        r"comment ca va|ça va|ca va|comment vas[- ]tu|comment tu vas|"
+        r"comment vous allez|comment allez[- ]vous|tu vas bien|vous allez bien|"
+        r"qui es[- ]tu|c'est quoi ton problème(?: toi)?|c est quoi ton probleme(?: toi)?|"
+        r"ce quoi ton problème(?: toi)?|ce quoi ton probleme(?: toi)?))*\s*[?!.]*",
         normalized,
     ))
 

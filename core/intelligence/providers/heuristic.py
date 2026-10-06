@@ -8,12 +8,14 @@ import math
 import re
 from typing import Any
 
-from core.intelligence.base import EmbeddingProvider, LLMProvider, STTProvider, TTSProvider
+from core.intelligence.base import EmbeddingProvider, LLMProvider, RerankerProvider, STTProvider, TTSProvider
 from core.intelligence.types import (
     EmbeddingResult,
     LLMMessage,
     LLMResponse,
     LLMRole,
+    RerankCandidate,
+    RerankResult,
     SpeechSynthesisResult,
     TranscriptionResult,
 )
@@ -64,6 +66,38 @@ class HeuristicEmbeddingProvider(EmbeddingProvider):
             provider=self.provider_name,
             fallback=True,
         )
+
+
+class HeuristicReranker(RerankerProvider):
+    """Reranking local sans modèle : lexical + score vectoriel initial."""
+
+    @property
+    def provider_name(self) -> str:
+        return "heuristic-reranker"
+
+    async def rerank(
+        self,
+        query: str,
+        candidates: list[RerankCandidate],
+        *,
+        top_k: int = 5,
+    ) -> list[RerankResult]:
+        query_terms = {
+            term for term in re.findall(r"[\wÀ-ÿ]+", query.casefold())
+            if len(term) >= 3
+        }
+        ranked: list[RerankResult] = []
+        for candidate in candidates:
+            content_terms = set(re.findall(r"[\wÀ-ÿ]+", candidate.content.casefold()))
+            lexical = len(query_terms & content_terms) / max(1, len(query_terms))
+            score = min(1.0, (0.7 * lexical) + (0.3 * max(0.0, candidate.score)))
+            ranked.append(RerankResult(
+                candidate_id=candidate.candidate_id,
+                score=score,
+                original_score=candidate.score,
+            ))
+        ranked.sort(key=lambda item: item.score, reverse=True)
+        return ranked[:max(1, top_k)]
 
 
 class StubSTTProvider(STTProvider):
