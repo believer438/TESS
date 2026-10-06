@@ -169,7 +169,6 @@ class DialogueLLMAgent:
                 outcome.get("capability_question")
                 or outcome.get("informational_request")
                 or any(verified_results.values())
-                or compact_context.get("dialogue_state")
             )
             recent_history = [
                 {
