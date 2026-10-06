@@ -463,11 +463,11 @@ class DialogueLLMAgent:
                 continue
             compact[section] = [
                 {
-                    key: str(item.get(key))[:180]
-                    for key in ("id", "name", "description", "domain", "supported_domains")
+                    key: str(item.get(key))[:100]
+                    for key in ("id", "name", "domain", "supported_domains")
                     if item.get(key) not in (None, "", [])
                 }
-                for item in items[:8]
+                for item in items[:4]
                 if isinstance(item, dict)
             ]
         return compact
