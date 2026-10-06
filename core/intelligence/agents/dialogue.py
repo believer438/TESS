@@ -337,7 +337,10 @@ class DialogueLLMAgent:
                     LLMMessage(role=LLMRole.USER, content=json.dumps(payload, ensure_ascii=False, default=str)),
                 ],
                 temperature=0.0,
-                max_tokens=320,
+                # Une décision courte suffit; demander 320 tokens provoque
+                # des 402 chez les crédits OpenRouter faibles, même lorsque
+                # la réponse réelle ne fait que quelques dizaines de tokens.
+                max_tokens=96,
             )
         except Exception as exc:
             logger.warning("Dialogue LLM indisponible: %s", exc)
@@ -389,7 +392,7 @@ class DialogueLLMAgent:
                         ),
                     ],
                     temperature=0.0,
-                        max_tokens=320,
+                        max_tokens=96,
                 )
                 if repaired.fallback or not repaired.structured:
                     if safety_intake:

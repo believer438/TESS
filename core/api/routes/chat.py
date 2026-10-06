@@ -68,16 +68,18 @@ async def _process_message(
             )
         except (PermissionError, ValueError):
             logger.exception("Réclamation de l'historique invité refusée")
-    # Fast Path : une salutation ne dépend ni de l'historique ni d'une mémoire
-    # distante. Cela évite une lecture réseau avant la réponse immédiate.
+    # Une première salutation ne dépend ni de l'historique ni d'une mémoire
+    # distante. Dès qu'une session contient déjà des tours, même une phrase
+    # sociale peut être un suivi (« pourquoi ? », « alors ? ») : on récupère
+    # uniquement les derniers tours, jamais toute la conversation.
     fast_path = is_casual_conversation(text)
-    if conversations is not None and not fast_path:
+    if conversations is not None:
         try:
             conversation_history, conversation_summary = await conversations.context_for_user(
                 resolved_user.user_id,
                 session_id,
-                recent_turns=6,
-                summary_chars=1800,
+                recent_turns=4 if fast_path else 6,
+                summary_chars=800 if fast_path else 1800,
                 query=text,
             )
         except (PermissionError, ValueError):

@@ -61,6 +61,10 @@ class OllamaLLMProvider(LLMProvider):
             # qwen3 peut consommer toute la sortie en raisonnement interne
             # pour une salutation. TESS demande une réponse utile directement.
             "think": False,
+            # Évite de recharger Qwen sur chaque tour après une période courte
+            # d'inactivité; le temps de chargement à froid ne doit pas devenir
+            # une indisponibilité artificielle du dialogue.
+            "keep_alive": "10m",
             "options": options,
         }
         # qwen3:0.6b devient beaucoup plus lent avec le mode ``format=json``
@@ -120,6 +124,7 @@ class OllamaLLMProvider(LLMProvider):
             "messages": [{"role": item.role.value, "content": item.content} for item in messages],
             "stream": True,
             "think": False,
+            "keep_alive": "10m",
             "options": options,
         }
         async with httpx.AsyncClient(timeout=self._settings.ollama_timeout_seconds) as client:

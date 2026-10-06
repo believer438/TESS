@@ -229,7 +229,7 @@ class IntentClassifierLLM:
             try:
                 llm_result = await self._llm.complete_json(
                     messages,
-                    max_tokens=48 if local_router else (160 if conversation_only else 320),
+                    max_tokens=48 if local_router else (96 if conversation_only else 128),
                 )
             except TypeError as exc:
                 # A few embedded test providers implement the older minimal

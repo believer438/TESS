@@ -781,12 +781,9 @@ class OrchestratorService:
                     "dialogue_state": dialogue_state,
                     "conversation_summary": data["request_context"].get("conversation_summary", ""),
                     "history_dependent": data["request_context"].get("history_dependent", False),
-                    # Le classifieur peut conserver des champs de compatibilité
-                    # pour les anciens rapports, mais ils ne sont jamais une
-                    # réponse utilisateur. Même une salutation ou une
-                    # clarification repasse par le modèle conversationnel afin
-                    # que le cerveau de TESS comprenne et formule la réponse.
-                    # L'orchestrateur ne fait que transmettre l'état vérifié.
+                    # Les champs de compatibilité du classifieur ne sont
+                    # jamais une réponse utilisateur. Chaque tour passe par
+                    # le cerveau conversationnel, qui reçoit l'état vérifié.
                     "_precomputed_answer": None,
                     "outcome": {
                         "status": status,

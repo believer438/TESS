@@ -265,6 +265,23 @@ async def test_concrete_classifier_clarification_does_not_trigger_second_llm_cal
 
 
 @pytest.mark.asyncio
+async def test_precomputed_conversation_answer_avoids_second_llm_call() -> None:
+    class MustNotBeCalled(StructuredLLM):
+        async def complete_json(self, messages, **kwargs):
+            raise AssertionError("une réponse conversationnelle validée ne doit pas doubler l'appel")
+
+    decision = await DialogueLLMAgent(MustNotBeCalled()).decide(
+        "Bonjour TESS",
+        context={
+            "_precomputed_answer": "Bonjour, comment puis-je vous aider ?",
+            "outcome": {"status": "CONVERSATIONAL"},
+        },
+    )
+    assert decision is not None
+    assert decision.answer == "Bonjour, comment puis-je vous aider ?"
+
+
+@pytest.mark.asyncio
 async def test_safety_intake_keeps_concrete_questions_when_llm_is_unavailable() -> None:
     decision = await DialogueLLMAgent(UnavailableLLM()).decide(
         "Il y a une personne derrière ma maison",

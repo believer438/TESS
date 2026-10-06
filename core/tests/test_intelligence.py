@@ -23,6 +23,7 @@ from core.intelligence.providers.openai_provider import _failure_cooldown_second
 from core.intelligence.base import LLMProvider
 from core.intelligence.types import LLMMessage, LLMResponse
 from core.intelligence.providers.heuristic import HeuristicLLMProvider
+from core.intelligence.request_budget import request_budget
 from core.memory.vector_store import InMemoryVectorStore, VectorDocument, create_vector_store
 from core.types.common import RiskLevel
 from core.registry.agent_registry import AgentDefinition, AgentRegistry
@@ -111,6 +112,31 @@ class TestProviderFactory:
         assert gateway.runtime_status == "DEGRADED"
         assert gateway.health_snapshot()["fallback_used"] is True
         assert "openrouter" in (gateway.health_snapshot()["last_error"] or "")
+
+    @pytest.mark.asyncio
+    async def test_llm_gateway_counts_fallback_against_request_budget(self) -> None:
+        class Down(LLMProvider):
+            @property
+            def provider_name(self) -> str:
+                return "primary"
+
+            async def complete(self, messages, **kwargs):
+                raise RuntimeError("primary unavailable")
+
+        class Up(LLMProvider):
+            @property
+            def provider_name(self) -> str:
+                return "fallback"
+
+            async def complete(self, messages, **kwargs):
+                return LLMResponse(content="ok", model="fallback-model", provider="fallback")
+
+        gateway = LLMGateway(Down(), Up())
+        with request_budget("req_fallback") as budget:
+            response = await gateway.complete([LLMMessage(role="user", content="bonjour")])
+
+        assert response.provider == "fallback"
+        assert budget.model_calls == 2
 
     @pytest.mark.asyncio
     async def test_llm_gateway_health_reflects_total_provider_failure(self) -> None:

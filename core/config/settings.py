@@ -188,7 +188,7 @@ class AISettings(BaseSettings):
     # Cette limite concerne l'attente réseau, pas le budget de sortie ; une
     # fois chargé, le modèle répond généralement bien plus vite.
     ollama_timeout_seconds: float = Field(
-        default=12.0,
+        default=20.0,
         validation_alias=AliasChoices(
             "TESS_OLLAMA_TIMEOUT_SECONDS", "OLLAMA_TIMEOUT_SECONDS", "ollama_timeout_seconds"
         ),
