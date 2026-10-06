@@ -224,7 +224,10 @@ class DialogueLLMAgent:
                         LLMMessage(role=LLMRole.USER, content=direct_user),
                     ],
                     temperature=0.2,
-                    max_tokens=48,
+                    # Le compte OpenRouter peut n'autoriser que quelques
+                    # dizaines de tokens de sortie; une conversation courte
+                    # n'a pas besoin de davantage.
+                    max_tokens=40,
                     json_mode=False,
                 )
             except Exception as exc:
@@ -254,7 +257,7 @@ class DialogueLLMAgent:
                             LLMMessage(role=LLMRole.USER, content=repair_user),
                         ],
                         temperature=0.2,
-                        max_tokens=48,
+                        max_tokens=40,
                         json_mode=False,
                     )
                     if repaired.content.strip() and not repaired.fallback:

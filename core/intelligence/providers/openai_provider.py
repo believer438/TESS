@@ -97,7 +97,11 @@ class OpenAILLMProvider(LLMProvider):
             "temperature": temperature if temperature is not None else self._settings.ai_temperature,
             "max_tokens": max_tokens or self._settings.ai_max_tokens,
         }
-        if json_mode:
+        # Groq peut rejeter côté serveur certains petits modèles lorsqu'on
+        # active response_format=json_object, même si le prompt demande déjà
+        # un JSON. On laisse alors TESS parser et valider la sortie, comme
+        # pour les autres réponses structurées invalides.
+        if json_mode and self._provider_name != "groq":
             payload["response_format"] = {"type": "json_object"}
 
         headers = {

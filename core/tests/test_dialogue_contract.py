@@ -165,6 +165,15 @@ async def test_cloud_conversation_uses_one_small_plain_text_call() -> None:
     assert '"kind"' not in model.messages[0].content
 
 
+def test_direct_dialogue_rejects_meta_or_repeated_output() -> None:
+    assert DialogueLLMAgent._needs_direct_repair(
+        "Voici un exemple de dialogue.", "Eooo tu es là ?", "Salut !"
+    ) is True
+    assert DialogueLLMAgent._needs_direct_repair(
+        "Salut !", "Pourquoi ?", "Salut !"
+    ) is True
+
+
 @pytest.mark.asyncio
 async def test_dialogue_reasks_llm_for_direct_question_when_state_requires_input() -> None:
     llm = RepairingLLM()
