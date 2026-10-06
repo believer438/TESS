@@ -200,8 +200,12 @@ class DialogueLLMAgent:
                 LLMMessage(role=LLMRole.SYSTEM, content=_LOCAL_DIALOGUE_SYSTEM_PROMPT),
                 LLMMessage(role=LLMRole.USER, content=local_payload),
             ]
+            safety_intake = compact_context.get("dialogue_state") in {
+                "safety_intake", "alert_intake"
+            }
+            use_native_stream = on_token is not None and not safety_intake
             try:
-                if on_token is not None:
+                if use_native_stream:
                     parts: list[str] = []
                     async for chunk in self._llm.stream(
                         local_messages,
@@ -224,9 +228,40 @@ class DialogueLLMAgent:
             except Exception as exc:
                 logger.warning("Dialogue local indisponible: %s", exc)
                 return None
-            answer = answer if on_token is not None else response.content.strip()
+            answer = answer if use_native_stream else response.content.strip()
             if not answer or (response is not None and response.fallback):
                 return None
+            if safety_intake and "?" not in answer:
+                repair_payload = json.dumps(
+                    {
+                        "message": text,
+                        "missing_information": outcome.get("missing_information", []),
+                        "instruction": (
+                            "Reformule en français en une ou deux phrases. Reconnais brièvement "
+                            "la situation puis pose une question concrète sur le quartier ou "
+                            "l'adresse, le danger immédiat, les personnes exposées ou le choix "
+                            "entre documenter et demander une coordination. Ne répète pas les faits "
+                            "et ne prétends avoir contacté personne. Termine par un point d'interrogation."
+                        ),
+                    },
+                    ensure_ascii=False,
+                )
+                try:
+                    repaired = await self._llm.complete(
+                        [
+                            LLMMessage(role=LLMRole.SYSTEM, content=_LOCAL_DIALOGUE_SYSTEM_PROMPT),
+                            LLMMessage(role=LLMRole.USER, content=repair_payload),
+                        ],
+                        temperature=0.0,
+                        max_tokens=64,
+                        json_mode=False,
+                    )
+                    if repaired.content.strip() and not repaired.fallback:
+                        answer = repaired.content.strip()
+                except Exception as exc:
+                    logger.warning("Reformulation locale de sécurité indisponible: %s", exc)
+            if on_token is not None and not use_native_stream:
+                await on_token(answer)
             return DialogueDecision(
                 kind="ANSWER",
                 intent="general_query",
