@@ -261,6 +261,10 @@ class TestIntentClassifierLLM:
             assert result.action_requested is False
             assert "conversation_answer" not in result.metadata
 
+        result = await classifier.classify("je suis fatigué aujourd'hui")
+        assert result.metadata.get("conversation_only") is True
+        assert result.metadata.get("fast_path") == "casual_conversation"
+
     @pytest.mark.asyncio
     async def test_novel_non_keyword_situation_reaches_llm(self) -> None:
         class CountingLLM:

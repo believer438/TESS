@@ -86,17 +86,38 @@ class IntentClassifierLLM:
         # gateway, including greetings, capability questions and novel
         # situations. The constraints below are reapplied after validation
         # so a hallucinated LLM intent cannot create an operation.
-        conversation_only = self._is_casual_conversation(text) or self._is_explanation_follow_up(text)
         informational_question = self._is_informational_action_question(text)
         informational_request = self._is_information_request(text, baseline)
         capability_question = self._is_capability_question(text)
         action_clarification = self._clarification_for_sensitive_action(text, baseline)
         clarification = self._clarification_for_incomplete_report(text, baseline)
-        llm_result = None
         local_router = (
             getattr(self._llm, "provider_name", None) == "ollama"
             or getattr(self._llm, "primary_provider_name", None) == "ollama"
         )
+        # Le modèle local est déjà le cerveau de formulation. Pour une demande
+        # sans signal opérationnel, il n'est pas utile de lui faire subir un
+        # second appel de classification : on lui transmet directement le
+        # message. Les garde-fous ci-dessous excluent les actions, la sécurité,
+        # les dossiers incomplets et les questions nécessitant une source.
+        ordinary_local_dialogue = (
+            local_router
+            and baseline.intent_type == "general_query"
+            and not baseline.action_requested
+            and not informational_question
+            and not informational_request
+            and not capability_question
+            and not action_clarification
+            and not clarification
+            and not self._is_sensitive_situation(text)
+            and not self._has_explicit_action_request(text)
+        )
+        conversation_only = (
+            self._is_casual_conversation(text)
+            or self._is_explanation_follow_up(text)
+            or ordinary_local_dialogue
+        )
+        llm_result = None
         if local_router and conversation_only:
             # Fast Path contract: an obvious salutation is already classified
             # safely by IntentEngine. Do not spend a local-model call merely
