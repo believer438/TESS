@@ -196,6 +196,11 @@ class TessOrchestrator:
             enriched_text=enriched_text,
             alert_mode=alert_mode,
             user_id=input_data.user_id,
+            force_model=bool(
+                request_context.get("pending_case")
+                or request_context.get("analysis_mode")
+                or request_context.get("long_thinking")
+            ),
         )
         guest_mode = bool(request_context.get("guest_mode")) or (
             input_data.user_id.startswith("guest_")
@@ -1293,8 +1298,29 @@ class TessOrchestrator:
         enriched_text: str,
         alert_mode: bool = False,
         user_id: str = "",
+        force_model: bool = False,
     ) -> IntentResult:
-        """Classifie l'intent — LLM si TESS_AI_ENRICH_INTENT + clé API, sinon heuristique."""
+        """Classe le nécessaire sans doubler le passage LLM conversationnel."""
+        baseline = self.intent_engine.classify(text, resolved_text=enriched_text)
+        # Une conversation générale est déjà suffisamment déterminée pour
+        # laisser le DialogueLLMAgent comprendre et répondre en un seul appel.
+        # Les demandes opérationnelles, sensibles ou dépendantes d'une
+        # mémoire restent dans le classifieur contrôlé.
+        dialogue_only = (
+            not force_model
+            and not alert_mode
+            and baseline.intent_type == "general_query"
+            and not baseline.action_requested
+            and not self._should_retrieve_memory(text)
+        )
+        if dialogue_only:
+            return baseline.model_copy(update={
+                "metadata": {
+                    **baseline.metadata,
+                    "dialogue_only": True,
+                    "action_not_requested": True,
+                },
+            })
         if self._intent_classifier is not None:
             catalog = build_capability_catalog(
                 agent_registry=self.agent_registry,
