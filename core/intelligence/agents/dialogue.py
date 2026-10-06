@@ -231,17 +231,23 @@ class DialogueLLMAgent:
             answer = answer if use_native_stream else response.content.strip()
             if not answer or (response is not None and response.fallback):
                 return None
-            if safety_intake and "?" not in answer:
+            if safety_intake and (
+                "?" not in answer
+                or "situation ordinaire" in answer.casefold()
+                or "posez une question" in answer.casefold()
+            ):
                 repair_payload = json.dumps(
                     {
                         "message": text,
                         "missing_information": outcome.get("missing_information", []),
                         "instruction": (
-                            "Reformule en français en une ou deux phrases. Reconnais brièvement "
-                            "la situation puis pose une question concrète sur le quartier ou "
-                            "l'adresse, le danger immédiat, les personnes exposées ou le choix "
-                            "entre documenter et demander une coordination. Ne répète pas les faits "
-                            "et ne prétends avoir contacté personne. Termine par un point d'interrogation."
+                            "Réponds uniquement par une ou deux phrases françaises naturelles. "
+                            "Reconnais que la situation peut être dangereuse, sans jamais dire "
+                            "qu'elle est ordinaire. Pose au moins une vraie question terminée par "
+                            "?. Demande le quartier ou l'adresse, si le danger est immédiat, qui "
+                            "est exposé, ou s'il faut seulement documenter les faits ou demander "
+                            "une coordination. Ne répète pas mot pour mot le message et ne prétends "
+                            "avoir contacté personne."
                         ),
                     },
                     ensure_ascii=False,
