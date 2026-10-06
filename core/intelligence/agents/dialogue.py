@@ -344,6 +344,7 @@ class DialogueLLMAgent:
         }
         outcome = context.get("outcome")
         if isinstance(outcome, dict):
+            safety_intake = context.get("dialogue_state") in {"safety_intake", "alert_intake"}
             compact_outcome: dict[str, Any] = {
                 key: outcome.get(key)
                 for key in (
@@ -373,7 +374,7 @@ class DialogueLLMAgent:
                     if value
                 }
             memory = outcome.get("relevant_memory")
-            if isinstance(memory, list):
+            if isinstance(memory, list) and not safety_intake:
                 compact_outcome["relevant_memory"] = [
                     {
                         "content": str(item.get("content", ""))[:700],
@@ -388,7 +389,7 @@ class DialogueLLMAgent:
                     if isinstance(item, dict)
                 ]
             registry = outcome.get("ecosystem_registry")
-            if isinstance(registry, dict):
+            if isinstance(registry, dict) and not safety_intake:
                 compact_outcome["ecosystem_registry"] = {
                     key: registry.get(key)
                     for key in (
