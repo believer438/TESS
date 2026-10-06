@@ -81,8 +81,9 @@ ne déduis jamais un rôle ou un territoire qui n'est pas établi dans le contex
 """
 
 _LOCAL_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS, un assistant prudent.
-Réponds directement en français en 1 à 4 phrases. Tu ne déclenches aucune
-action et tu ne prétends jamais avoir contacté quelqu'un ou terminé une tâche.
+Réponds directement en français en une ou deux phrases courtes, au maximum
+25 mots pour une conversation ordinaire. Tu ne déclenches aucune action et tu
+ne prétends jamais avoir contacté quelqu'un ou terminé une tâche.
 Pour une salutation, une question de politesse ou une remarque sur TESS,
 réponds naturellement à la phrase reçue. Ne parle ni de base canonique,
 ni de contexte technique, ni d'autorisation, ni d'indisponibilité.
@@ -164,11 +165,20 @@ class DialogueLLMAgent:
                 or outcome.get("verified_results")
                 or compact_context.get("dialogue_state")
             )
+            recent_history = [
+                {
+                    "role": item.get("role", ""),
+                    "content": str(item.get("content", ""))[:600],
+                }
+                for item in (history or [])[-4:]
+            ]
             local_payload = json.dumps(
                 {
                     "message": text,
                     "state": compact_context.get("dialogue_state"),
                     "outcome": outcome,
+                    "history": recent_history,
+                    "history_summary": (history_summary or "")[:1200],
                     # Le catalogue vérifié est une donnée d'entrée du cerveau,
                     # jamais une réponse déjà rédigée par le backend. Il est
                     # omis pour une conversation ordinaire afin de ne pas
@@ -186,7 +196,10 @@ class DialogueLLMAgent:
                 if on_token is not None:
                     parts: list[str] = []
                     async for chunk in self._llm.stream(
-                        local_messages, temperature=0.0, max_tokens=96, json_mode=False
+                        local_messages,
+                        temperature=0.0,
+                        max_tokens=64 if needs_capability_context else 48,
+                        json_mode=False,
                     ):
                         if chunk.content:
                             parts.append(chunk.content)
@@ -197,7 +210,7 @@ class DialogueLLMAgent:
                     response = await self._llm.complete(
                         local_messages,
                         temperature=0.0,
-                        max_tokens=96,
+                        max_tokens=64 if needs_capability_context else 48,
                         json_mode=False,
                     )
             except Exception as exc:
