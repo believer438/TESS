@@ -758,19 +758,13 @@ class OrchestratorService:
                     "dialogue_state": dialogue_state,
                     "conversation_summary": data["request_context"].get("conversation_summary", ""),
                     "history_dependent": data["request_context"].get("history_dependent", False),
-                    "_precomputed_answer": (
-                        (
-                            result.intent.entities.get("conversation_answer")
-                            or result.intent.entities.get("clarification_answer")
-                        )
-                        if (
-                            status in {"CONVERSATIONAL", "NEEDS_INFORMATION"}
-                            and not execution_results
-                            and isinstance(result.intent.entities, dict)
-                            and not data["request_context"].get("history_dependent", False)
-                        )
-                        else None
-                    ),
+                    # Le classifieur peut conserver des champs de compatibilité
+                    # pour les anciens rapports, mais ils ne sont jamais une
+                    # réponse utilisateur. Même une salutation ou une
+                    # clarification repasse par le modèle conversationnel afin
+                    # que le cerveau de TESS comprenne et formule la réponse.
+                    # L'orchestrateur ne fait que transmettre l'état vérifié.
+                    "_precomputed_answer": None,
                     "outcome": {
                         "status": status,
                         "mission_id": result.mission_id or None,
