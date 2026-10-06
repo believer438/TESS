@@ -157,14 +157,23 @@ class DialogueLLMAgent:
             # contrôle reste dans l'orchestrateur; localement, le modèle ne
             # produit que la formulation utilisateur.
             compact_context = self._compact_context(context)
+            outcome = compact_context.get("outcome", {})
+            needs_capability_context = bool(
+                outcome.get("capability_question")
+                or outcome.get("informational_request")
+                or outcome.get("verified_results")
+                or compact_context.get("dialogue_state")
+            )
             local_payload = json.dumps(
                 {
                     "message": text,
                     "state": compact_context.get("dialogue_state"),
-                    "outcome": compact_context.get("outcome", {}),
+                    "outcome": outcome,
                     # Le catalogue vérifié est une donnée d'entrée du cerveau,
-                    # jamais une réponse déjà rédigée par le backend.
-                    "capabilities": capabilities or {},
+                    # jamais une réponse déjà rédigée par le backend. Il est
+                    # omis pour une conversation ordinaire afin de ne pas
+                    # faire lire des centaines de tokens au petit modèle.
+                    "capabilities": capabilities or {} if needs_capability_context else {},
                 },
                 ensure_ascii=False,
                 default=str,
