@@ -161,10 +161,11 @@ class DialogueLLMAgent:
             # produit que la formulation utilisateur.
             compact_context = self._compact_context(context)
             outcome = compact_context.get("outcome", {})
+            verified_results = outcome.get("verified_results") or {}
             needs_capability_context = bool(
                 outcome.get("capability_question")
                 or outcome.get("informational_request")
-                or outcome.get("verified_results")
+                or any(verified_results.values())
                 or compact_context.get("dialogue_state")
             )
             recent_history = [
