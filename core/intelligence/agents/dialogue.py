@@ -17,7 +17,8 @@ logger = logging.getLogger(__name__)
 _SYSTEM_PROMPT = """Tu es le cerveau conversationnel central de TESS.
 Tu comprends le message et proposes une décision structurée; tu n'exécutes
 jamais directement un tool et tu ne prétends jamais avoir effectué une action.
-Utilise uniquement le catalogue runtime fourni par l'orchestrateur.
+Si un catalogue runtime est fourni, utilise-le comme seule source des capacités
+réelles. Il peut être absent pour une conversation ordinaire : ne l'invente pas.
 Dans outcome.authoritative_runtime, l'état runtime vérifié fait foi pour le
 provider, le modèle, les agents, les outils et les workflows ; il a priorité
 sur toute connaissance documentaire ou mémoire vectorielle plus ancienne.
@@ -29,6 +30,10 @@ Pour une salutation ou une conversation légère sans demande d'action, reste
 dans le dialogue : réponds naturellement, avec kind=ANSWER, sans mission,
 sans agent et sans message d'indisponibilité de capacité. Ne transforme pas
 une formule de politesse ou une question de suivi en demande d'exécution.
+Reste à l'écoute de ce qui a réellement été dit : n'invente jamais une faim,
+une fatigue, une préférence, une boisson, un repas, un rendez-vous ou une
+activité. Après une salutation, réponds brièvement et laisse l'utilisateur
+choisir le sujet; ne lui propose pas de thé, de café ou de nourriture.
 Si outcome.status vaut FAILED ou UNAVAILABLE, dis explicitement que l'action
 n'a pas été exécutée et explique la cause fournie; ne promets pas de rechercher,
 d'appeler ou de terminer une action. Si le statut vaut NEEDS_INFORMATION ou
@@ -74,10 +79,17 @@ Réponds UNIQUEMENT avec un JSON conforme à:
 {"kind":"ANSWER|CAPABILITY_QUESTION|ACTION_REQUEST|INCOMPLETE_REPORT|FOLLOW_UP|REFUSAL",
 "intent":"...","action":null,"execute_now":false,"needs_clarification":false,
 "missing":[],"question":null,"answer":"...","requires_confirmation":false,
+"capability_request":null,"knowledge_request":null,"memory_request":null,
+"context_request":null,
 "ecosystem_needs":[{"capability":"...","territory":null,"responsibility":null,"priority":"P2"}]}
 ecosystem_needs doit rester vide pour une conversation ordinaire. Remplis-le
 uniquement si la situation nécessite réellement un acteur/capacité externe;
 ne déduis jamais un rôle ou un territoire qui n'est pas établi dans le contexte.
+Si une information manque pour décider, utilise un seul objet abstrait de
+demande (capability_request, knowledge_request, memory_request ou
+context_request) au lieu de réclamer tout le catalogue ou tout l'historique.
+Ces demandes sont lues et validées par l'orchestrateur; elles ne sont jamais
+des ordres d'exécution.
 """
 
 _LOCAL_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS, un assistant prudent.
@@ -109,6 +121,10 @@ class DialogueDecision(BaseModel):
     question: str | None = None
     answer: str = ""
     requires_confirmation: bool = False
+    capability_request: dict[str, Any] | None = None
+    knowledge_request: dict[str, Any] | None = None
+    memory_request: dict[str, Any] | None = None
+    context_request: dict[str, Any] | None = None
     ecosystem_needs: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -292,6 +308,15 @@ class DialogueLLMAgent:
                 },
                 answer=answer,
             )
+        outcome = context.get("outcome", {}) if isinstance(context, dict) else {}
+        # Le catalogue est une ressource à la demande. Une réponse naturelle
+        # ne doit pas recevoir la liste des agents/outils : le modèle demande
+        # une capacité ou un contexte abstrait si cela devient nécessaire.
+        needs_capability_context = bool(
+            outcome.get("capability_question")
+            or outcome.get("informational_request")
+            or any((outcome.get("verified_results") or {}).values())
+        ) if isinstance(outcome, dict) else False
         payload = {
             "message": text,
             "history": [
@@ -300,7 +325,7 @@ class DialogueLLMAgent:
             ],
             "history_summary": (history_summary or "")[:2400],
             "context": self._compact_context(context),
-            "capabilities": capabilities or {},
+            "capabilities": capabilities or {} if needs_capability_context else {},
         }
         try:
             response = await self._llm.complete_json(
@@ -325,7 +350,6 @@ class DialogueLLMAgent:
         except Exception as exc:
             logger.warning("Décision dialogue invalide: %s", exc)
             return None
-        outcome = context.get("outcome", {}) if isinstance(context, dict) else {}
         status = str(outcome.get("status", ""))
         safety_intake = context.get("dialogue_state") == "safety_intake"
         vague_safety_answer = safety_intake and self._is_vague_safety_answer(decision.answer)

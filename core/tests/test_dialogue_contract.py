@@ -80,6 +80,22 @@ class LocalCapabilityModel:
         )
 
 
+class CatalogCaptureLLM:
+    provider_name = "openrouter"
+
+    def __init__(self):
+        self.messages = []
+
+    async def complete_json(self, messages, **kwargs):
+        self.messages = messages
+        return LLMResponse(
+            content="{}",
+            model="test-model",
+            provider="openrouter",
+            structured={"kind": "ANSWER", "answer": "Bonjour."},
+        )
+
+
 @pytest.mark.asyncio
 async def test_dialogue_model_can_never_authorize_execution() -> None:
     decision = await DialogueLLMAgent(StructuredLLM()).decide(
@@ -102,6 +118,21 @@ async def test_local_capability_inventory_is_formulated_by_the_model() -> None:
     assert decision is not None
     assert decision.kind == "ANSWER"
     assert "support-agent" in model.messages[1].content
+
+
+@pytest.mark.asyncio
+async def test_ordinary_external_dialogue_does_not_receive_full_capability_catalog() -> None:
+    model = CatalogCaptureLLM()
+    decision = await DialogueLLMAgent(model).decide(
+        "salut",
+        capabilities={
+            "agents": [{"id": "emergency-agent", "description": "secours"}],
+            "tools": [{"id": "send_alert"}],
+        },
+    )
+    assert decision is not None
+    assert '"capabilities": {}' in model.messages[1].content
+    assert "emergency-agent" not in model.messages[1].content
 
 
 @pytest.mark.asyncio
