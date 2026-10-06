@@ -162,7 +162,7 @@ async def test_cloud_conversation_uses_one_small_plain_text_call() -> None:
     assert decision is not None
     assert decision.answer == "Je suis là. De quoi veux-tu parler ?"
     assert "capabilities" not in model.messages[1].content
-    assert "JSON" not in model.messages[0].content
+    assert '"kind"' not in model.messages[0].content
 
 
 @pytest.mark.asyncio
