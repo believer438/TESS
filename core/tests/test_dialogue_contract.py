@@ -5,7 +5,11 @@ from __future__ import annotations
 import pytest
 
 from core.intelligence.agents.dialogue import DialogueLLMAgent
-from core.intelligence.capabilities import build_capability_catalog, compact_capability_catalog
+from core.intelligence.capabilities import (
+    build_capability_catalog,
+    compact_capability_catalog,
+    resolve_capability_request,
+)
 from core.intelligence.self_knowledge import build_self_knowledge
 from core.intelligence.types import LLMResponse
 
@@ -188,6 +192,22 @@ def test_self_knowledge_keeps_capability_and_outcome_separate() -> None:
     assert state["CAPABILITIES"][0]["id"] == "support-agent"
     assert state["VERIFIED_OUTCOME"]["execution_results"][0]["success"] is True
     assert state["UNKNOWN"] == []
+
+
+def test_abstract_capability_request_resolves_only_bounded_registry_matches() -> None:
+    resolution = resolve_capability_request(
+        {
+            "agents": [
+                {"id": "emergency-agent", "name": "Urgence", "description": "assistance d'urgence", "status": "ONLINE"},
+                {"id": "market-agent", "name": "Marché", "description": "recherche de produits", "status": "ONLINE"},
+            ],
+            "tools": [],
+        },
+        {"capability": "emergency_assistance"},
+    )
+    assert resolution["status"] == "resolved"
+    assert resolution["matches"][0]["id"] == "emergency-agent"
+    assert "capabilities" not in str(resolution["matches"][0]).lower()
 
 
 def test_capability_catalog_ranks_relevant_registry_entries_without_dispatching() -> None:

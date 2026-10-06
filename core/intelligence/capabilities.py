@@ -90,6 +90,59 @@ def compact_capability_catalog(
     }
 
 
+def resolve_capability_request(
+    catalog: dict[str, Any],
+    request: dict[str, Any] | None,
+    *,
+    limit: int = 4,
+) -> dict[str, Any]:
+    """Résout une demande abstraite contre une vue bornée du registry.
+
+    Le modèle ne choisit jamais un agent ou un tool interne. Cette fonction
+    rapproche seulement le besoin exprimé du catalogue déjà construit par le
+    backend et retourne un résultat vérifiable à fournir au passage suivant.
+    """
+    if not isinstance(request, dict):
+        return {"status": "not_requested", "matches": []}
+    target = " ".join(
+        str(request.get(key, ""))
+        for key in ("capability", "goal", "reason", "operation")
+    ).casefold().replace("_", " ")
+    terms = {item for item in re.findall(r"[\wÀ-ÿ]+", target) if len(item) >= 3}
+    matches: list[dict[str, Any]] = []
+    for section in ("agents", "tools", "workflows"):
+        items = catalog.get(section, [])
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            searchable = " ".join(str(item.get(key, "")) for key in (
+                "id", "name", "description", "domains", "capabilities", "tools",
+            )).casefold()
+            score = len(terms.intersection(set(re.findall(r"[\wÀ-ÿ]+", searchable))))
+            if score <= 0:
+                continue
+            matches.append({
+                "section": section,
+                "id": item.get("id"),
+                "name": item.get("name"),
+                "description": item.get("description"),
+                "status": item.get("status"),
+                "available_for_real_execution": item.get("available_for_real_execution"),
+                "_score": score,
+            })
+    matches.sort(key=lambda item: item["_score"], reverse=True)
+    public_matches = [
+        {key: value for key, value in item.items() if key != "_score"}
+        for item in matches[: max(1, limit)]
+    ]
+    return {
+        "status": "resolved" if public_matches else "capability_unavailable",
+        "matches": public_matches,
+    }
+
+
 def build_capability_catalog(
     *,
     agent_registry: Any | None = None,
@@ -185,4 +238,8 @@ def build_capability_catalog(
     }
 
 
-__all__ = ["build_capability_catalog", "compact_capability_catalog"]
+__all__ = [
+    "build_capability_catalog",
+    "compact_capability_catalog",
+    "resolve_capability_request",
+]

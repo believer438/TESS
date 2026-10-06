@@ -30,6 +30,7 @@ from core.intelligence.agents.dialogue import DialogueLLMAgent
 from core.intelligence.base import LLMProvider
 from core.intelligence.capabilities import build_capability_catalog
 from core.intelligence.capabilities import compact_capability_catalog
+from core.intelligence.capabilities import resolve_capability_request
 from core.intelligence.self_knowledge import build_self_knowledge
 from core.intent.engine import IntentEngine
 from core.mission.models import CreateMissionInput
@@ -835,6 +836,61 @@ class OrchestratorService:
                 capabilities=catalog,
                 on_token=(request_context or {}).get("token_callback"),
             )
+            # Le modèle peut demander une capacité abstraite sans connaître
+            # les identifiants internes. Le registry est interrogé seulement
+            # dans ce cas, puis un unique passage complémentaire reçoit les
+            # correspondances bornées ou l'indisponibilité vérifiée.
+            capability_request = getattr(decision, "capability_request", None) if decision else None
+            if isinstance(capability_request, dict):
+                capability_resolution = resolve_capability_request(
+                    catalog,
+                    capability_request,
+                )
+                data["capability_resolution"] = capability_resolution
+                followup_knowledge = build_self_knowledge(
+                    provider=getattr(last_response, "provider", None) or self._dialogue_llm.provider_name,
+                    model=getattr(last_response, "model", None),
+                    state=status,
+                    catalog=catalog,
+                    expose_capabilities=True,
+                    verified_results={
+                        "capability_resolution": capability_resolution,
+                    },
+                    execution_results=execution_results,
+                    unknown=(
+                        ["capability_unavailable"]
+                        if capability_resolution.get("status") == "capability_unavailable"
+                        else []
+                    ),
+                )
+                followup_context = {
+                    "locale": user.locale,
+                    "timezone": user.timezone,
+                    "mode": data["request_context"].get("mode", "assistant"),
+                    "dialogue_state": dialogue_state,
+                    "history_dependent": data["request_context"].get("history_dependent", False),
+                    "outcome": {
+                        "status": status,
+                        "mission_id": result.mission_id or None,
+                        "capability_question": True,
+                        "informational_request": True,
+                        "capability_resolution": capability_resolution,
+                        "self_knowledge": followup_knowledge,
+                        "verified_results": {},
+                        "missing_information": [],
+                        "errors": execution_errors,
+                    },
+                }
+                second = await self._dialogue_llm.decide(
+                    text,
+                    history=data["request_context"].get("conversation_history", []),
+                    history_summary=data["request_context"].get("conversation_summary", ""),
+                    context=followup_context,
+                    capabilities=catalog,
+                    on_token=(request_context or {}).get("token_callback"),
+                )
+                if second is not None:
+                    decision = second
             ecosystem_resolution: dict = {}
             if decision is not None and self._ecosystem is not None:
                 ecosystem_resolution = await self._resolve_ecosystem_needs(

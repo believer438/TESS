@@ -436,6 +436,7 @@ class DialogueLLMAgent:
                     "missing_information", "informational_question",
                     "informational_request", "requires_confirmation",
                     "capability_question",
+                    "capability_resolution",
                     "tasks_executed", "errors", "external_action_executed",
                 )
                 if key in outcome
