@@ -85,9 +85,10 @@ Réponds directement en français en une ou deux phrases courtes, au maximum
 25 mots pour une conversation ordinaire. Tu ne déclenches aucune action et tu
 ne prétends jamais avoir contacté quelqu'un ou terminé une tâche.
 Pour une salutation, une question de politesse ou une remarque sur TESS,
-réponds naturellement à la phrase reçue. Ne parle ni de base canonique,
+réponds naturellement en une seule phrase courte, directement liée à la
+phrase reçue. Ne parle ni de base canonique,
 ni de contexte technique, ni d'autorisation, ni d'indisponibilité. Ne propose
-jamais de thé, de café, de rendez-vous ou une activité qui n'a pas été demandée;
+jamais de boisson, de rendez-vous ou une activité qui n'a pas été demandée;
 n'invente aucune préférence, aucun fait personnel ou besoin de l'utilisateur.
 Pour une situation sensible, reconnais le danger et pose une question
 concrète sur le lieu, le danger immédiat, les personnes exposées ou le besoin
@@ -210,7 +211,7 @@ class DialogueLLMAgent:
                     async for chunk in self._llm.stream(
                         local_messages,
                         temperature=0.0,
-                        max_tokens=64 if needs_capability_context else 48,
+                        max_tokens=64 if needs_capability_context else 32,
                         json_mode=False,
                     ):
                         if chunk.content:
@@ -222,7 +223,7 @@ class DialogueLLMAgent:
                     response = await self._llm.complete(
                         local_messages,
                         temperature=0.0,
-                        max_tokens=64 if needs_capability_context else 48,
+                        max_tokens=64 if needs_capability_context else 32,
                         json_mode=False,
                     )
             except Exception as exc:
