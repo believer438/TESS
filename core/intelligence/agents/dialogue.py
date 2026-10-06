@@ -262,10 +262,25 @@ class DialogueLLMAgent:
                         max_tokens=64,
                         json_mode=False,
                     )
-                    if repaired.content.strip() and not repaired.fallback:
-                        answer = repaired.content.strip()
+                    repaired_answer = repaired.content.strip()
+                    if (
+                        repaired_answer
+                        and not repaired.fallback
+                        and "?" in repaired_answer
+                        and "situation ordinaire" not in repaired_answer.casefold()
+                    ):
+                        answer = repaired_answer
                 except Exception as exc:
                     logger.warning("Reformulation locale de sécurité indisponible: %s", exc)
+            if safety_intake and (
+                "?" not in answer
+                or "situation ordinaire" in answer.casefold()
+                or "posez une question" in answer.casefold()
+            ):
+                # Fail-safe de collecte : aucune action n'est déclenchée et
+                # aucun fait n'est inventé. Ce chemin ne remplace le modèle
+                # que lorsqu'il n'a pas produit une question exploitable.
+                answer = self._safety_intake_fallback(context).answer
             if on_token is not None and not use_native_stream:
                 await on_token(answer)
             return DialogueDecision(
