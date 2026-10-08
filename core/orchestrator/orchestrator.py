@@ -1541,12 +1541,15 @@ class TessOrchestrator:
         return any(
             marker in normalized
             for marker in (
+                "qui es-tu", "qui es tu", "ton identité", "ton identite",
+                "qui t'a créé", "qui t'a cree", "qui t’as créé", "qui t’as cree",
                 "quels agents", "quelles capacités", "quelles capacites",
                 "quels outils", "outils disponibles", "agents disponibles",
                 "capacités disponibles", "capacites disponibles",
                 "état du système", "etat du systeme", "état technique",
                 "etat technique", "provider", "fournisseur llm", "modèle utilisé",
-                "modele utilise", "runtime",
+                "modèle utilises", "modele utilise", "modele utilises",
+                "outils sont disponibles", "runtime",
             )
         )
 
@@ -1561,6 +1564,10 @@ class TessOrchestrator:
         return any(
             marker in normalized
             for marker in (
+                "qui es-tu", "qui es tu", "ton identité", "ton identite",
+                "qui t'a créé", "qui t'a cree", "qui t’as créé", "qui t’as cree",
+                "modèle utilise", "modele utilise", "modèle utilises", "modele utilises",
+                "outils sont disponibles",
                 "souviens",
                 "rappelle",
                 "historique",
