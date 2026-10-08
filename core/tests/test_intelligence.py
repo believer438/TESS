@@ -139,6 +139,30 @@ class TestProviderFactory:
         assert budget.model_calls == 2
 
     @pytest.mark.asyncio
+    async def test_llm_gateway_can_give_reasoning_fallback_a_larger_output_budget(self) -> None:
+        class Down(LLMProvider):
+            @property
+            def provider_name(self) -> str:
+                return "openrouter"
+
+            async def complete(self, messages, **kwargs):
+                raise RuntimeError("primary unavailable")
+
+        class Up(LLMProvider):
+            @property
+            def provider_name(self) -> str:
+                return "groq"
+
+            async def complete(self, messages, **kwargs):
+                assert kwargs["max_tokens"] == 128
+                return LLMResponse(content="ok", model="fallback", provider="groq")
+
+        response = await LLMGateway(Down(), Up(), fallback_max_tokens=128).complete(
+            [LLMMessage(role="user", content="oui")], max_tokens=40
+        )
+        assert response.provider == "groq"
+
+    @pytest.mark.asyncio
     async def test_llm_gateway_health_reflects_total_provider_failure(self) -> None:
         class Down(LLMProvider):
             @property

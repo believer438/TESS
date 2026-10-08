@@ -21,9 +21,16 @@ class LLMGateway(LLMProvider):
     peut donc pas être appelé directement par l'orchestrateur ou un agent.
     """
 
-    def __init__(self, primary: LLMProvider, fallback: LLMProvider | None = None) -> None:
+    def __init__(
+        self,
+        primary: LLMProvider,
+        fallback: LLMProvider | None = None,
+        *,
+        fallback_max_tokens: int | None = None,
+    ) -> None:
         self._primary = primary
         self._fallback = fallback
+        self._fallback_max_tokens = fallback_max_tokens
         self.last_response: LLMResponse | None = None
         self.last_error: str | None = None
         self.last_provider: str | None = None
@@ -144,17 +151,18 @@ class LLMGateway(LLMProvider):
 
         if self._fallback is not None:
             fallback_started = time.monotonic()
+            fallback_tokens = self._fallback_max_tokens or max_tokens
             try:
                 # Le fallback est un véritable second appel provider : il
                 # doit consommer le même budget cognitif que le primaire.
                 # Sinon le snapshot annonce moins d'appels que le runtime et
                 # une panne primaire peut doubler la consommation réelle.
                 if budget is not None:
-                    budget.reserve(messages, max_tokens)
+                    budget.reserve(messages, fallback_tokens)
                 response = await self._fallback.complete(
                     messages,
                     temperature=temperature,
-                    max_tokens=max_tokens,
+                    max_tokens=fallback_tokens,
                     json_mode=json_mode,
                 )
                 duration_ms = int((time.monotonic() - fallback_started) * 1000)
