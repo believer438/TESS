@@ -125,6 +125,17 @@ outils présents dans capabilities ; ne remplace pas cet inventaire par une
 promesse générique et n'invente aucune capacité.
 """
 
+_CAPABILITY_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS et tu réponds à une question
+sur ton identité, tes capacités et ce qui est réellement disponible maintenant.
+Réponds directement en français, en quelques phrases ou puces courtes. Utilise
+uniquement l'état runtime et le catalogue fournis. Distingue ce que TESS peut
+faire, ce qui est disponible maintenant et ce qui reste indisponible. Ne
+mentionne pas les identifiants internes sauf si la personne demande les détails
+techniques. N'invente aucune capacité et ne prétends avoir exécuté une action.
+Ne réponds pas par une formule générique si le catalogue contient des
+capacités précises. Si un élément n'est pas vérifié, dis-le.
+"""
+
 _DIRECT_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS.
 Réponds directement au message de l'utilisateur, en français, avec une ou deux
 phrases naturelles et amicales. Ta réponse sera affichée telle quelle :
@@ -332,6 +343,41 @@ class DialogueLLMAgent:
             and not outcome.get("capability_question")
             and not outcome.get("informational_request")
         )
+        capability_dialogue = bool(
+            not local_dialogue
+            and isinstance(outcome, dict)
+            and outcome.get("capability_question")
+        )
+        if capability_dialogue:
+            capability_payload = {
+                "message": text,
+                "self_knowledge": outcome.get("self_knowledge") or {},
+                "capabilities": capabilities or {},
+                "action_state": outcome.get("execution_state") or {},
+            }
+            try:
+                response = await self._llm.complete(
+                    [
+                        LLMMessage(role=LLMRole.SYSTEM, content=_CAPABILITY_DIALOGUE_SYSTEM_PROMPT),
+                        LLMMessage(
+                            role=LLMRole.USER,
+                            content=json.dumps(capability_payload, ensure_ascii=False, default=str),
+                        ),
+                    ],
+                    temperature=0.1,
+                    max_tokens=160,
+                    json_mode=False,
+                )
+                if response.content.strip() and not response.fallback:
+                    return DialogueDecision(
+                        kind="ANSWER",
+                        intent="capability_question",
+                        needs_clarification=False,
+                        answer=response.content.strip(),
+                    )
+            except Exception as exc:
+                logger.warning("Inventaire des capacités indisponible: %s", exc)
+            return None
         if direct_cloud_dialogue:
             recent = []
             for item in (history or [])[-2:]:
