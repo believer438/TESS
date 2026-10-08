@@ -321,6 +321,31 @@ def test_execution_state_never_confuses_capability_with_execution() -> None:
     }
 
 
+def test_execution_state_requires_an_available_operational_match() -> None:
+    state = build_execution_state(
+        requested=True,
+        capability_resolution={
+            "status": "resolved",
+            "matches": [
+                {
+                    "section": "tools",
+                    "id": "contact_fire_department",
+                    "available_for_real_execution": False,
+                },
+                {
+                    "section": "agents",
+                    "id": "fire-agent",
+                    "available_for_real_execution": True,
+                },
+            ],
+        },
+    )
+    assert state["capable"] is True
+    assert state["available"] is False
+    assert state["executed"] is False
+    assert state["verified"] is False
+
+
 def test_abstract_capability_request_resolves_only_bounded_registry_matches() -> None:
     resolution = resolve_capability_request(
         {

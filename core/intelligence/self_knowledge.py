@@ -44,7 +44,7 @@ def build_execution_state(
             item_id = str(item.get("id") or item.get("service_id") or "")
             related_agents = {str(value) for value in item.get("agents", []) or []}
             if item_id in routed or related_agents.intersection(routed):
-                candidates.append(item)
+                candidates.append({**item, "_section": section})
     candidates.extend(
         item for item in resolution_matches
         if isinstance(item, dict)
@@ -73,11 +73,16 @@ def build_execution_state(
         if isinstance(item, dict)
     ]
 
+    operational_candidates = [
+        item for item in candidates
+        if item.get("_section", item.get("section")) in {"tools", "services"}
+    ]
+    availability_candidates = operational_candidates or candidates
     return {
         "capable": bool(candidates) or bool(routed),
         "available": any(
             item.get("available_for_real_execution") is True
-            for item in candidates
+            for item in availability_candidates
         ),
         "requested": bool(requested),
         "executed": executed,
