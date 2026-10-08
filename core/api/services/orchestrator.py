@@ -430,7 +430,14 @@ class OrchestratorService:
         )
 
         if status == "NEEDS_INFORMATION" and isinstance(case, dict):
-            collected = dict(case.get("collected") or {})
+            previous_collected = dict(getattr(pending_case, "collected", {}) or {})
+            incoming_collected = dict(case.get("collected") or {})
+            collected = {**previous_collected, **incoming_collected}
+            # A fresh classifier result may omit the durable missing list even
+            # though the pending case already contains it.  An empty incoming
+            # value must not erase the conversation state.
+            if not incoming_collected.get("missing_information") and previous_collected.get("missing_information"):
+                collected["missing_information"] = previous_collected["missing_information"]
             collected.update(case_updates.pop("collected", {}) or {})
             # The case is the durable conversation state. Once a user gives
             # a meaningful follow-up, mark only the corresponding field as
@@ -1355,7 +1362,8 @@ class OrchestratorService:
             normalized,
             flags=re.IGNORECASE,
         )
-        if city_match and not explicit_place_match:
+        current_location = str(getattr(pending_case, "location", "") or "").strip()
+        if city_match and not explicit_place_match and not current_location:
             updates["location"] = normalized[city_match.start():city_match.end()]
         elif city_match:
             updates.setdefault("collected", {})
@@ -1367,7 +1375,7 @@ class OrchestratorService:
         # avenue Kabega ») sans demander à l'utilisateur de le répéter.
         address_match = re.search(
             r"\b(?:dans\s+le\s+quartier|dans\s+le\s+secteur|le\s+quartier|le\s+secteur|"
-            r"à\s+l['’]adresse|a\s+l['’]adresse|adresse\s+(?:c['’]est|est)|avenue|rue)\s+([^,.;!?]+)",
+            r"à\s+l['’]?adresse|a\s+l['’]?adresse|adresse\s+(?:c['’]?est|c\s+est|est)|avenue|rue)\s+([^,.;!?]+)",
             normalized,
             flags=re.IGNORECASE,
         )
@@ -1407,9 +1415,9 @@ class OrchestratorService:
         )
         if danger_match:
             updates["danger_immediate"] = not bool(danger_match.group("negative"))
-        elif re.search(r"\b(?:oui|yes)\s+(?:le\s+)?danger\s+immédiat\b|\b(?:oui|yes)\s+immédiat\b", folded):
+        elif re.search(r"\b(?:oui|yes)\s+(?:le\s+)?danger\s+(?:immédiat|immediat)\b|\b(?:oui|yes)\s+(?:immédiat|immediat)\b", folded):
             updates["danger_immediate"] = True
-        elif re.search(r"\b(?:non|no)\s+(?:le\s+)?danger\s+n['’]?est\s+pas\s+immédiat\b|\b(?:non|no)\s+pas\s+immédiat\b", folded):
+        elif re.search(r"\b(?:non|no)\s+(?:le\s+)?danger\s+n['’]?est\s+pas\s+(?:immédiat|immediat)\b|\b(?:non|no)\s+pas\s+(?:immédiat|immediat)\b", folded):
             updates["danger_immediate"] = False
 
         action_match = re.search(
