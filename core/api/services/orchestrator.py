@@ -31,7 +31,7 @@ from core.intelligence.base import LLMProvider
 from core.intelligence.capabilities import build_capability_catalog
 from core.intelligence.capabilities import compact_capability_catalog
 from core.intelligence.capabilities import resolve_capability_request
-from core.intelligence.self_knowledge import build_self_knowledge
+from core.intelligence.self_knowledge import build_execution_state, build_self_knowledge
 from core.intent.engine import IntentEngine
 from core.mission.models import CreateMissionInput
 from core.mission.system import infer_mission_type
@@ -739,6 +739,18 @@ class OrchestratorService:
             self._dialogue_llm is not None
             and self._dialogue_llm.provider_name != "heuristic"
         )
+        execution_state = build_execution_state(
+            requested=bool(result.intent.entities.get("action_requested")),
+            routed_agent_ids=[agent.agent_id for agent in result.routed_agents],
+            execution_results=execution_results,
+            verified_results={
+                "products": commerce_results,
+                "local_places": local_places,
+                "reminders": reminder_results,
+                "follow_ups": follow_up_results,
+            },
+        )
+        data["execution_state"] = execution_state
         if not llm_cognition_enabled:
             # No generated business reply is allowed when the cognitive
             # provider is absent. This is deliberately technical and does not
@@ -787,12 +799,27 @@ class OrchestratorService:
                 if isinstance(dialogue_case, dict)
                 else []
             )
+            execution_state = build_execution_state(
+                requested=bool(result.intent.entities.get("action_requested")),
+                catalog=catalog,
+                routed_agent_ids=[agent.agent_id for agent in result.routed_agents],
+                execution_results=execution_results,
+                verified_results={
+                    "products": commerce_results,
+                    "local_places": local_places,
+                    "reminders": reminder_results,
+                    "follow_ups": follow_up_results,
+                },
+            )
+            data["execution_state"] = execution_state
             self_knowledge = build_self_knowledge(
                 provider=getattr(last_response, "provider", None) or self._dialogue_llm.provider_name,
                 model=getattr(last_response, "model", None),
                 state=status,
                 catalog=catalog,
-                expose_capabilities=bool(capability_question or informational_request),
+                expose_capabilities=bool(
+                    capability_question or informational_request or safety_follow_up
+                ),
                 verified_results={
                     "products": commerce_results,
                     "local_places": local_places,
@@ -800,6 +827,7 @@ class OrchestratorService:
                     "follow_ups": follow_up_results,
                 },
                 execution_results=execution_results,
+                execution_state=execution_state,
                 unknown=list(execution_errors) + list(missing_information),
             )
             decision = await self._dialogue_llm.decide(
@@ -849,6 +877,7 @@ class OrchestratorService:
                         "knowledge_gate": knowledge_gate.as_context(),
                         "authoritative_runtime": data.get("authoritative_runtime", []),
                         "self_knowledge": self_knowledge,
+                        "execution_state": execution_state,
                         "ecosystem_registry": ecosystem_context,
                         "coordination_response": data["request_context"].get("coordination_response"),
                         "external_action_executed": bool(
@@ -886,6 +915,13 @@ class OrchestratorService:
                         "capability_resolution": capability_resolution,
                     },
                     execution_results=execution_results,
+                    execution_state=build_execution_state(
+                        requested=True,
+                        catalog=catalog,
+                        routed_agent_ids=[agent.agent_id for agent in result.routed_agents],
+                        capability_resolution=capability_resolution,
+                        execution_results=execution_results,
+                    ),
                     unknown=(
                         ["capability_unavailable"]
                         if capability_resolution.get("status") == "capability_unavailable"
@@ -906,6 +942,7 @@ class OrchestratorService:
                         "capability_resolution": capability_resolution,
                         "self_knowledge": followup_knowledge,
                         "verified_results": {},
+                        "execution_state": data["execution_state"],
                         "missing_information": [],
                         "errors": execution_errors,
                     },

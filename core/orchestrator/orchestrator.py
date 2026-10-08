@@ -1407,6 +1407,8 @@ class TessOrchestrator:
                 "resolved_references": [r.model_dump() for r in resolved_refs],
                 "conversation_answer": intent_result.metadata.get("conversation_answer"),
                 "clarification_answer": intent_result.metadata.get("clarification_answer"),
+                "action_requested": intent_result.action_requested,
+                "requested_action": intent_result.requested_action,
             },
         )
 

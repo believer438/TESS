@@ -220,6 +220,12 @@ class DialogueLLMAgent:
             safety_outcome = outcome if isinstance(outcome, dict) else {}
             safety_case = safety_outcome.get("case") if isinstance(safety_outcome.get("case"), dict) else {}
             safety_collected = safety_case.get("collected") if isinstance(safety_case.get("collected"), dict) else {}
+            self_knowledge = safety_outcome.get("self_knowledge")
+            if not isinstance(self_knowledge, dict):
+                self_knowledge = {}
+            available_now = self_knowledge.get("AVAILABLE_NOW")
+            if not isinstance(available_now, dict):
+                available_now = {}
             safety_user = {
                 "message": text.strip()[:1200],
                 "missing_information": list(
@@ -232,6 +238,8 @@ class DialogueLLMAgent:
                     for key in ("status", "domain", "location", "description", "collected")
                     if key in safety_case
                 },
+                "action_state": safety_outcome.get("execution_state") or {},
+                "available_now": available_now,
                 "recent_history": [
                     {"role": item.get("role", ""), "content": str(item.get("content", ""))[:300]}
                     for item in (history or [])[-2:]
@@ -248,13 +256,13 @@ class DialogueLLMAgent:
                     json_mode=False,
                 )
                 answer = response.content.strip()
+                canonical_missing = safety_user.get("missing_information") or []
                 if (
                     answer
                     and response.provider != "unavailable"
-                    and "?" in answer
                     and not self._is_vague_safety_answer(answer)
+                    and ("?" in answer or not canonical_missing)
                 ):
-                    canonical_missing = safety_user.get("missing_information") or []
                     if not canonical_missing and "?" in answer:
                         # Keep the model's natural acknowledgement, but do
                         # not display a collection question that the verified

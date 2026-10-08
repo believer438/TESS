@@ -10,7 +10,7 @@ from core.intelligence.capabilities import (
     compact_capability_catalog,
     resolve_capability_request,
 )
-from core.intelligence.self_knowledge import build_self_knowledge
+from core.intelligence.self_knowledge import build_execution_state, build_self_knowledge
 from core.intelligence.types import LLMResponse
 
 
@@ -72,6 +72,15 @@ class VagueSafetyLLM(StructuredLLM):
         self.calls += 1
         return LLMResponse(
             content="Je comprends. Pouvez-vous me donner plus de détails ?",
+            model="test-model",
+            provider="test",
+        )
+
+
+class NaturalSafetyLLM(StructuredLLM):
+    async def complete(self, messages, **kwargs):
+        return LLMResponse(
+            content="J’ai bien noté l’adresse. Je vérifie maintenant les possibilités réellement disponibles.",
             model="test-model",
             provider="test",
         )
@@ -216,6 +225,29 @@ async def test_safety_vague_answer_is_rejected_without_case_status() -> None:
     assert llm.calls == 1
 
 
+@pytest.mark.asyncio
+async def test_safety_accepts_natural_answer_when_no_field_is_missing() -> None:
+    decision = await DialogueLLMAgent(NaturalSafetyLLM()).decide(
+        "Les pompiers",
+        context={
+            "dialogue_state": "safety_intake",
+            "outcome": {
+                "missing_information": [],
+                "case": {"status": "NEEDS_INFORMATION", "collected": {}},
+                "execution_state": {
+                    "capable": True,
+                    "available": False,
+                    "requested": True,
+                    "executed": False,
+                    "verified": False,
+                },
+            },
+        },
+    )
+    assert decision is not None
+    assert decision.answer.startswith("J’ai bien noté")
+
+
 def test_capability_catalog_contains_contract_not_secrets() -> None:
     catalog = build_capability_catalog()
     assert catalog["rules"]["llm_may_not_execute_tools"] is True
@@ -231,11 +263,50 @@ def test_self_knowledge_keeps_capability_and_outcome_separate() -> None:
         catalog={"agents": [{"id": "support-agent", "status": "ONLINE"}]},
         expose_capabilities=True,
         execution_results=[{"agent_id": "support-agent", "success": True}],
+        execution_state={
+            "capable": True,
+            "available": True,
+            "requested": True,
+            "executed": True,
+            "verified": False,
+        },
     )
     assert state["IDENTITY"]["name"] == "TESS"
     assert state["CAPABILITIES"][0]["id"] == "support-agent"
     assert state["VERIFIED_OUTCOME"]["execution_results"][0]["success"] is True
+    assert state["ACTION_STATE"] == {
+        "capable": True,
+        "available": True,
+        "requested": True,
+        "executed": True,
+        "verified": False,
+    }
     assert state["UNKNOWN"] == []
+
+
+def test_execution_state_never_confuses_capability_with_execution() -> None:
+    state = build_execution_state(
+        requested=True,
+        catalog={
+            "agents": [
+                {
+                    "id": "emergency-agent",
+                    "available_for_real_execution": False,
+                }
+            ]
+        },
+        routed_agent_ids=["emergency-agent"],
+        execution_results=[
+            {"agent_id": "emergency-agent", "success": False, "status": "UNAVAILABLE"}
+        ],
+    )
+    assert state == {
+        "capable": True,
+        "available": False,
+        "requested": True,
+        "executed": False,
+        "verified": False,
+    }
 
 
 def test_abstract_capability_request_resolves_only_bounded_registry_matches() -> None:
