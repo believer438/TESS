@@ -11,7 +11,6 @@ import asyncio
 import json
 import os
 import time
-import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -161,44 +160,11 @@ class ConversationService:
         if not older:
             return recent, ""
 
-        # L'historique ancien n'est pas envoyé par défaut. Il est récupéré à
-        # la demande, par pertinence lexicale bornée, sans seconde requête LLM
-        # et sans charger tous les tours dans le prompt.
-        normalized_query = " ".join(query.casefold().split())
-        history_markers = (
-            "résume", "resume", "rappelle", "historique", "conversation",
-            "dont on parl", "ce dont", "ce sujet", "cela", "plus tôt",
-            "plus tot", "avant", "précédent", "precedent",
-        )
-        if normalized_query and not any(marker in normalized_query for marker in history_markers):
-            return recent, ""
-
-        stop_words = {
-            "avec", "dans", "pour", "mais", "cette", "cela", "tout", "tous",
-            "vous", "nous", "notre", "votre", "est", "une", "des", "les",
-            "qui", "que", "quoi", "comment", "faire", "plus", "ancien",
-            "ancienne", "message", "messages", "conversation", "historique",
-        }
-        terms = {
-            term for term in re.findall(r"[\wÀ-ÿ']+", normalized_query)
-            if len(term) >= 4 and term not in stop_words
-        }
-        if not normalized_query:
-            # Compatibilité pour les appelants internes historiques. Le
-            # endpoint chat fournit toujours ``query`` et suit la branche
-            # sélective ci-dessous.
-            selected = older
-        else:
-            ranked: list[tuple[int, int, dict[str, str]]] = []
-            for index, turn in enumerate(older):
-                normalized_content = " ".join(turn["content"].casefold().split())
-                overlap = sum(1 for term in terms if term in normalized_content)
-                # Les tours les plus récents gagnent à score égal.
-                ranked.append((overlap, index, turn))
-            ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
-            selected = [item[2] for item in ranked[:6] if item[0] > 0]
-            if not selected:
-                selected = older[-4:]
+        # Une formulation nouvelle peut dépendre d'un dossier ancien. On
+        # transmet donc une petite fenêtre récente de l'historique ancien,
+        # sans tenter de comprendre la demande avec des marqueurs lexicaux.
+        # La limite de caractères reste la protection contre un prompt lourd.
+        selected = older[-4:]
         selected.sort(key=lambda turn: turns.index(turn))
 
         lines: list[str] = []
@@ -211,11 +177,7 @@ class ConversationService:
                 break
             lines.append(line)
             used += len(line) + 1
-        label = (
-            "Historique antérieur (extrait factuel)"
-            if not normalized_query
-            else "Historique récupéré à la demande (extraits pertinents)"
-        )
+        label = "Historique antérieur (fenêtre bornée)"
         return recent, label + ":\n" + "\n".join(lines)
 
     async def claim_session(

@@ -189,7 +189,6 @@ class OrchestratorService:
             and isinstance(item.get("content"), str)
         ]
         conversation_summary = str((request_context or {}).get("conversation_summary") or "")[:2400]
-        history_dependent = self._message_needs_history(text)
         # The durable ConversationService is authoritative. The in-memory
         # history is only used by direct callers that do not pass the API
         # history; otherwise combining both would duplicate every turn.
@@ -199,6 +198,7 @@ class OrchestratorService:
             else []
         )
         conversation_history = (guest_history + supplied_history)[-8:]
+        history_dependent = bool(conversation_history or conversation_summary)
         pending_case = (
             self._guest_cases.get(guest_case_key)
             if guest_mode
@@ -1400,25 +1400,14 @@ class OrchestratorService:
     @staticmethod
     def _should_index_memory(*, user_text: str, status: str) -> bool:
         """Décide si un tour mérite une recherche sémantique durable."""
-        normalized = " ".join(user_text.lower().split())
-        if not normalized:
+        if not user_text.strip():
             return False
         if status != "CONVERSATIONAL":
             return True
-        if len(normalized) >= 80:
-            return True
-        return any(
-            marker in normalized
-            for marker in (
-                "souviens",
-                "rappelle",
-                "important",
-                "dossier",
-                "situation",
-                "préférence",
-                "preference",
-            )
-        )
+        # Les tours courts restent dans ConversationService. L'index
+        # sémantique reçoit seulement les tours assez riches pour justifier
+        # un embedding, selon une limite structurelle et non linguistique.
+        return len(user_text.strip()) >= 80
 
     async def _persist_memory_turn(
         self,
@@ -1485,27 +1474,6 @@ class OrchestratorService:
     def _case_title(text: str) -> str:
         normalized = text.strip().replace("\n", " ")
         return (normalized[:120] or "Dossier TESS").capitalize()
-
-    @staticmethod
-    def _message_needs_history(text: str) -> bool:
-        """Indique quand le tour courant doit consulter la mémoire longue."""
-        normalized = " ".join(text.casefold().split())
-        markers = (
-            "de quoi ven",
-            "dont on parl",
-            "ce qu'on vient",
-            "ce que nous ven",
-            "résume",
-            "resume",
-            "rappelle",
-            "historique",
-            "notre conversation",
-            "mon nom",
-            "ce sujet",
-            "cela dont",
-            "ce dont",
-        )
-        return any(marker in normalized for marker in markers)
 
     @staticmethod
     def _extract_case_updates(
