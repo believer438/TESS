@@ -25,8 +25,8 @@ from core.context.engine import ContextEngine
 from core.events.bus import AsyncEventBus, EventType, create_event_envelope
 from core.intent.engine import IntentEngine
 from core.memory import MemorySystem
-from core.mission.models import CreateMissionInput, MissionTask
-from core.mission.system import MissionSystem, infer_mission_type, risk_to_priority
+from core.mission.models import CreateMissionInput, MissionTask, MissionType
+from core.mission.system import MissionSystem, risk_to_priority
 from core.mission.task_graph import TaskGraph
 from core.orchestrator.agent_bus import AgentCommunicationBus
 from core.autonomy.secure_bus import SecureAgentBus
@@ -100,6 +100,21 @@ def _classify_domain(text: str, agents: list[AgentPlugin]) -> str:
         if any(kw.lower() in text.lower() for kw in agent.definition.keywords):
             return agent.definition.supported_domains[0] if agent.definition.supported_domains else "general"
     return "general"
+
+
+def _mission_type_from_intent(intent_type: str) -> MissionType:
+    """Mappe uniquement un contrat d'intention déjà validé vers une mission."""
+    return {
+        "report_emergency": MissionType.FIRE_EMERGENCY,
+        "medical_request": MissionType.MEDICAL_ASSISTANCE,
+        "report_abuse": MissionType.LEGAL_ASSISTANCE,
+        "navigate": MissionType.NAVIGATION,
+        "commerce_search": MissionType.COMMERCE,
+        "banking_query": MissionType.BANKING,
+        "home_control": MissionType.HOME_AUTOMATION,
+        "traffic_query": MissionType.TRAFFIC,
+        "call_contact": MissionType.COMMUNICATION,
+    }.get(intent_type, MissionType.GENERAL)
 
 
 class TessOrchestrator:
@@ -338,7 +353,7 @@ class TessOrchestrator:
             RiskLevel.CRITICAL,
             RiskLevel.HIGH,
         )
-        mission_type = infer_mission_type(input_data.text)
+        mission_type = _mission_type_from_intent(intent_result.intent_type)
 
         if mission_type.value == "FIRE_EMERGENCY":
             fire_event = create_event_envelope(

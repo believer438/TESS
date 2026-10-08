@@ -3,7 +3,12 @@ import asyncio
 import pytest
 
 from workflows.engine import StepResult, StepStatus, WorkflowEngine, WorkflowExecution
-from core.orchestrator.orchestrator import TessOrchestrator, create_tess_core
+from core.orchestrator.orchestrator import (
+    TessOrchestrator,
+    _mission_type_from_intent,
+    create_tess_core,
+)
+from core.mission.models import MissionType
 from core.registry.agent_registry import AgentRegistry
 from core.types.context_models import IntentResult, IntentSeverity
 from core.types.common import RiskLevel
@@ -82,6 +87,11 @@ def test_completed_workflow_accepts_verified_read_only_result():
         },
     )
     assert TessOrchestrator._workflow_completion_is_verified(execution) is True
+
+
+def test_mission_type_comes_from_validated_intent_not_raw_text():
+    assert _mission_type_from_intent("general_query") == MissionType.GENERAL
+    assert _mission_type_from_intent("report_emergency") == MissionType.FIRE_EMERGENCY
 
 
 def test_memory_retrieval_skips_greetings_but_keeps_safety_context():
