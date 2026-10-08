@@ -3,7 +3,10 @@ import asyncio
 import pytest
 
 from workflows.engine import StepResult, StepStatus, WorkflowEngine, WorkflowExecution
-from core.orchestrator.orchestrator import TessOrchestrator
+from core.orchestrator.orchestrator import TessOrchestrator, create_tess_core
+from core.registry.agent_registry import AgentRegistry
+from core.types.context_models import IntentResult, IntentSeverity
+from core.types.common import RiskLevel
 
 
 @pytest.mark.asyncio
@@ -90,3 +93,38 @@ def test_memory_retrieval_skips_greetings_but_keeps_safety_context():
     assert TessOrchestrator._should_retrieve_memory(
         "je veux retrouver les informations de mon dossier"
     ) is True
+
+
+@pytest.mark.asyncio
+async def test_new_operational_wording_reaches_connected_classifier():
+    orchestrator = create_tess_core(
+        AgentRegistry(),
+        bootstrap_integrations=False,
+    )
+
+    class RecordingClassifier:
+        called = False
+
+        async def classify(self, text, **kwargs):
+            self.called = True
+            return IntentResult(
+                intent_id="intent-test",
+                raw_text=text,
+                intent_type="general_query",
+                classified_domain="general",
+                confidence=0.4,
+                risk_level=RiskLevel.LOW,
+                severity=IntentSeverity.INFO,
+                action_requested=False,
+            )
+
+    classifier = RecordingClassifier()
+    orchestrator._intent_classifier = classifier
+
+    await orchestrator._classify_intent(
+        "On avance comment avec cette situation ?",
+        enriched_text="On avance comment avec cette situation ?",
+        user_id="user-test",
+    )
+
+    assert classifier.called is True
