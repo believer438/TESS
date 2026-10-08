@@ -419,7 +419,11 @@ class OrchestratorService:
             )
         informational_question = bool(report.get("informational_question"))
         informational_request = bool(report.get("informational_request"))
-        capability_question = bool(report.get("capability_question")) or self._orchestrator._is_capability_question(text)
+        # Le cerveau décide si le message porte sur une capacité. Le service
+        # ne doit pas transformer une liste de phrases connue en routeur
+        # lexical : une formulation nouvelle doit atteindre DialogueLLMAgent,
+        # qui peut demander le catalogue via capability_request.
+        capability_question = bool(report.get("capability_question"))
         dialogue_state = report.get("dialogue_state")
         if knowledge_gate.must_admit_unknown and not dialogue_state:
             dialogue_state = "knowledge_gap"
