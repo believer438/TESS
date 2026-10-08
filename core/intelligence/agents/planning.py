@@ -56,12 +56,12 @@ class PlanningLLMAgent:
             )
         except Exception as exc:
             logger.debug("PlanningLLMAgent — erreur LLM: %s", exc)
-            return self._heuristic_plan(goal, domain, priority, available_agents)
+            return self._unavailable_plan(goal)
 
         if response.structured and response.structured.get("steps"):
             return self._from_structured(response.structured, response.provider, response.fallback)
 
-        return self._heuristic_plan(goal, domain, priority, available_agents)
+        return self._unavailable_plan(goal)
 
     def _from_structured(
         self,
@@ -88,65 +88,13 @@ class PlanningLLMAgent:
             fallback=fallback,
         )
 
-    def _heuristic_plan(
-        self,
-        goal: str,
-        domain: str,
-        priority: str,
-        available_agents: list[str] | None,
-    ) -> PlanningResult:
-        agent = (available_agents or ["supervisor-agent"])[0]
-        steps: list[PlanningStep] = [
-            PlanningStep(step_id="t1", action="classify_intent", agent_hint="reasoning-agent"),
-            PlanningStep(step_id="t2", action="evaluate_policy", agent_hint="security-agent", dependencies=["t1"]),
-        ]
-
-        if domain in ("emergency", "medical"):
-            steps.extend(
-                [
-                    PlanningStep(
-                        step_id="t3",
-                        action="resolve_location",
-                        agent_hint="location-agent",
-                        dependencies=["t2"],
-                        parallel_group=1,
-                    ),
-                    PlanningStep(
-                        step_id="t4",
-                        action="assess_situation",
-                        agent_hint=f"{domain}-agent",
-                        dependencies=["t2"],
-                        parallel_group=1,
-                    ),
-                    PlanningStep(
-                        step_id="t5",
-                        action="coordinate_response",
-                        agent_hint="communication-agent",
-                        dependencies=["t3", "t4"],
-                    ),
-                ]
-            )
-        else:
-            steps.append(
-                PlanningStep(
-                    step_id="t3",
-                    action="delegate_domain",
-                    agent_hint=agent,
-                    dependencies=["t2"],
-                )
-            )
-
-        if priority in ("P0", "P1"):
-            steps.insert(
-                0,
-                PlanningStep(step_id="t0", action="flag_priority", agent_hint="security-agent"),
-            )
-
+    def _unavailable_plan(self, goal: str) -> PlanningResult:
+        """Ne fabrique aucun plan métier sans décision d'un modèle."""
         return PlanningResult(
             plan_id=f"pln_{uuid.uuid4().hex[:10]}",
             goal=goal,
-            steps=steps,
-            rationale=f"Plan heuristique {domain} — {len(steps)} étapes",
+            steps=[],
+            rationale="",
             provider="heuristic",
             fallback=True,
         )

@@ -692,7 +692,7 @@ class TestReasoningAndPlanning:
             priority="P0",
             available_agents=["location-agent", "emergency-agent"],
         )
-        assert len(plan.steps) >= 3
+        assert plan.steps == []
         assert plan.fallback is True
 
 
