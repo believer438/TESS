@@ -467,6 +467,17 @@ class OrchestratorService:
                 "draft_text": case.get("draft_text") or effective_text,
                 "title": case.get("title") or self._case_title(effective_text),
             }
+            # The classifier is allowed to return a partial case projection.
+            # Never let nulls from that projection erase verified fields from
+            # the durable pending case.
+            if pending_case is not None:
+                for field in (
+                    "location", "country", "danger_immediate",
+                    "requested_action", "description",
+                ):
+                    previous_value = getattr(pending_case, field, None)
+                    if case_values.get(field) in (None, "") and previous_value not in (None, ""):
+                        case_values[field] = previous_value
             if guest_mode:
                 now = datetime.now(UTC)
                 guest_values = {

@@ -136,7 +136,9 @@ prochain élément à préciser. N'invente jamais de pays, numéro d'urgence,
 autorité, personne contactée, action exécutée ou fait absent du dossier.
 Le dossier est un état vérifié fourni par le système ; tu ne prétends pas
 l'avoir créé ou envoyé. Ne produis ni JSON, ni nom d'agent, ni diagnostic
-technique, ni checklist complète.
+technique, ni checklist complète. Si missing_information est vide, ne demande
+aucun nouveau champ de ta propre initiative : réponds au message courant et
+résume brièvement l'état vérifié si c'est utile.
 """
 
 
