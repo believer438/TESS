@@ -1167,6 +1167,8 @@ class OrchestratorService:
                     "verified": False,
                 },
             )
+            if guest_mode:
+                self._guest_cases[guest_case_key] = saved_case
             data["case"] = saved_case.model_dump(mode="json")
         data["intelligence"] = intelligence
 
