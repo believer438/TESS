@@ -316,6 +316,19 @@ class TestIntentClassifierLLM:
         assert result.action_requested is False
 
     @pytest.mark.asyncio
+    async def test_direct_danger_statement_enters_safety_intake(self) -> None:
+        classifier = IntentClassifierLLM(
+            intent_engine=IntentEngine(agent_registry=AgentRegistry([])),
+            llm=HeuristicLLMProvider(),
+        )
+        # The safety guard recognizes the disclosure without inventing a
+        # location, an agent or an external action.
+        classified = await classifier.classify("je suis en danger")
+        assert classified.metadata["dialogue_state"] == "safety_intake"
+        assert classified.required_agents == []
+        assert classified.action_requested is False
+
+    @pytest.mark.asyncio
     async def test_casual_conversation_cannot_become_a_mission(self) -> None:
         class HallucinatingLLM:
             async def complete_json(self, messages):

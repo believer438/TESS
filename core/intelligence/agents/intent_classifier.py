@@ -418,9 +418,20 @@ class IntentClassifierLLM:
             "agresseur", "menace", "ma maison", "mon domicile", "derrière ma maison",
             "derriere ma maison",
         )
-        return any(term in normalized for term in danger_terms) and any(
-            term in normalized for term in relationship_or_threat
+        if not any(term in normalized for term in danger_terms):
+            return False
+        # Une déclaration directe de danger est déjà suffisante pour ouvrir
+        # l'intake de sécurité. Elle ne doit pas être traitée comme une
+        # conversation ordinaire simplement parce que le contexte n'a pas
+        # encore mentionné une personne, un lieu ou une relation.
+        direct_danger = (
+            "je suis en danger" in normalized
+            or "en danger immédiat" in normalized
+            or "en danger immediat" in normalized
+            or "danger immédiat" in normalized
+            or "danger immediat" in normalized
         )
+        return direct_danger or any(term in normalized for term in relationship_or_threat)
 
     @staticmethod
     def _is_explanation_follow_up(text: str) -> bool:
