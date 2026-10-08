@@ -508,6 +508,14 @@ class DialogueLLMAgent:
             outcome.get("capability_question")
             or outcome.get("informational_request")
             or any((outcome.get("verified_results") or {}).values())
+            or (
+                context.get("dialogue_state") in {"safety_intake", "alert_intake"}
+                and not (
+                    (outcome.get("case") or {}).get("collected", {}).get("missing_information")
+                    if isinstance(outcome.get("case"), dict)
+                    else outcome.get("missing_information")
+                )
+            )
         ) if isinstance(outcome, dict) else False
         payload = {
             "message": text,
