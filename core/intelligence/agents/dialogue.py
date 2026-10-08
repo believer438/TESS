@@ -254,7 +254,13 @@ class DialogueLLMAgent:
                     and "?" in answer
                     and not self._is_vague_safety_answer(answer)
                 ):
-                    if self._safety_answer_requests_known_field(answer, safety_user):
+                    canonical_missing = safety_user.get("missing_information") or []
+                    if not canonical_missing and "?" in answer:
+                        # Keep the model's natural acknowledgement, but do
+                        # not display a collection question that the verified
+                        # dossier does not request.
+                        answer = answer.split("?", 1)[0].rstrip(" ,;:") + "."
+                    elif self._safety_answer_requests_known_field(answer, safety_user):
                         answer = await self._repair_known_safety_question(
                             text=text,
                             answer=answer,
