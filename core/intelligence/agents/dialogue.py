@@ -122,7 +122,9 @@ pas une réponse précédente si le message a changé. N'invente aucun fait et n
 prétends pas avoir exécuté une action. Si le message est vague, pose une
 question simple qui suit réellement ce que l'utilisateur vient de dire. Utilise
 les deux derniers tours pour résoudre « cela », « vérifier », « lui » ou toute
-autre référence implicite avant de demander de quoi il s'agit.
+autre référence implicite avant de demander de quoi il s'agit. Pour une relance
+courte, réponds à l'intention du tour précédent et ne répète pas une limite
+déjà expliquée ; demande uniquement la précision qui manque encore.
 """
 
 _SAFETY_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS et tu conduis un entretien de sécurité.
