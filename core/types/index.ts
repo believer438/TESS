@@ -141,7 +141,7 @@ export interface AgentRouteResult {
 
 export interface OrchestratorResult {
   intent: Intent;
-  mission: Mission;
+  mission: Mission | null;
   routed_agents: AgentRouteResult[];
   policy: PolicyDecision;
   events_emitted: string[];

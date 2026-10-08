@@ -19,6 +19,8 @@ export interface ProcessMessageInput {
   session_id: string;
   user_id: string;
   trace: TraceContext;
+  selected_agent_id?: string;
+  selected_capability?: string;
 }
 
 export interface TessOrchestrator {
@@ -43,15 +45,6 @@ function classifyRisk(text: string): RiskLevel {
   if (high.some((k) => lower.includes(k))) return "HIGH";
   if (medium.some((k) => lower.includes(k))) return "MEDIUM";
   return "LOW";
-}
-
-function classifyDomain(text: string, agents: AgentPlugin[]): string {
-  const matches = agents.filter((a) => {
-    const keywords = a.definition.keywords ?? [];
-    return keywords.some((kw) => text.toLowerCase().includes(kw.toLowerCase()));
-  });
-  if (matches.length > 0) return matches[0].definition.domain;
-  return "general";
 }
 
 /** Orchestrateur central TESS — route intents vers agents et gère missions */
@@ -96,28 +89,15 @@ export class TessCoreOrchestrator implements TessOrchestrator {
       );
     }
 
-    const enabledAgents = Array.from(
-      new Map(
-        this.agentRegistry
-          .list()
-          .filter((d) => d.status === "ENABLED")
-          .map((d) => [d.id, this.agentRegistry.get(d.id)!])
-      ).values()
-    );
-
     const risk = classifyRisk(input.text);
-    const domain = classifyDomain(input.text, enabledAgents);
-    const keywordMatches = this.agentRegistry.findByKeyword(input.text);
-    const domainMatches = this.agentRegistry.findByDomain(domain);
-
-    const routedSet = new Map<string, AgentPlugin>();
-    for (const agent of [...keywordMatches, ...domainMatches]) {
-      routedSet.set(agent.definition.id, agent);
-    }
-    if (routedSet.size === 0) {
-      const supervisor = this.agentRegistry.get("supervisor-agent");
-      if (supervisor) routedSet.set(supervisor.definition.id, supervisor);
-    }
+    const explicitlySelected = input.selected_agent_id
+      ? this.agentRegistry.findByIds([input.selected_agent_id])
+      : [];
+    const routedSet = new Map<string, AgentPlugin>(
+      explicitlySelected.map((agent) => [agent.definition.id, agent])
+    );
+    const selectedAgent = explicitlySelected[0];
+    const domain = selectedAgent?.definition.domain ?? "general";
 
     const routedAgents = Array.from(routedSet.values()).map((agent, idx) => ({
       agent_id: agent.definition.id,
@@ -134,6 +114,22 @@ export class TessCoreOrchestrator implements TessOrchestrator {
       requires_confirmation: risk === "CRITICAL" || risk === "HIGH",
       suggested_agents: routedAgents.map((r) => r.agent_id),
     };
+
+    if (!selectedAgent) {
+      return {
+        intent,
+        mission: null,
+        routed_agents: [],
+        policy: this.policyEngine.evaluate({
+          action: "process:unresolved",
+          agent_id: "unknown",
+          user_permissions: context.user.permissions,
+          risk_level: risk,
+          domain: "general",
+        }),
+        events_emitted: [],
+      };
+    }
 
     const policy = this.policyEngine.evaluate({
       action: `process:${domain}`,
@@ -172,7 +168,12 @@ export class TessCoreOrchestrator implements TessOrchestrator {
 
       const result = await agent.handle({
         intent: input.text,
-        context: { session_id: input.session_id, domain, risk },
+        context: {
+          session_id: input.session_id,
+          domain,
+          risk,
+          capability: input.selected_capability,
+        },
         mission_id: mission.mission_id,
       });
 

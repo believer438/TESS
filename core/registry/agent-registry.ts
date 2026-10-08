@@ -49,13 +49,16 @@ export class InMemoryAgentRegistry {
 
   list(): AgentDefinition[] { return Array.from(this.agents.values(), (a) => a.definition); }
 
-  findByKeyword(text: string): AgentPlugin[] {
-    const normalized = text.toLocaleLowerCase();
+  findByIds(agentIds: string[]): AgentPlugin[] {
+    const requested = new Set(agentIds.map((id) => id.trim()).filter(Boolean));
     return Array.from(this.agents.values()).filter((agent) =>
       agent.definition.status === "ENABLED" &&
-      agent.definition.keywords.some((keyword) => normalized.includes(keyword.toLocaleLowerCase()))
+      requested.has(agent.definition.id)
     );
   }
+
+  /** Compatibilité legacy : le texte ne sélectionne plus d’agent. */
+  findByKeyword(_text: string): AgentPlugin[] { return []; }
 
   findByDomain(domain: string): AgentPlugin[] {
     return Array.from(this.agents.values()).filter((agent) =>
