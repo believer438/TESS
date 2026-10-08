@@ -792,30 +792,31 @@ class DialogueLLMAgent:
         cannot erase a person's report or replace it with a vague question.
         """
         outcome = context.get("outcome") or {}
-        missing = set(outcome.get("missing_information") or [])
-        questions: list[str] = []
+        case = outcome.get("case") if isinstance(outcome.get("case"), dict) else {}
+        collected = case.get("collected") if isinstance(case.get("collected"), dict) else {}
+        missing = set(
+            collected.get("missing_information")
+            if "missing_information" in collected
+            else outcome.get("missing_information") or []
+        )
+        # En mode dégradé, une seule question critique vaut mieux qu'un
+        # questionnaire générique. La liste vient de l'état du dossier ; elle
+        # n'est pas reconstruite à partir de mots-clés du message courant.
         if {"location", "country", "city_or_location"} & missing:
-            questions.append("Dans quel quartier ou à quelle adresse vous trouvez-vous ?")
-        if "danger_immediate" in missing:
-            questions.append("Le danger est-il immédiat maintenant ?")
-        if "people_affected" in missing:
-            questions.append("Qui est avec vous ou directement exposé ?")
-        if "requested_action" in missing:
-            questions.append(
-                "Voulez-vous seulement enregistrer les faits, ou demander une coordination ?"
-            )
-        if not questions:
-            questions = [
-                "Dans quel quartier êtes-vous ? Le danger est-il immédiat maintenant ?"
-            ]
+            answer = "Pour vous aider sans perdre de temps, où vous trouvez-vous exactement ?"
+        elif "danger_immediate" in missing:
+            answer = "Le danger est-il immédiat maintenant ?"
+        elif "people_affected" in missing:
+            answer = "Qui est avec vous ou directement exposé ?"
+        elif "requested_action" in missing:
+            answer = "Souhaitez-vous seulement documenter les faits ou demander une coordination ?"
+        else:
+            answer = "Je reste avec vous. Dites-moi seulement ce qui change ou ce dont vous avez besoin maintenant."
         return DialogueDecision(
             kind="INCOMPLETE_REPORT",
             intent="safety_intake",
             needs_clarification=True,
-            answer=(
-                "Je comprends que la situation peut être dangereuse. "
-                + " ".join(questions)
-            ),
+            answer="Je comprends que la situation peut être dangereuse. " + answer,
         )
 
     @staticmethod

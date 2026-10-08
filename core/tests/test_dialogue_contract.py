@@ -209,7 +209,7 @@ async def test_safety_vague_answer_is_rejected_without_case_status() -> None:
         },
     )
     assert decision is not None
-    assert "quartier" in decision.answer
+    assert "où" in decision.answer
     assert "plus de détails" not in decision.answer
     # The compact safety contract uses one cognitive call and falls back to
     # the validated question when that answer is too vague.
@@ -305,7 +305,7 @@ async def test_concrete_classifier_clarification_does_not_trigger_second_llm_cal
     )
     assert decision is not None
     assert decision.needs_clarification is True
-    assert "quartier" in decision.answer
+    assert "où" in decision.answer
 
 
 @pytest.mark.asyncio
