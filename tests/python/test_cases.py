@@ -124,6 +124,19 @@ async def test_follow_up_extracts_generic_address_people_and_immediate_danger(tm
     assert immediate["danger_immediate"] is True
     assert immediate["collected"]["requested_action"] == "document"
 
+    affirmative = OrchestratorService._extract_case_updates(
+        "Oui le danger est immédiat",
+        pending_case=case,
+        request_context={},
+    )
+    negative = OrchestratorService._extract_case_updates(
+        "Non, le danger n'est pas immédiat",
+        pending_case=case,
+        request_context={},
+    )
+    assert affirmative["danger_immediate"] is True
+    assert negative["danger_immediate"] is False
+
 
 async def test_guest_case_survives_restart_and_can_be_claimed(tmp_path):
     path = tmp_path / "cases.json"

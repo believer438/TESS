@@ -1366,11 +1366,13 @@ class OrchestratorService:
             updates["collected"].setdefault("known_fields", []).append("people_affected")
 
         danger_match = re.search(
-            r"danger\s+(?:est\s+)?(?:immédiat|immediat)\s*(?:[:=]|est)?\s*(oui|non|yes|no)\b",
+            r"\b(?:oui\s+)?(?:le\s+)?danger\s+"
+            r"(?P<negative>n['’]est\s+pas\s+|n\s+est\s+pas\s+)?"
+            r"(?:(?:est)\s+)?(?:immédiat|immediat)\b",
             folded,
         )
         if danger_match:
-            updates["danger_immediate"] = danger_match.group(1) in {"oui", "yes"}
+            updates["danger_immediate"] = not bool(danger_match.group("negative"))
 
         action_match = re.search(
             r"(?:seulement|juste)\s+(?:enregistrer|documenter)|"
