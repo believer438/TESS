@@ -61,7 +61,7 @@ class VisionAgent:
             )
         except Exception as exc:
             logger.debug("VisionAgent — erreur LLM: %s", exc)
-            return self._heuristic_analysis(image_bytes)
+            return self._unavailable_analysis()
 
         if response.structured and response.structured.get("description") is not None:
             data = response.structured
@@ -76,7 +76,7 @@ class VisionAgent:
                 fallback=response.fallback,
             )
 
-        return self._heuristic_analysis(image_bytes)
+        return self._unavailable_analysis()
 
     async def analyze_image_base64(
         self,
@@ -89,25 +89,13 @@ class VisionAgent:
             return self._empty_result("Encodage base64 invalide")
         return await self.analyze_image(raw, **kwargs)
 
-    def _heuristic_analysis(self, image_bytes: bytes) -> VisionAnalysisResult:
-        size_kb = len(image_bytes) / 1024
+    def _unavailable_analysis(self) -> VisionAnalysisResult:
+        """Ne fabrique aucune observation sans modèle vision connecté."""
         return VisionAnalysisResult(
-            description=(
-                "Analyse visuelle stub — pipeline TESS Live non connecté. "
-                f"Image reçue ({size_kb:.1f} Ko). Indices non extraits sans modèle vision."
-            ),
-            labels=["stub", "tess-live", "geolocation-pending"],
-            candidates=[
-                {
-                    "zone": "Goma — zone indéterminée",
-                    "confidence": 0.0,
-                    "resolution_level": "ville",
-                    "note": "Confiance insuffisante — collecte terrain requise",
-                }
-            ],
+            description="Analyse visuelle indisponible : aucun modèle vision connecté.",
             confidence=0.0,
             inference_type="INFERENCE",
-            provider="heuristic",
+            provider="unavailable",
             fallback=True,
         )
 
