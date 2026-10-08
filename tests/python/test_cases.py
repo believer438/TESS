@@ -138,6 +138,46 @@ async def test_follow_up_extracts_generic_address_people_and_immediate_danger(tm
     assert negative["danger_immediate"] is False
 
 
+async def test_follow_up_keeps_progressive_location_phone_and_short_immediate(tmp_path):
+    service = CaseService(path=tmp_path / "cases.json")
+    case = await service.create_or_update(
+        user_id="guest_session-user",
+        session_id="session-1",
+        values={
+            "domain": "emergency",
+            "status": CaseStatus.NEEDS_INFORMATION,
+            "collected": {
+                "missing_information": [
+                    "city_or_location", "contact_phone", "danger_immediate"
+                ]
+            },
+        },
+    )
+
+    neighbourhood = OrchestratorService._extract_case_updates(
+        "le quartier Kasika", pending_case=case, request_context={}
+    )
+    assert neighbourhood["location"] == "Kasika"
+
+    city_and_address = OrchestratorService._extract_case_updates(
+        "la ville de Goma, l'adresse c'est Kasika avenue Kabega",
+        pending_case=case,
+        request_context={},
+    )
+    assert city_and_address["location"] == "Kasika avenue Kabega"
+    assert city_and_address["collected"]["city"] == "Goma"
+
+    phone = OrchestratorService._extract_case_updates(
+        "0999371251", pending_case=case, request_context={}
+    )
+    assert phone["collected"]["contact_phone"] == "0999371251"
+
+    immediate = OrchestratorService._extract_case_updates(
+        "oui immédiat", pending_case=case, request_context={}
+    )
+    assert immediate["danger_immediate"] is True
+
+
 async def test_guest_case_survives_restart_and_can_be_claimed(tmp_path):
     path = tmp_path / "cases.json"
     guest_service = CaseService(path=path)

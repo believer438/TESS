@@ -437,7 +437,18 @@ class OrchestratorService:
             # known; never infer an action or a safety decision here.
             missing = list(collected.get("missing_information") or case.get("missing_information") or [])
             known_fields = set(case_updates) | set(collected.get("known_fields") or [])
-            missing = [field for field in missing if field not in known_fields]
+            # The classifier and the case schema use a few compatible names
+            # for the same datum.  Resolve those aliases centrally so a city,
+            # address, or phone supplied by the user is not asked for again.
+            known_aliases = {
+                "location": {"location", "city_or_location"},
+                "city": {"city", "city_or_location"},
+                "contact_phone": {"contact_phone", "phone", "telephone"},
+            }
+            missing = [
+                field for field in missing
+                if not any(field in known_aliases.get(known, {known}) for known in known_fields)
+            ]
             collected["known_fields"] = sorted(known_fields)
             collected["missing_information"] = missing
             case_values = {
@@ -1334,14 +1345,29 @@ class OrchestratorService:
             r"\b(goma|kinshasa|bukavu|lubumbashi|bunia)\b",
             folded,
         )
-        if city_match:
+        # Keep a city as a separate fact when the same message contains a
+        # neighbourhood/address.  Otherwise a later "la ville de Goma"
+        # would overwrite the more precise "Kasika avenue Kabega".
+        explicit_place_match = re.search(
+            r"\b(?:quartier|secteur)\s+([^,.;!?]+)|"
+            r"\b(?:à|a)\s+l['’]adresse\s+(?:c['’]est\s+|est\s+)?([^,.;!?]+)|"
+            r"\badresse\s+(?:c['’]est\s+|est\s+)([^,.;!?]+)",
+            normalized,
+            flags=re.IGNORECASE,
+        )
+        if city_match and not explicit_place_match:
             updates["location"] = normalized[city_match.start():city_match.end()]
+        elif city_match:
+            updates.setdefault("collected", {})
+            updates["collected"]["city"] = normalized[city_match.start():city_match.end()]
+            updates["collected"].setdefault("known_fields", []).append("city")
 
         # Une adresse de sécurité ne se limite pas à une ville connue. Le
         # dossier doit conserver le lieu réellement fourni (« quartier Kasika
         # avenue Kabega ») sans demander à l'utilisateur de le répéter.
         address_match = re.search(
-            r"\b(?:dans\s+le\s+quartier|dans\s+le\s+secteur|à\s+l['’]adresse|a\s+l['’]adresse|avenue|rue)\s+([^,.;!?]+)",
+            r"\b(?:dans\s+le\s+quartier|dans\s+le\s+secteur|le\s+quartier|le\s+secteur|"
+            r"à\s+l['’]adresse|a\s+l['’]adresse|adresse\s+(?:c['’]est|est)|avenue|rue)\s+([^,.;!?]+)",
             normalized,
             flags=re.IGNORECASE,
         )
@@ -1349,6 +1375,14 @@ class OrchestratorService:
             candidate = address_match.group(1).strip(" \t\n-")
             if candidate:
                 updates["location"] = candidate
+
+        phone_match = re.search(r"(?<!\d)(?:\+?\d[\d\s().-]{7,}\d)(?!\d)", normalized)
+        if phone_match:
+            phone = re.sub(r"\D", "", phone_match.group(0))
+            if 8 <= len(phone) <= 15:
+                updates.setdefault("collected", {})
+                updates["collected"]["contact_phone"] = phone_match.group(0).strip()
+                updates["collected"].setdefault("known_fields", []).append("contact_phone")
 
         # Les personnes exposées font partie du dossier, mais ne sont pas un
         # champ d'action. On les conserve comme fait déclaré et on retire
@@ -1373,6 +1407,10 @@ class OrchestratorService:
         )
         if danger_match:
             updates["danger_immediate"] = not bool(danger_match.group("negative"))
+        elif re.search(r"\b(?:oui|yes)\s+(?:le\s+)?danger\s+immédiat\b|\b(?:oui|yes)\s+immédiat\b", folded):
+            updates["danger_immediate"] = True
+        elif re.search(r"\b(?:non|no)\s+(?:le\s+)?danger\s+n['’]?est\s+pas\s+immédiat\b|\b(?:non|no)\s+pas\s+immédiat\b", folded):
+            updates["danger_immediate"] = False
 
         action_match = re.search(
             r"(?:seulement|juste)\s+(?:enregistrer|documenter)|"
