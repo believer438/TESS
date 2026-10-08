@@ -82,12 +82,10 @@ class IntentClassifierLLM:
         alert_mode: bool = False,
     ) -> IntentResult:
         model_backed = self._is_model_backed()
-        # A real provider owns semantic interpretation. The legacy intent
-        # engine is intentionally kept only as an explicit degraded fallback;
-        # using its keyword result here would still bias the model before it
-        # sees a novel formulation.
-        degraded_baseline = self._engine.classify(text, resolved_text=resolved_text)
-        baseline = self._neutral_baseline(text, resolved_text=resolved_text) if model_backed else degraded_baseline
+        # No provider is allowed to substitute the legacy keyword engine for
+        # semantic understanding. It remains available to isolated legacy
+        # callers, but this LLM facade always starts from a neutral envelope.
+        baseline = self._neutral_baseline(text, resolved_text=resolved_text)
         # Local heuristics are safety constraints only. They no longer own
         # the cognitive decision: every non-empty message reaches the LLM
         # gateway, including greetings, capability questions and novel
@@ -97,21 +95,14 @@ class IntentClassifierLLM:
         # provider. A real LLM must interpret the language and conversation;
         # otherwise every new wording is silently forced through the same
         # developer-authored phrase catalogue.
-        informational_question = (
-            self._is_informational_action_question(text) if not model_backed else False
-        )
-        informational_request = (
-            self._is_information_request(text, baseline) if not model_backed else False
-        )
-        capability_question = self._is_capability_question(text) if not model_backed else False
+        informational_question = False
+        informational_request = False
+        capability_question = False
         action_clarification = (
             self._clarification_for_sensitive_action(text, baseline)
             if not model_backed else None
         )
-        clarification = (
-            self._clarification_for_incomplete_report(text, baseline)
-            if not model_backed else None
-        )
+        clarification = None
         # This is a safety boundary, not a language router. Once a concrete
         # disclosure is detected, establish the minimal safety state locally
         # and let the dialogue LLM formulate the next question. A second LLM
@@ -278,7 +269,7 @@ class IntentClassifierLLM:
         # A provider outage is not evidence that the keyword engine understood
         # the user. Keep the neutral envelope for a real-model path; only an
         # explicitly heuristic/stub provider may use the degraded baseline.
-        decision_baseline = degraded_baseline if not model_backed else baseline
+        decision_baseline = baseline
         fallback_provider = str(
             getattr(llm_result, "provider", "") if llm_result is not None else ""
         ).casefold()
