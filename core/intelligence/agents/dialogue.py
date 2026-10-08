@@ -240,7 +240,7 @@ class DialogueLLMAgent:
             # en « indisponible » après un simple message conversationnel.
             # La validation reste locale; une réponse technique ou vide est
             # refusée sans inventer de contenu.
-            if response.fallback:
+            if response.fallback and response.provider == "unavailable":
                 return None
             if not answer:
                 return None
