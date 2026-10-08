@@ -3,17 +3,14 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import re
-from typing import Any
 
 from core.intelligence.base import EmbeddingProvider, LLMProvider, RerankerProvider, STTProvider, TTSProvider
 from core.intelligence.types import (
     EmbeddingResult,
     LLMMessage,
     LLMResponse,
-    LLMRole,
     RerankCandidate,
     RerankResult,
     SpeechSynthesisResult,
@@ -22,7 +19,7 @@ from core.intelligence.types import (
 
 
 class HeuristicLLMProvider(LLMProvider):
-    """Réponses rule-based lorsque aucun provider cloud n'est configuré."""
+    """Provider de compatibilité qui refuse toute compréhension simulée."""
 
     @property
     def provider_name(self) -> str:
@@ -36,14 +33,11 @@ class HeuristicLLMProvider(LLMProvider):
         max_tokens: int | None = None,
         json_mode: bool = False,
     ) -> LLMResponse:
-        user_text = _last_user_message(messages)
-        structured = _heuristic_structured(user_text) if json_mode else None
-        content = json.dumps(structured, ensure_ascii=False) if json_mode else _heuristic_text(user_text)
         return LLMResponse(
-            content=content,
-            model="heuristic-v0",
+            content="",
+            model="unavailable",
             provider=self.provider_name,
-            structured=structured,
+            structured=None,
             fallback=True,
         )
 
@@ -153,59 +147,6 @@ class StubTTSProvider(TTSProvider):
             fallback=True,
             metadata={"voice": voice or "default", "language": language, "text_length": len(text)},
         )
-
-
-def _last_user_message(messages: list[LLMMessage]) -> str:
-    for msg in reversed(messages):
-        if msg.role == LLMRole.USER:
-            return msg.content
-    return messages[-1].content if messages else ""
-
-
-def _heuristic_text(text: str) -> str:
-    lower = text.lower()
-    if any(k in lower for k in ("incendie", "fire", "urgence")):
-        return "Classification heuristique : urgence/incendie détectée."
-    if any(k in lower for k in ("tradu", "translate", "swahili", "lingala")):
-        return "Classification heuristique : demande de traduction."
-    if any(k in lower for k in ("photo", "image", "où", "localisation")):
-        return "Classification heuristique : analyse visuelle ou géolocalisation."
-    return "Classification heuristique : intention générale."
-
-
-def _heuristic_structured(text: str) -> dict[str, Any]:
-    lower = text.lower()
-    intent_type = "general_query"
-    domain = "general"
-    risk = "LOW"
-
-    if any(k in lower for k in ("incendie", "fire", "feu")):
-        intent_type, domain, risk = "report_emergency", "emergency", "CRITICAL"
-    elif any(k in lower for k in ("ambulance", "médical", "medical", "hôpital")):
-        intent_type, domain, risk = "medical_request", "medical", "HIGH"
-    elif any(k in lower for k in ("trafic", "traffic", "circulation")):
-        intent_type, domain, risk = "traffic_query", "traffic", "MEDIUM"
-    elif any(k in lower for k in ("banque", "solde", "virement", "paiement")):
-        intent_type, domain, risk = "banking_query", "banking", "HIGH"
-    elif any(k in lower for k in ("tradu", "translate")):
-        intent_type, domain = "translation_request", "communication"
-    elif any(k in lower for k in ("photo", "image", "où est")):
-        intent_type, domain = "visual_geolocation", "mapping"
-
-    entities = re.findall(
-        r"\b(?:incendie|fire|hôpital|hospital|banque|route|boutique|goma)\b",
-        lower,
-        re.IGNORECASE,
-    )
-
-    return {
-        "intent_type": intent_type,
-        "domain": domain,
-        "risk_level": risk,
-        "entities": list(dict.fromkeys(entities)),
-        "confidence": 0.55,
-        "reasoning": "Analyse heuristique locale — aucune clé API configurée.",
-    }
 
 
 def _hash_to_vector(text: str, dimension: int) -> list[float]:

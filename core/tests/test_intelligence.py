@@ -253,8 +253,8 @@ class TestProviderFactory:
             [LLMMessage(role=LLMRole.USER, content="Il y a un incendie")]
         )
         assert response.fallback is True
-        assert response.structured is not None
-        assert response.structured["intent_type"] == "report_emergency"
+        assert response.structured is None
+        assert response.content == ""
 
     @pytest.mark.asyncio
     async def test_stt_tts_stubs(self) -> None:
