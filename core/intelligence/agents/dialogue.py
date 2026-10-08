@@ -697,6 +697,8 @@ class DialogueLLMAgent:
         collected = collected if isinstance(collected, dict) else {}
         known = set(collected.get("known_fields") or [])
         missing = set(safety_user.get("missing_information") or [])
+        if not missing and "?" in answer:
+            return True
         for field, aliases, markers in (
             ("contact_phone", {"contact_phone", "phone", "telephone"}, ("téléphone", "telephone", "contact")),
             ("location", {"location", "city", "city_or_location"}, ("adresse", "quartier", "avenue", "rue")),
