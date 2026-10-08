@@ -68,28 +68,14 @@ def preprocess_text(text: str, *, has_attachment: bool = False) -> InputProfile:
 
 
 def is_casual_conversation(text: str) -> bool:
-    """Return whether the bounded no-action Fast Path may be used.
+    """Compatibility hook kept neutral so language never selects a fast path.
 
-    This is deliberately a routing guard, not an answer generator. Messages
-    outside this small contract continue through the LLM and orchestrator.
+    Conversation shape is determined by the model and the persisted context.
+    A finite list of greetings would hide new formulations and could make a
+    follow-up lose the state it needs.
     """
-    normalized = re.sub(r"[^a-zàâçéèêëîïôûùüÿñæœ'\s?]", " ", text.lower())
-    normalized = re.sub(r"\s+", " ", normalized).strip()
-    normalized = re.sub(r"\b(?:tess|assistant)\b", " ", normalized)
-    normalized = re.sub(r"\s+", " ", normalized).strip()
-    return bool(re.fullmatch(
-        r"(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
-        r"comment ca va|ça va|ca va|comment vas[- ]tu|comment tu vas|"
-        r"comment vous allez|comment allez[- ]vous|tu vas bien|vous allez bien|"
-        r"qui es[- ]tu|c'est quoi ton problème(?: toi)?|c est quoi ton probleme(?: toi)?|"
-        r"ce quoi ton problème(?: toi)?|ce quoi ton probleme(?: toi)?)"
-        r"(?:[\s,]+(?:salut|bonjour|bonsoir|hello|coucou|hey|yo|wesh|comment ça va|"
-        r"comment ca va|ça va|ca va|comment vas[- ]tu|comment tu vas|"
-        r"comment vous allez|comment allez[- ]vous|tu vas bien|vous allez bien|"
-        r"qui es[- ]tu|c'est quoi ton problème(?: toi)?|c est quoi ton probleme(?: toi)?|"
-        r"ce quoi ton problème(?: toi)?|ce quoi ton probleme(?: toi)?))*\s*[?!.]*",
-        normalized,
-    ))
+    del text
+    return False
 
 
 def _guess_language(text: str) -> str:

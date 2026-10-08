@@ -15,7 +15,7 @@ from core.api.dependencies import ChatUserDep, TraceDep
 from core.api.schemas import ChatMessageRequest, ChatMessageResponse, ChatRequest
 from core.security.input_safety import detect_prompt_injection, sanitize_untrusted_text
 from core.intelligence.request_budget import request_budget
-from core.intelligence.preprocessor import is_casual_conversation, preprocess_text
+from core.intelligence.preprocessor import preprocess_text
 from fastapi import HTTPException
 
 router = APIRouter()
@@ -69,11 +69,10 @@ async def _process_message(
             )
         except (PermissionError, ValueError):
             logger.exception("Réclamation de l'historique invité refusée")
-    # Une première salutation ne dépend ni de l'historique ni d'une mémoire
-    # distante. Dès qu'une session contient déjà des tours, même une phrase
-    # sociale peut être un suivi (« pourquoi ? », « alors ? ») : on récupère
-    # uniquement les derniers tours, jamais toute la conversation.
-    fast_path = is_casual_conversation(text)
+    # Le contexte récent est borné de façon uniforme. Le modèle décide si le
+    # message est un suivi et peut demander davantage d'historique ; aucune
+    # liste de salutations ne choisit le contexte transmis.
+    fast_path = False
     if conversations is not None:
         try:
             conversation_history, conversation_summary = await conversations.context_for_user(

@@ -626,7 +626,7 @@ class TestIntentClassifierLLM:
         classifier = IntentClassifierLLM(llm=HeuristicLLMProvider())
         greeting = await classifier.classify("salut", alert_mode=True)
         assert greeting.intent_type == "general_query"
-        assert greeting.metadata.get("conversation_only") is True
+        assert greeting.metadata.get("conversation_only") is not True
 
         for text in ("Il y a un incendie chez moi", "Je veux signaler un problème"):
             result = await classifier.classify(text, alert_mode=True)
