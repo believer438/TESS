@@ -130,22 +130,28 @@ class IntentEngine:
         raw_lower = text.lower()
 
         intent_type = self._detect_intent_type(source)
-        dynamic_domain = self._dynamic_domain_for_text(source)
         # Les repères connus de Goma doivent être traités par la connaissance
         # locale avant le workflow navigation, dont le mot générique « où »
         # pourrait sinon détourner la requête vers un geocode externe.
         workflow_match = (
             None
-            if intent_type == "local_place_query"
+            if intent_type in {"general_query", "local_place_query"}
             else self._match_workflow(source)
         )
-        domain = workflow_match.domain if workflow_match else dynamic_domain or self._infer_domain(intent_type)
-        if intent_type == "general_query" and dynamic_domain:
-            intent_type = f"{dynamic_domain}_request"
+        # Un mot ressemblant à une capacité n'est pas une intention. Par
+        # exemple, « les avions volent » ne demande pas une mission drone et
+        # « tout roule chez toi ? » ne demande pas le trafic routier. Le
+        # registre des agents décrit les capacités disponibles ; seul le LLM
+        # peut décider qu'une demande générale devient opérationnelle.
+        domain = workflow_match.domain if workflow_match else self._infer_domain(intent_type)
         risk = workflow_match.risk_level if workflow_match else self._infer_risk(source)
         severity = self._risk_to_severity(risk, domain)
         default_agents = [] if self._registry_backed else ["supervisor-agent"]
-        agents = list(workflow_match.agents) if workflow_match else self.domain_agents.get(domain, default_agents)
+        agents = (
+            list(workflow_match.agents)
+            if workflow_match
+            else ([] if intent_type == "general_query" else self.domain_agents.get(domain, default_agents))
+        )
         location_required = self._needs_location(intent_type, source)
         requires_confirmation = risk in (RiskLevel.HIGH, RiskLevel.CRITICAL) or intent_type in (
             "banking_query",
@@ -197,25 +203,6 @@ class IntentEngine:
         if re.search(r"\b(appelle-le|appelle-la|l'appeler)\b", text):
             return "call_contact"
         return "general_query"
-
-    def _dynamic_domain_for_text(self, text: str) -> str | None:
-        """Retourne le domaine d'un agent déclaré dans le registre actif."""
-        if self.agent_registry is None:
-            return None
-        list_definitions = getattr(self.agent_registry, "list_definitions", None)
-        if not callable(list_definitions):
-            return None
-        matches: list[tuple[int, str]] = []
-        normalized = text.casefold()
-        for definition in list_definitions():
-            keywords = [str(value).casefold() for value in getattr(definition, "keywords", []) or []]
-            domains = [str(value) for value in getattr(definition, "supported_domains", []) or []]
-            score = sum(1 for keyword in keywords if keyword and keyword in normalized)
-            if score and domains:
-                matches.append((score, domains[0]))
-        if not matches:
-            return None
-        return max(matches, key=lambda item: item[0])[1]
 
     @staticmethod
     def _infer_domain(intent_type: str) -> str:

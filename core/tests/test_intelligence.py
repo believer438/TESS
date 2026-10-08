@@ -240,7 +240,7 @@ class TestIntentClassifierLLM:
         result = IntentEngine(agent_registry=registry).classify("je veux une capacité inconnue")
         assert result.required_agents == []
 
-    def test_registered_agent_keyword_is_routable_without_core_edit(self) -> None:
+    def test_registered_agent_keyword_does_not_route_general_language(self) -> None:
         class Plugin:
             definition = AgentDefinition(
                 agent_id="weather-agent",
@@ -253,10 +253,36 @@ class TestIntentClassifierLLM:
             intent_engine=IntentEngine(agent_registry=AgentRegistry([Plugin()])),
             llm=HeuristicLLMProvider(),
         )
-        result = engine.classify_heuristic("Donne-moi la météo")
-        assert result.classified_domain == "weather"
-        assert result.intent_type == "weather_request"
-        assert result.required_agents == ["weather-agent"]
+        result = engine.classify_heuristic("Comment ça va ?")
+        assert result.classified_domain == "general"
+        assert result.intent_type == "general_query"
+        assert result.required_agents == []
+
+    def test_agent_keywords_do_not_promote_general_questions(self) -> None:
+        class TrafficPlugin:
+            definition = AgentDefinition(
+                agent_id="traffic-agent",
+                name="Traffic",
+                supported_domains=["traffic"],
+                keywords=["roule", "trafic"],
+            )
+
+        class DronePlugin:
+            definition = AgentDefinition(
+                agent_id="drone-agent",
+                name="Drone",
+                supported_domains=["drone"],
+                keywords=["vol", "drone"],
+            )
+
+        engine = IntentEngine(agent_registry=AgentRegistry([TrafficPlugin(), DronePlugin()]))
+
+        for text in ("est ce tout roule chez toi", "je veux savoir comment les avions vole"):
+            result = engine.classify(text)
+            assert result.intent_type == "general_query"
+            assert result.classified_domain == "general"
+            assert result.required_agents == []
+            assert result.suggested_workflow is None
 
     def test_assistant_name_does_not_route_ordinary_dialogue(self) -> None:
         class Plugin:
