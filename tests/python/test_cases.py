@@ -176,6 +176,10 @@ async def test_follow_up_keeps_progressive_location_phone_and_short_immediate(tm
         "oui immédiat", pending_case=case, request_context={}
     )
     assert immediate["danger_immediate"] is True
+    immediate_unaccented = OrchestratorService._extract_case_updates(
+        "oui immediate", pending_case=case, request_context={}
+    )
+    assert immediate_unaccented["danger_immediate"] is True
 
 
 async def test_guest_case_survives_restart_and_can_be_claimed(tmp_path):

@@ -1426,9 +1426,9 @@ class OrchestratorService:
         )
         if danger_match:
             updates["danger_immediate"] = not bool(danger_match.group("negative"))
-        elif re.search(r"\b(?:oui|yes)\s+(?:le\s+)?danger\s+(?:immédiat|immediat)\b|\b(?:oui|yes)\s+(?:immédiat|immediat)\b", folded):
+        elif re.search(r"\b(?:oui|yes)\s+(?:le\s+)?danger\s+(?:immédiat|immediat|immediate)\b|\b(?:oui|yes)\s+(?:immédiat|immediat|immediate)\b", folded):
             updates["danger_immediate"] = True
-        elif re.search(r"\b(?:non|no)\s+(?:le\s+)?danger\s+n['’]?est\s+pas\s+(?:immédiat|immediat)\b|\b(?:non|no)\s+pas\s+(?:immédiat|immediat)\b", folded):
+        elif re.search(r"\b(?:non|no)\s+(?:le\s+)?danger\s+n['’]?est\s+pas\s+(?:immédiat|immediat|immediate)\b|\b(?:non|no)\s+pas\s+(?:immédiat|immediat|immediate)\b", folded):
             updates["danger_immediate"] = False
 
         action_match = re.search(
