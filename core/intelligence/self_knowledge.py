@@ -77,7 +77,11 @@ def build_execution_state(
         item for item in candidates
         if item.get("_section", item.get("section")) in {"tools", "services"}
     ]
-    availability_candidates = operational_candidates or candidates
+    # Un agent enregistré sait raisonner/coordoner, mais sa présence ne
+    # prouve pas qu'un connecteur ou un tool réel puisse exécuter l'action.
+    # Une capacité demandée sans service opérationnel doit donc rester
+    # explicitement indisponible, même si un agent correspondant est en ligne.
+    availability_candidates = operational_candidates
     return {
         "capable": bool(candidates) or bool(routed),
         "available": any(
