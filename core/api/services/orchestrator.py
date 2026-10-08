@@ -283,8 +283,6 @@ class OrchestratorService:
             and not bool((request_context or {}).get("long_thinking", False))
             and baseline_intent.intent_type == "general_query"
             and not baseline_intent.action_requested
-            and not self._orchestrator._should_retrieve_memory(effective_text)
-            and not requires_grounding(effective_text)
         )
 
         resolved_text, references = self._context_engine.resolve_references(
