@@ -661,3 +661,21 @@ avant que le modèle ait lu l'historique et l'état runtime. Un état incohéren
 contrôlée, sans tenter de deviner l'intention par mots-clés.
 
 La vérification ciblée reste à `40 passed`.
+
+## Troisième correction — aucune décision conversationnelle avant le cerveau
+
+`TessOrchestrator._classify_intent` ne court-circuite désormais le
+classifieur LLM que lorsque le runtime fonctionne réellement sans façade de
+classification (`_intent_classifier is None`). Un `general_query` produit par
+le baseline heuristique ne suffit donc plus à déclarer qu'une formulation
+nouvelle est ordinaire : avec une façade branchée, elle atteint le modèle,
+qui peut l'interpréter selon le dossier, l'historique et l'état disponibles.
+
+Le raccourci reste possible uniquement dans le chemin legacy sans cerveau
+connecté ; il ne peut alors déclencher aucune action. La modification a été
+vérifiée avec :
+
+```text
+python -m pytest core/tests/test_intelligence.py core/tests/test_dialogue_contract.py core/tests/test_orchestrator_execution.py core/tests/test_memory_context_workflows.py -q
+82 passed
+```

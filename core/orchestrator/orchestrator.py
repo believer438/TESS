@@ -1364,7 +1364,12 @@ class TessOrchestrator:
         # Les demandes opérationnelles, sensibles ou dépendantes d'une
         # mémoire restent dans le classifieur contrôlé.
         dialogue_only = (
-            not force_model
+            # Dès qu'une façade de classification est branchée, le baseline
+            # heuristique ne peut pas décider qu'une formulation nouvelle est
+            # purement conversationnelle. Le LLM doit d'abord l'interpréter;
+            # ce raccourci reste réservé au mode legacy sans cerveau connecté.
+            self._intent_classifier is None
+            and not force_model
             and not alert_mode
             and baseline.intent_type == "general_query"
             and not baseline.action_requested
