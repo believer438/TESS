@@ -123,6 +123,18 @@ prétends pas avoir exécuté une action. Si le message est vague, pose une
 question simple qui suit réellement ce que l'utilisateur vient de dire.
 """
 
+_SAFETY_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS et tu conduis un entretien de sécurité.
+Réponds directement en français, en une ou deux phrases naturelles. Reconnais
+ce que la personne vient de dire, puis pose seulement la prochaine question
+utile parmi les informations manquantes du dossier. Si le message est une
+salutation ou une réponse vague, reste chaleureuse mais rappelle calmement le
+prochain élément à préciser. N'invente jamais de pays, numéro d'urgence,
+autorité, personne contactée, action exécutée ou fait absent du dossier.
+Le dossier est un état vérifié fourni par le système ; tu ne prétends pas
+l'avoir créé ou envoyé. Ne produis ni JSON, ni nom d'agent, ni diagnostic
+technique, ni checklist complète.
+"""
+
 
 class DialogueDecision(BaseModel):
     kind: str = "ANSWER"
@@ -191,6 +203,54 @@ class DialogueLLMAgent:
         if not isinstance(outcome, dict):
             outcome = {}
         safety_intake = context.get("dialogue_state") in {"safety_intake", "alert_intake"}
+
+        # L'intake de sécurité reste cognitif, mais son contrat est volontairement
+        # court. Le contrat JSON général et le catalogue de capacités peuvent
+        # dépasser le budget du provider et provoquer une répétition de la
+        # question de secours. Le modèle reçoit uniquement le dossier vérifié,
+        # les champs encore manquants et le message courant.
+        if safety_intake and not local_dialogue:
+            safety_outcome = outcome if isinstance(outcome, dict) else {}
+            safety_case = safety_outcome.get("case") if isinstance(safety_outcome.get("case"), dict) else {}
+            safety_user = {
+                "message": text.strip()[:1200],
+                "missing_information": list(safety_outcome.get("missing_information") or [])[:8],
+                "case": {
+                    key: safety_case.get(key)
+                    for key in ("status", "domain", "location", "description", "collected")
+                    if key in safety_case
+                },
+                "recent_history": [
+                    {"role": item.get("role", ""), "content": str(item.get("content", ""))[:300]}
+                    for item in (history or [])[-2:]
+                ],
+            }
+            try:
+                response = await self._llm.complete(
+                    [
+                        LLMMessage(role=LLMRole.SYSTEM, content=_SAFETY_DIALOGUE_SYSTEM_PROMPT),
+                        LLMMessage(role=LLMRole.USER, content=json.dumps(safety_user, ensure_ascii=False)),
+                    ],
+                    temperature=0.0,
+                    max_tokens=72,
+                    json_mode=False,
+                )
+                answer = response.content.strip()
+                if (
+                    answer
+                    and response.provider != "unavailable"
+                    and "?" in answer
+                    and not self._is_vague_safety_answer(answer)
+                ):
+                    return DialogueDecision(
+                        kind="INCOMPLETE_REPORT",
+                        intent="safety_intake",
+                        needs_clarification=True,
+                        answer=answer,
+                    )
+            except Exception as exc:
+                logger.warning("Dialogue sécurité indisponible: %s", exc)
+            return self._safety_intake_fallback(context)
 
         # Une conversation déjà reconnue comme telle ne doit pas payer le coût
         # du contrat JSON complet. Le modèle reçoit seulement l'identité

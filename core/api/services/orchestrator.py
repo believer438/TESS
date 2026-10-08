@@ -1334,6 +1334,34 @@ class OrchestratorService:
         if city_match:
             updates["location"] = normalized[city_match.start():city_match.end()]
 
+        # Une adresse de sécurité ne se limite pas à une ville connue. Le
+        # dossier doit conserver le lieu réellement fourni (« quartier Kasika
+        # avenue Kabega ») sans demander à l'utilisateur de le répéter.
+        address_match = re.search(
+            r"\b(?:dans\s+le\s+quartier|dans\s+le\s+secteur|à\s+l['’]adresse|a\s+l['’]adresse|avenue|rue)\s+([^,.;!?]+)",
+            normalized,
+            flags=re.IGNORECASE,
+        )
+        if address_match:
+            candidate = address_match.group(1).strip(" \t\n-")
+            if candidate:
+                updates["location"] = candidate
+
+        # Les personnes exposées font partie du dossier, mais ne sont pas un
+        # champ d'action. On les conserve comme fait déclaré et on retire
+        # uniquement la question people_affected lorsque le message le dit.
+        people_match = re.search(
+            r"\b(?:avec|et avec|accompagn[ée]e? de)\s+(?:mon|ma|mes)\s+([^,.!?]+)"
+            r"|\b(?:mon|ma|mes)\s+(fille|fils|enfant|enfants|bébé|bebe)\b",
+            normalized,
+            flags=re.IGNORECASE,
+        )
+        if people_match:
+            person = next((item for item in people_match.groups() if item), "personne concernée")
+            updates.setdefault("collected", {})
+            updates["collected"]["people_affected"] = person.strip()
+            updates["collected"].setdefault("known_fields", []).append("people_affected")
+
         danger_match = re.search(
             r"danger\s+(?:immédiat|immediat)\s*(?:[:=]|est)?\s*(oui|non|yes|no)\b",
             folded,

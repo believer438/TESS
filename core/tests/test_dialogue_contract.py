@@ -68,6 +68,14 @@ class VagueSafetyLLM(StructuredLLM):
             },
         )
 
+    async def complete(self, messages, **kwargs):
+        self.calls += 1
+        return LLMResponse(
+            content="Je comprends. Pouvez-vous me donner plus de détails ?",
+            model="test-model",
+            provider="test",
+        )
+
 
 class LocalCapabilityModel:
     provider_name = "llm-gateway"
@@ -203,7 +211,9 @@ async def test_safety_vague_answer_is_rejected_without_case_status() -> None:
     assert decision is not None
     assert "quartier" in decision.answer
     assert "plus de détails" not in decision.answer
-    assert llm.calls == 2
+    # The compact safety contract uses one cognitive call and falls back to
+    # the validated question when that answer is too vague.
+    assert llm.calls == 1
 
 
 def test_capability_catalog_contains_contract_not_secrets() -> None:
