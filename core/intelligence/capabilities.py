@@ -96,19 +96,21 @@ def resolve_capability_request(
     *,
     limit: int = 4,
 ) -> dict[str, Any]:
-    """Résout une demande abstraite contre une vue bornée du registry.
+    """Valide une référence de capacité sans interpréter le langage humain.
 
-    Le modèle ne choisit jamais un agent ou un tool interne. Cette fonction
-    rapproche seulement le besoin exprimé du catalogue déjà construit par le
-    backend et retourne un résultat vérifiable à fournir au passage suivant.
+    Une demande abstraite reste abstraite : le backend ne la transforme plus
+    en agent ou outil par recouvrement de mots. Si le modèle fournit un
+    identifiant explicite, il est vérifié contre le catalogue. Sinon, le
+    résultat demande au passage LLM de sélectionner à partir de la vue
+    bornée déjà fournie.
     """
     if not isinstance(request, dict):
         return {"status": "not_requested", "matches": []}
-    target = " ".join(
-        str(request.get(key, ""))
-        for key in ("capability", "goal", "reason", "operation")
-    ).casefold().replace("_", " ")
-    terms = {item for item in re.findall(r"[\wÀ-ÿ]+", target) if len(item) >= 3}
+    explicit_ids = {
+        str(request.get(key, "")).strip()
+        for key in ("id", "capability_id", "agent_id", "tool_id", "workflow_id")
+        if str(request.get(key, "")).strip()
+    }
     matches: list[dict[str, Any]] = []
     for section in ("agents", "tools", "workflows"):
         items = catalog.get(section, [])
@@ -117,29 +119,29 @@ def resolve_capability_request(
         for item in items:
             if not isinstance(item, dict):
                 continue
-            searchable = " ".join(str(item.get(key, "")) for key in (
-                "id", "name", "description", "domains", "capabilities", "tools",
-            )).casefold()
-            score = len(terms.intersection(set(re.findall(r"[\wÀ-ÿ]+", searchable))))
-            if score <= 0:
+            item_id = str(item.get("id", "")).strip()
+            if not explicit_ids or item_id not in explicit_ids:
                 continue
             matches.append({
                 "section": section,
-                "id": item.get("id"),
+                "id": item_id,
                 "name": item.get("name"),
                 "description": item.get("description"),
                 "status": item.get("status"),
                 "available_for_real_execution": item.get("available_for_real_execution"),
-                "_score": score,
             })
-    matches.sort(key=lambda item: item["_score"], reverse=True)
-    public_matches = [
-        {key: value for key, value in item.items() if key != "_score"}
-        for item in matches[: max(1, limit)]
-    ]
+    public_matches = matches[: max(1, limit)]
     return {
-        "status": "resolved" if public_matches else "capability_unavailable",
+        "status": (
+            "resolved" if public_matches
+            else "needs_model_selection"
+        ),
         "matches": public_matches,
+        "request": {
+            key: request.get(key)
+            for key in ("capability", "goal", "reason", "operation")
+            if request.get(key) not in (None, "")
+        },
     }
 
 

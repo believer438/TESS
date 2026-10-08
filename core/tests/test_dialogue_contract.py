@@ -384,7 +384,7 @@ def test_execution_state_requires_an_available_operational_match() -> None:
     assert state["verified"] is False
 
 
-def test_abstract_capability_request_resolves_only_bounded_registry_matches() -> None:
+def test_abstract_capability_request_stays_with_the_model_until_an_id_is_verified() -> None:
     resolution = resolve_capability_request(
         {
             "agents": [
@@ -395,9 +395,19 @@ def test_abstract_capability_request_resolves_only_bounded_registry_matches() ->
         },
         {"capability": "emergency_assistance"},
     )
-    assert resolution["status"] == "resolved"
-    assert resolution["matches"][0]["id"] == "emergency-agent"
-    assert "capabilities" not in str(resolution["matches"][0]).lower()
+    assert resolution["status"] == "needs_model_selection"
+    assert resolution["matches"] == []
+
+    verified = resolve_capability_request(
+        {
+            "agents": [
+                {"id": "emergency-agent", "name": "Urgence", "description": "assistance d'urgence", "status": "ONLINE"},
+            ],
+        },
+        {"capability_id": "emergency-agent"},
+    )
+    assert verified["status"] == "resolved"
+    assert verified["matches"][0]["id"] == "emergency-agent"
 
 
 def test_capability_catalog_ranks_relevant_registry_entries_without_dispatching() -> None:
