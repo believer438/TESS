@@ -575,7 +575,7 @@ class DialogueLLMAgent:
         unverified_contact = self._mentions_unverified_contact(decision.answer, outcome)
         if (
             (safety_intake and vague_safety_answer)
-            or (blocked_requested and not decision.capability_request)
+            or (blocked_requested and ("?" in decision.answer or not decision.capability_request))
             or unverified_contact
             or (
                 status in {"NEEDS_INFORMATION", "AWAITING_CONFIRMATION"}

@@ -967,16 +967,21 @@ class OrchestratorService:
                         "errors": execution_errors,
                     },
                 }
-                second = await self._dialogue_llm.decide(
-                    text,
-                    history=data["request_context"].get("conversation_history", []),
-                    history_summary=data["request_context"].get("conversation_summary", ""),
-                    context=followup_context,
-                    capabilities=catalog,
-                    on_token=(request_context or {}).get("token_callback"),
-                )
-                if second is not None:
-                    decision = second
+                # Une capacité explicitement résolue comme indisponible ne
+                # mérite pas un second tour qui pourrait réouvrir la collecte
+                # du dossier. La première décision est déjà reformulée avec
+                # l'état vérifié et doit rester la réponse finale du tour.
+                if capability_resolution.get("status") != "capability_unavailable":
+                    second = await self._dialogue_llm.decide(
+                        text,
+                        history=data["request_context"].get("conversation_history", []),
+                        history_summary=data["request_context"].get("conversation_summary", ""),
+                        context=followup_context,
+                        capabilities=catalog,
+                        on_token=(request_context or {}).get("token_callback"),
+                    )
+                    if second is not None:
+                        decision = second
             ecosystem_resolution: dict = {}
             if decision is not None and self._ecosystem is not None:
                 ecosystem_resolution = await self._resolve_ecosystem_needs(
