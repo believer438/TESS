@@ -495,15 +495,28 @@ class IntentClassifierLLM:
     def _is_capability_question(text: str) -> bool:
         """Recognize a capability question without routing it to an agent."""
         normalized = re.sub(r"\s+", " ", text.lower()).strip()
-        return bool(re.match(
-            r"^(?:qu(?:['’]est| est)[- ]ce que tu peux|que peux[- ]tu|que sais[- ]tu|"
-            r"comment peux[- ]tu m['’]aider|quelles? capacités?|what can you|"
-            r"t['’]es qui|qui es[- ]tu|qui êtes[- ]vous|quel est ton nom|"
-            r"qui t['’]a créé|qui t['’]a cree|qui t['’]a conçu|qui t['’]a concu|"
-            r"comment tu fonctionnes|comment fonctionnes[- ]tu|"
-            r"explique(?:[- ]moi)? qui tu es|décris[- ]toi|decris[- ]toi)\b",
-            normalized,
-        )) or (
+        capability_markers = (
+            r"qu(?:['’]est| est)[- ]ce que tu peux",
+            r"que peux[- ]tu",
+            r"que sais[- ]tu",
+            r"comment peux[- ]tu m['’]aider",
+            r"quelles? capacités?",
+            r"what can you",
+            r"t['’]es qui",
+            r"qui es[- ]tu",
+            r"qui êtes[- ]vous",
+            r"quel est ton nom",
+            r"qui t['’]a (?:créé|cree|conçu|concu)",
+            r"comment (?:tu )?fonctionnes",
+            r"explique(?:[- ]moi)? qui tu es",
+            r"décris[- ]toi",
+            r"decris[- ]toi",
+        )
+        # Ce contrôle ne répond pas à la question et ne route aucune action :
+        # il autorise seulement l'orchestrateur à fournir au LLM l'état
+        # compact des capacités, même si la question arrive après une autre
+        # phrase (« après cette demande, que peux-tu faire ? »).
+        return any(re.search(rf"\b{marker}\b", normalized) for marker in capability_markers) or (
             any(marker in normalized for marker in (
                 "en détail", "en detail", "dans le détail", "dans le detail",
             ))
