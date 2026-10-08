@@ -167,7 +167,7 @@ class AISettings(BaseSettings):
         validation_alias=AliasChoices("TESS_AI_BASE_URL", "AI_BASE_URL", "ai_base_url"),
     )
     ai_model: str = Field(
-        default="gpt-4o-mini",
+        default="google/gemma-4-31b-it:free",
         validation_alias=AliasChoices("TESS_AI_MODEL", "AI_MODEL", "ai_model"),
     )
     ai_embedding_model: str = Field(
