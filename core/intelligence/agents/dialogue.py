@@ -242,28 +242,16 @@ class DialogueLLMAgent:
                 ),
                 "",
             )
-            if not answer or response.fallback or self._needs_direct_repair(
-                answer, text, previous_assistant
-            ):
-                repair_user = (
-                    f"Message actuel : {text.strip()}\n"
-                    f"Réponse précédente invalide : {answer[:400]}\n"
-                    "Réécris uniquement la réponse finale naturelle adressée à l'utilisateur."
-                )
-                try:
-                    repaired = await self._llm.complete(
-                        [
-                            LLMMessage(role=LLMRole.SYSTEM, content=_DIRECT_DIALOGUE_SYSTEM_PROMPT),
-                            LLMMessage(role=LLMRole.USER, content=repair_user),
-                        ],
-                        temperature=0.2,
-                        max_tokens=40,
-                        json_mode=False,
-                    )
-                    if repaired.content.strip() and not repaired.fallback:
-                        answer = repaired.content.strip()
-                except Exception as exc:
-                    logger.warning("Reformulation directe indisponible: %s", exc)
+            # Une panne primaire est déjà traitée par le gateway (fallback
+            # Groq). Ne relançons jamais une seconde génération ici : cela
+            # surcharge le budget et peut transformer une réponse de secours
+            # en « indisponible » après un simple message conversationnel.
+            # La validation reste locale; une réponse technique ou vide est
+            # refusée sans inventer de contenu.
+            if response.fallback:
+                return None
+            if not answer or self._needs_direct_repair(answer, text, previous_assistant):
+                return None
             if not answer or self._looks_meta(answer):
                 return None
             if on_token is not None:
