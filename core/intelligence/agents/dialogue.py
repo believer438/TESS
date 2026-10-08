@@ -557,6 +557,14 @@ class DialogueLLMAgent:
         safety_intake = context.get("dialogue_state") == "safety_intake"
         outcome_case = outcome.get("case") if isinstance(outcome.get("case"), dict) else {}
         outcome_collected = outcome_case.get("collected") if isinstance(outcome_case.get("collected"), dict) else {}
+        action_state = outcome.get("execution_state")
+        if not isinstance(action_state, dict):
+            action_state = {}
+        blocked_requested = bool(
+            action_state.get("requested")
+            and not action_state.get("available")
+            and not action_state.get("executed")
+        )
         canonical_missing = (
             outcome_collected.get("missing_information")
             if "missing_information" in outcome_collected
@@ -565,6 +573,7 @@ class DialogueLLMAgent:
         vague_safety_answer = safety_intake and self._is_vague_safety_answer(decision.answer)
         if (
             (safety_intake and vague_safety_answer)
+            or (blocked_requested and not decision.capability_request)
             or (
                 status in {"NEEDS_INFORMATION", "AWAITING_CONFIRMATION"}
                 and "?" not in decision.answer
@@ -577,6 +586,16 @@ class DialogueLLMAgent:
             repair_payload = {
                 **payload,
                 "repair_instruction": (
+                    (
+                        "Le backend indique que la demande est réelle mais qu'aucune "
+                        "capacité opérationnelle disponible n'est vérifiée. Réponds "
+                        "directement à l'utilisateur en expliquant cette limite, sans "
+                        "répéter une phrase de continuité, sans prétendre avoir contacté "
+                        "quelqu'un et sans poser une question déjà résolue. "
+                    )
+                    if blocked_requested and not canonical_missing
+                    else ""
+                ) + (
                     "Ta réponse précédente ne pose pas une question suffisamment concrète. "
                     "Reformule answer avec une ou plusieurs questions précises et naturelles, "
                     "fondée sur missing_information pour NEEDS_INFORMATION ou "
@@ -604,7 +623,10 @@ class DialogueLLMAgent:
                         return self._safety_intake_fallback(context)
                     return None
                 decision = DialogueDecision.model_validate(repaired.structured)
-                if "?" not in decision.answer or (safety_intake and self._is_vague_safety_answer(decision.answer)):
+                if (
+                    not blocked_requested
+                    and ("?" not in decision.answer or (safety_intake and self._is_vague_safety_answer(decision.answer)))
+                ):
                     if safety_intake:
                         return self._safety_intake_fallback(context)
                     return None
@@ -848,6 +870,24 @@ class DialogueLLMAgent:
         elif "requested_action" in missing:
             answer = "Souhaitez-vous seulement documenter les faits ou demander une coordination ?"
         else:
+            action_state = outcome.get("execution_state")
+            blocked_requested = (
+                isinstance(action_state, dict)
+                and action_state.get("requested") is True
+                and action_state.get("available") is False
+                and action_state.get("executed") is False
+            )
+            if blocked_requested:
+                return DialogueDecision(
+                    kind="REFUSAL",
+                    intent="capability_unavailable",
+                    needs_clarification=False,
+                    answer=(
+                        "J’ai bien reçu votre demande. Aucun service externe vérifié "
+                        "n’est actuellement disponible pour la traiter, et aucune "
+                        "alerte n’a été envoyée."
+                    ),
+                )
             answer = "Je reste avec vous. Dites-moi seulement ce qui change ou ce dont vous avez besoin maintenant."
         return DialogueDecision(
             kind="INCOMPLETE_REPORT",
