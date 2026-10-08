@@ -234,14 +234,6 @@ class DialogueLLMAgent:
                 logger.warning("Dialogue direct indisponible: %s", exc)
                 return None
             answer = response.content.strip()
-            previous_assistant = next(
-                (
-                    str(item.get("content", "")).strip()
-                    for item in reversed(history or [])
-                    if item.get("role") == "assistant" and str(item.get("content", "")).strip()
-                ),
-                "",
-            )
             # Une panne primaire est déjà traitée par le gateway (fallback
             # Groq). Ne relançons jamais une seconde génération ici : cela
             # surcharge le budget et peut transformer une réponse de secours
@@ -250,7 +242,7 @@ class DialogueLLMAgent:
             # refusée sans inventer de contenu.
             if response.fallback:
                 return None
-            if not answer or self._needs_direct_repair(answer, text, previous_assistant):
+            if not answer:
                 return None
             if not answer or self._looks_meta(answer):
                 return None
