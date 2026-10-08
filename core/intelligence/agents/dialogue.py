@@ -696,7 +696,11 @@ class DialogueLLMAgent:
         collected = case.get("collected") if isinstance(case, dict) else {}
         collected = collected if isinstance(collected, dict) else {}
         known = set(collected.get("known_fields") or [])
-        missing = set(safety_user.get("missing_information") or [])
+        missing = set(
+            collected.get("missing_information")
+            if "missing_information" in collected
+            else safety_user.get("missing_information") or []
+        )
         if not missing and "?" in answer:
             return True
         for field, aliases, markers in (
