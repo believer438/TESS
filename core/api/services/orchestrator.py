@@ -360,7 +360,12 @@ class OrchestratorService:
 
         result = await self._orchestrator.process_message(
             ProcessMessageInput(
-                text=effective_text,
+                # Le message courant reste l'entrée cognitive. Le dossier
+                # déjà ouvert est transmis séparément dans request_context :
+                # concaténer tout le brouillon au texte poussait le
+                # classifieur à reclasser chaque suivi comme une nouvelle
+                # déclaration d'urgence.
+                text=text,
                 session_id=user.session_id,
                 user_id=user.user_id,
                 trace=core_trace,

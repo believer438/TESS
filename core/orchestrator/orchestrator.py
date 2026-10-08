@@ -1313,6 +1313,7 @@ class TessOrchestrator:
             isinstance(pending_case, dict)
             and pending_case.get("domain") in {"safety", "emergency"}
             and pending_case.get("status") == "NEEDS_INFORMATION"
+            and self._intent_classifier is None
         ):
             collected = pending_case.get("collected") or {}
             missing = list(
@@ -1379,12 +1380,72 @@ class TessOrchestrator:
                 "country": None,
             }
             catalog["workflows"] = self.workflow_engine.list_workflows()
-            return await self._intent_classifier.classify(
+            classified = await self._intent_classifier.classify(
                 text,
                 resolved_text=enriched_text,
                 capability_catalog=catalog,
                 alert_mode=alert_mode,
             )
+            if (
+                isinstance(pending_case, dict)
+                and pending_case.get("domain") in {"safety", "emergency"}
+                and pending_case.get("status") == "NEEDS_INFORMATION"
+            ):
+                collected = pending_case.get("collected") or {}
+                missing = list(
+                    collected.get("missing_information")
+                    or pending_case.get("missing_information")
+                    or []
+                )
+                if classified.action_requested:
+                    # Le LLM peut transformer un suivi en demande de capacité;
+                    # le dossier garde son domaine et son niveau de risque,
+                    # mais aucune exécution n'est autorisée ici.
+                    return classified.model_copy(update={
+                        "classified_domain": "safety",
+                        "risk_level": max(
+                            classified.risk_level,
+                            RiskLevel.HIGH,
+                            key=lambda item: {
+                                RiskLevel.LOW: 0,
+                                RiskLevel.MEDIUM: 1,
+                                RiskLevel.HIGH: 2,
+                                RiskLevel.CRITICAL: 3,
+                            }[item],
+                        ),
+                        "metadata": {
+                            **classified.metadata,
+                            "dialogue_state": "safety_intake",
+                            "pending_case_follow_up": True,
+                            "case_id": pending_case.get("case_id"),
+                        },
+                    })
+                # Une relance ordinaire reste attachée au dossier sans
+                # fabriquer une nouvelle mission ni une nouvelle capacité.
+                return baseline.model_copy(update={
+                    "intent_type": "clarification_required",
+                    "classified_domain": "safety",
+                    "confidence": max(baseline.confidence, 0.99),
+                    "risk_level": RiskLevel.HIGH,
+                    "severity": IntentSeverity.ELEVATED,
+                    "requires_confirmation": False,
+                    "action_requested": False,
+                    "requested_action": pending_case.get("requested_action") or "collect_safety_report",
+                    "missing_information": missing,
+                    "location_required": "location" in missing,
+                    "required_agents": [],
+                    "suggested_workflow": None,
+                    "metadata": {
+                        **baseline.metadata,
+                        "dialogue_state": "safety_intake",
+                        "case_domain": "safety",
+                        "document_type": pending_case.get("document_type") or "incident_report",
+                        "requested_action": pending_case.get("requested_action") or "collect_safety_report",
+                        "pending_case_follow_up": True,
+                        "case_id": pending_case.get("case_id"),
+                    },
+                })
+            return classified
         return self.intent_engine.classify(text, resolved_text=enriched_text)
 
     @staticmethod
