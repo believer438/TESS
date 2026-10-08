@@ -21,25 +21,24 @@ def bound_messages(messages: list[LLMMessage], *, max_chars: int) -> list[LLMMes
         return []
     if len(messages) == 1:
         return [messages[0].model_copy(update={"content": messages[0].content[:max_chars]})]
-    separator_budget = 64
+    middle_marker = "Historique intermédiaire omis par le budget de contexte."
+    separator_budget = len(middle_marker) if len(messages) > 2 else 0
     content_budget = max(1, max_chars - separator_budget)
     user = messages[-1]
-    user_budget = min(len(user.content), max(1200, content_budget // 3))
-    remaining = content_budget - user_budget
+    # Never impose a fixed minimum larger than the requested envelope. The
+    # previous 1,200/2,400-character floors could make a 400-token provider
+    # budget impossible to satisfy and block the fallback before its call.
+    user_budget = min(len(user.content), max(1, content_budget * 3 // 5))
+    remaining = max(1, content_budget - user_budget)
     system = messages[0]
-    prefix_budget = min(len(system.content), max(2400, remaining * 2 // 3))
-    suffix_budget = max(0, remaining - prefix_budget)
-    system_content = system.content
-    if len(system_content) > prefix_budget + suffix_budget:
-        system_content = system_content[:prefix_budget]
-        if suffix_budget:
-            system_content += "\n...[contexte réduit par budget]...\n" + system.content[-suffix_budget:]
+    system_budget = min(len(system.content), remaining)
+    system_content = system.content[:system_budget]
     bounded = [system.model_copy(update={"content": system_content})]
     if len(messages) > 2:
         bounded.append(
             LLMMessage(
                 role=messages[-2].role,
-                content="Historique intermédiaire omis par le budget de contexte.",
+                content=middle_marker,
             )
         )
     bounded.append(user.model_copy(update={"content": user.content[:user_budget]}))
