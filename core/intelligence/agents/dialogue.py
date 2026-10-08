@@ -952,6 +952,15 @@ class DialogueLLMAgent:
                     ),
                 )
             answer = "Je reste avec vous. Dites-moi seulement ce qui change ou ce dont vous avez besoin maintenant."
+        subject = str(
+            case.get("title")
+            or case.get("draft_text")
+            or case.get("description")
+            or ""
+        ).strip()
+        if subject:
+            subject = re.sub(r"\s+", " ", subject)[:180]
+            answer = f"Je prends en compte ce signalement : {subject}. " + answer
         return DialogueDecision(
             kind="INCOMPLETE_REPORT",
             intent="safety_intake",
