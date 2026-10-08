@@ -275,18 +275,28 @@ class IntentClassifierLLM:
             # unavailable. The response layer will expose the technical LLM
             # outage; classification must still never authorize an action.
 
-        # A real provider owns interpretation while it is available. If the
-        # provider is unavailable or returns a fallback response, switch to the
-        # explicit degraded baseline only at that point; never use it to bias a
-        # successful real-model decision.
-        decision_baseline = (
-            degraded_baseline
-            if model_backed and (llm_result is None or llm_result.fallback)
-            else baseline
+        # A provider outage is not evidence that the keyword engine understood
+        # the user. Keep the neutral envelope for a real-model path; only an
+        # explicitly heuristic/stub provider may use the degraded baseline.
+        decision_baseline = degraded_baseline if not model_backed else baseline
+        fallback_provider = str(
+            getattr(llm_result, "provider", "") if llm_result is not None else ""
+        ).casefold()
+        fallback_is_non_cognitive = fallback_provider in {"heuristic", "stub"}
+        structured_result = (
+            llm_result.structured
+            if llm_result is not None
+            and llm_result.structured
+            and not (model_backed and llm_result.fallback and fallback_is_non_cognitive)
+            else None
         )
         merged = (
-            self._merge(decision_baseline, llm_result.structured, llm_result.fallback)
-            if llm_result is not None and llm_result.structured
+            self._merge(
+                decision_baseline,
+                structured_result,
+                bool(llm_result.fallback) if llm_result is not None else False,
+            )
+            if structured_result is not None
             else decision_baseline
         )
         # A structured response that says both ``general_query`` and
@@ -529,6 +539,11 @@ class IntentClassifierLLM:
         # conversation ordinaire simplement parce que le contexte n'a pas
         # encore mentionné une personne, un lieu ou une relation.
         direct_danger = (
+            "incendie" in normalized
+            or "feu" in normalized
+            or "brûle" in normalized
+            or "brule" in normalized
+            or
             "je suis en danger" in normalized
             or "en danger immédiat" in normalized
             or "en danger immediat" in normalized

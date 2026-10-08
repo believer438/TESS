@@ -267,6 +267,24 @@ class TestProviderFactory:
 
 
 class TestIntentClassifierLLM:
+    @pytest.mark.asyncio
+    async def test_real_provider_outage_does_not_route_by_keyword(self) -> None:
+        class UnavailableModel:
+            provider_name = "groq"
+
+            async def complete_json(self, messages, **kwargs):
+                raise TimeoutError("provider unavailable")
+
+        result = await IntentClassifierLLM(llm=UnavailableModel()).classify(
+            "cherche un sac"
+        )
+
+        assert result.intent_type == "general_query"
+        assert result.classified_domain == "general"
+        assert result.action_requested is False
+        assert result.required_agents == []
+        assert result.metadata["semantic_classification_deferred"] is True
+
     def test_registry_backed_intent_never_invents_supervisor_capability(self) -> None:
         registry = AgentRegistry([])
         result = IntentEngine(agent_registry=registry).classify("je veux une capacité inconnue")
@@ -557,9 +575,10 @@ class TestIntentClassifierLLM:
     async def test_enriches_fire_intent(self, heuristic_settings: AISettings) -> None:
         classifier = IntentClassifierLLM(llm=create_llm_provider(heuristic_settings))
         result = await classifier.classify("Il y a un incendie dans une maison")
-        assert result.intent_type == "report_emergency"
-        assert result.risk_level == RiskLevel.CRITICAL
-        assert result.metadata.get("llm_enriched") is True
+        assert result.intent_type == "clarification_required"
+        assert result.classified_domain == "safety"
+        assert result.action_requested is False
+        assert result.metadata.get("dialogue_state") == "safety_intake"
 
     @pytest.mark.asyncio
     async def test_action_capability_question_does_not_trigger_agent(self) -> None:
@@ -624,10 +643,12 @@ class TestIntentClassifierLLM:
         result = await classifier.classify(
             "Il y a un incendie à Goma, je veux seulement savoir quoi faire"
         )
-        assert result.intent_type == "general_query"
+        assert result.intent_type == "clarification_required"
+        assert result.classified_domain == "safety"
+        assert result.action_requested is False
         assert result.required_agents == []
         assert result.suggested_workflow is None
-        assert result.metadata.get("informational_request") is True
+        assert result.metadata.get("dialogue_state") == "safety_intake"
 
     @pytest.mark.asyncio
     async def test_sensitive_call_requires_location_and_confirmation(self) -> None:

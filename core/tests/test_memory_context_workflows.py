@@ -171,15 +171,12 @@ class TestOrchestratorPipeline:
             )
         )
 
-        assert result.intent.risk_level == RiskLevel.CRITICAL
-        assert result.report.get("workflow_id") == "fire_incident"
-        # The alert step is sensitive and remains pending until explicit
-        # confirmation; it must not be reported as completed.
-        assert result.report.get("workflow_status") == "WAITING_APPROVAL"
-
-        mission_state = orchestrator.memory.mission.get_mission_state(result.mission_id)
-        assert mission_state.get("workflow_id") == "fire_incident"
-        assert orchestrator.memory.mission.get_step_result(result.mission_id, "classify")
+        # A provider outage must never let the lexical fallback create a fire
+        # mission. Safety intake is deterministic and fail-closed; the next
+        # model pass can reason after the missing facts are collected.
+        assert result.intent.classified_domain == "safety"
+        assert result.intent.entities["action_requested"] is False
+        assert result.mission_id == ""
 
     def test_geo_memory_hydrated(self) -> None:
         mem = MemorySystem()
