@@ -518,12 +518,20 @@ class DialogueLLMAgent:
             return None
         status = str(outcome.get("status", ""))
         safety_intake = context.get("dialogue_state") == "safety_intake"
+        outcome_case = outcome.get("case") if isinstance(outcome.get("case"), dict) else {}
+        outcome_collected = outcome_case.get("collected") if isinstance(outcome_case.get("collected"), dict) else {}
+        canonical_missing = (
+            outcome_collected.get("missing_information")
+            if "missing_information" in outcome_collected
+            else outcome.get("missing_information") or []
+        )
         vague_safety_answer = safety_intake and self._is_vague_safety_answer(decision.answer)
         if (
             (safety_intake and vague_safety_answer)
             or (
                 status in {"NEEDS_INFORMATION", "AWAITING_CONFIRMATION"}
                 and "?" not in decision.answer
+                and canonical_missing
             )
         ):
             # Do not repair a missing question with a backend template. Ask
