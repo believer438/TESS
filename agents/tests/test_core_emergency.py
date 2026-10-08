@@ -22,7 +22,10 @@ async def test_fire_incident_workflow(bootstrap):
     result = await emergency.handle(
         AgentHandleInput(
             intent="Il y a un incendie dans une maison",
-            context={"user_permissions": ["location:read", "emergency:*"]},
+            context={
+                "user_permissions": ["location:read", "emergency:*"],
+                "workflow": "fire_incident",
+            },
             mission_id="mis_fire_1",
             correlation_id="corr_fire_1",
         )
@@ -39,7 +42,10 @@ async def test_medical_emergency_workflow(bootstrap):
     result = await emergency.handle(
         AgentHandleInput(
             intent="Besoin ambulance personne inconsciente",
-            context={"user_permissions": ["location:read", "medical:*"]},
+            context={
+                "user_permissions": ["location:read", "medical:*"],
+                "workflow": "medical_emergency",
+            },
             mission_id="mis_med_1",
             correlation_id="corr_med_1",
         )

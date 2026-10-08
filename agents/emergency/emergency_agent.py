@@ -11,8 +11,7 @@ from agents.emergency.workflows.medical_emergency import run_medical_emergency_w
 from core.events.bus import AsyncEventBus
 from agents.base.registry import InMemoryAgentRegistry
 
-_FIRE_TRIGGERS = ("incendie", "fire", "feu", "fumée")
-_MEDICAL_TRIGGERS = ("ambulance", "médical", "medical", "hôpital", "hospital", "santé", "malade")
+_KNOWN_WORKFLOWS = frozenset({"fire_incident", "medical_emergency", "generic_emergency"})
 
 
 @dataclass
@@ -82,7 +81,17 @@ class EmergencyAgent(BaseAgent):
                 message="Registre agents non configuré pour l'orchestrateur urgence.",
             )
 
-        workflow = self._select_workflow(input.intent, input.context)
+        workflow = self._select_workflow(input.context)
+        if workflow is None:
+            return AgentHandleResult(
+                agent_id=self.definition.id,
+                status="REJECTED",
+                message=(
+                    "Aucun workflow d’urgence n’a été sélectionné explicitement "
+                    "par le cerveau."
+                ),
+                output={"reason": "workflow_selection_required"},
+            )
         ctx = EmergencyOrchestratorContext(
             registry=self.registry,
             event_bus=self.event_bus,
@@ -122,15 +131,13 @@ class EmergencyAgent(BaseAgent):
             output={"workflow": workflow, "orchestration": result},
         )
 
-    def _select_workflow(self, intent: str, context: dict[str, Any]) -> str:
-        if context.get("workflow"):
-            return str(context["workflow"])
-        lower = intent.lower()
-        if any(t in lower for t in _FIRE_TRIGGERS):
-            return "fire_incident"
-        if any(t in lower for t in _MEDICAL_TRIGGERS):
-            return "medical_emergency"
-        return "generic_emergency"
+    @staticmethod
+    def _select_workflow(context: dict[str, Any]) -> str | None:
+        """Valide uniquement un identifiant de workflow déjà sélectionné."""
+        requested = str(
+            context.get("workflow") or context.get("selected_workflow") or ""
+        ).strip()
+        return requested if requested in _KNOWN_WORKFLOWS else None
 
     async def _generic_emergency(self, ctx: EmergencyOrchestratorContext) -> dict[str, Any]:
         security = ctx.registry.get("security-agent")
