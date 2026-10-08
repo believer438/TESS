@@ -1437,7 +1437,7 @@ class TessOrchestrator:
                 tool_registry=self.tool_registry,
                 workflow_engine=self.workflow_engine,
             )
-            if self._should_retrieve_memory(query)
+            if self._should_include_runtime_knowledge(query)
             else []
         )
         try:
@@ -1475,6 +1475,28 @@ class TessOrchestrator:
             for result in results
         ]
         return [*runtime_memory, *semantic_memory]
+
+    @staticmethod
+    def _should_include_runtime_knowledge(query: str) -> bool:
+        """Expose runtime catalogs only for explicit system-capability questions.
+
+        A safety disclosure, a follow-up, or a long conversation may require
+        context, but it must not receive the complete agent/tool registry.
+        The registry is supplied progressively when the cognitive path asks
+        about actual capabilities or runtime state.
+        """
+        normalized = " ".join(query.casefold().split())
+        return any(
+            marker in normalized
+            for marker in (
+                "quels agents", "quelles capacités", "quelles capacites",
+                "quels outils", "outils disponibles", "agents disponibles",
+                "capacités disponibles", "capacites disponibles",
+                "état du système", "etat du systeme", "état technique",
+                "etat technique", "provider", "fournisseur llm", "modèle utilisé",
+                "modele utilise", "runtime",
+            )
+        )
 
     @staticmethod
     def _should_retrieve_memory(query: str) -> bool:
