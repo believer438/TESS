@@ -678,4 +678,17 @@ vérifiée avec :
 ```text
 python -m pytest core/tests/test_intelligence.py core/tests/test_dialogue_contract.py core/tests/test_orchestrator_execution.py core/tests/test_memory_context_workflows.py -q
 82 passed
+
+## Quatrième correction — mémoire progressive plutôt que préchargement lexical
+
+La façade API ne précharge plus la mémoire parce qu'une liste de mots a
+classé le message comme technique ou contextuel. Pour un tour ordinaire, le
+premier passage reste léger ; le dialogue peut demander explicitement une
+`memory_request` ou une `knowledge_request`, limitée et scopée à l'utilisateur.
+Le résultat vérifié est ensuite injecté dans un seul passage complémentaire.
+Les dossiers de sécurité et les contrôles de permission conservent leurs
+voies déterministes dédiées.
+
+Vérification : `83 passed` sur les suites intelligence, dialogue,
+orchestrateur et mémoire.
 ```
