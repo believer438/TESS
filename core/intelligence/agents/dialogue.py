@@ -61,6 +61,11 @@ Ne réponds jamais simplement que TESS ne peut pas aider lorsqu'elle peut
 recueillir les faits et préparer le dossier. En cas de danger immédiat,
 recommande une aide locale urgente en termes généraux sans inventer de numéro
 ou de contact.
+Quand missing_information est vide, ne relance pas l'entretien : comprends le
+message courant comme une éventuelle demande de capacité ou d'intervention,
+consulte ACTION_STATE et AVAILABLE_NOW, puis produis une capability_request
+abstraite si une capacité est nécessaire. Si cette capacité est indisponible,
+explique-le sans prétendre avoir exécuté quoi que ce soit.
 Une question sur une action n'est pas une demande d'exécution.
 Si des informations manquent, demande-les clairement.
 Utilise history et history_summary lorsque la demande porte sur un échange
@@ -210,13 +215,29 @@ class DialogueLLMAgent:
         if not isinstance(outcome, dict):
             outcome = {}
         safety_intake = context.get("dialogue_state") in {"safety_intake", "alert_intake"}
+        safety_outcome_for_route = outcome if isinstance(outcome, dict) else {}
+        safety_case_for_route = (
+            safety_outcome_for_route.get("case")
+            if isinstance(safety_outcome_for_route.get("case"), dict)
+            else {}
+        )
+        safety_collected_for_route = (
+            safety_case_for_route.get("collected")
+            if isinstance(safety_case_for_route.get("collected"), dict)
+            else {}
+        )
+        safety_missing_for_route = list(
+            safety_collected_for_route.get("missing_information")
+            if "missing_information" in safety_collected_for_route
+            else safety_outcome_for_route.get("missing_information") or []
+        )
 
         # L'intake de sécurité reste cognitif, mais son contrat est volontairement
         # court. Le contrat JSON général et le catalogue de capacités peuvent
         # dépasser le budget du provider et provoquer une répétition de la
         # question de secours. Le modèle reçoit uniquement le dossier vérifié,
         # les champs encore manquants et le message courant.
-        if safety_intake and not local_dialogue:
+        if safety_intake and not local_dialogue and safety_missing_for_route:
             safety_outcome = outcome if isinstance(outcome, dict) else {}
             safety_case = safety_outcome.get("case") if isinstance(safety_outcome.get("case"), dict) else {}
             safety_collected = safety_case.get("collected") if isinstance(safety_case.get("collected"), dict) else {}
@@ -643,7 +664,7 @@ class DialogueLLMAgent:
                     key: self_knowledge.get(key)
                     for key in (
                         "IDENTITY", "CAPABILITIES", "AVAILABLE_NOW", "STATE",
-                        "VERIFIED_OUTCOME", "UNKNOWN",
+                        "VERIFIED_OUTCOME", "ACTION_STATE", "UNKNOWN",
                     )
                     if key in self_knowledge
                 }

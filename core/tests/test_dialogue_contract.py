@@ -85,6 +85,18 @@ class NaturalSafetyLLM(StructuredLLM):
             provider="test",
         )
 
+    async def complete_json(self, messages, **kwargs):
+        return LLMResponse(
+            content="{}",
+            model="test-model",
+            provider="test",
+            structured={
+                "kind": "ANSWER",
+                "intent": "safety_follow_up",
+                "answer": "J’ai bien noté l’adresse. Je vérifie maintenant les possibilités réellement disponibles.",
+            },
+        )
+
 
 class LocalCapabilityModel:
     provider_name = "llm-gateway"
