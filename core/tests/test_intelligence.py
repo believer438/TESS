@@ -250,6 +250,21 @@ class TestIntentClassifierLLM:
         assert result.action_requested is False
         assert result.required_agents == []
 
+    def test_generic_question_word_does_not_route_reasoning_agent(self) -> None:
+        class Plugin:
+            definition = AgentDefinition(
+                agent_id="reasoning-agent",
+                name="Reasoning",
+                supported_domains=["core"],
+                keywords=["expliquer"],
+            )
+
+        result = IntentEngine(agent_registry=AgentRegistry([Plugin()])).classify(
+            "comment ça va TESS, tout roule ?"
+        )
+        assert result.intent_type == "general_query"
+        assert result.action_requested is False
+
     @pytest.mark.asyncio
     async def test_casual_conversation_cannot_become_a_mission(self) -> None:
         class HallucinatingLLM:

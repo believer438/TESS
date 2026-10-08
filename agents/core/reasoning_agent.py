@@ -34,7 +34,11 @@ class ReasoningAgent(BaseAgent):
             permissions=["core:reason"], tools=["analyze", "infer"], scope=["core", "reasoning"],
             can=["classifier une intention", "extraire des entités", "évaluer l'urgence", "produire une analyse structurée"],
             cannot=["exécuter des actions externes", "contacter des services", "modifier des permissions"],
-            keywords=["pourquoi", "comment", "expliquer", "why", "how"], risk_level="LOW",
+            # Les interrogatifs génériques ne sont pas des intentions d'agent:
+            # « comment ça va ? » doit rester une conversation. Le LLM peut
+            # toujours sélectionner le raisonnement lorsqu'une analyse réelle
+            # est demandée.
+            keywords=["expliquer"], risk_level="LOW",
         )
 
     @property
