@@ -706,7 +706,9 @@ class DialogueLLMAgent:
         ):
             field_known = bool(aliases & known) or field in collected
             field_missing = bool(aliases & missing)
-            if field_known and not field_missing and any(marker in answer.casefold() for marker in markers):
+            if (field_known and not field_missing or not missing) and any(
+                marker in answer.casefold() for marker in markers
+            ):
                 return True
         return False
 
