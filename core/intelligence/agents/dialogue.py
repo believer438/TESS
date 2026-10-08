@@ -234,6 +234,13 @@ class DialogueLLMAgent:
                 logger.warning("Dialogue direct indisponible: %s", exc)
                 return None
             answer = response.content.strip()
+            logger.warning(
+                "direct_dialogue_result provider=%s model=%s fallback=%s chars=%d",
+                response.provider,
+                response.model,
+                response.fallback,
+                len(answer),
+            )
             # Une panne primaire est déjà traitée par le gateway (fallback
             # Groq). Ne relançons jamais une seconde génération ici : cela
             # surcharge le budget et peut transformer une réponse de secours
