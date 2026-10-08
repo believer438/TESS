@@ -387,6 +387,7 @@ class IntentClassifierLLM:
         danger_terms = (
             "couteau", "arme", "me frappe", "frappe tout", "m'agresse",
             "m agresse", "me menace", "violence", "violent", "violente",
+            "feu", "incendie", "brûle", "brule", "brûler", "bruler",
             "sous le lit", "je me cache", "j'ai peur", "ai peur", "en danger",
             "danger immédiat", "danger immediat", "personne derrière",
             "personne derriere", "quelqu'un derrière", "quelqu'un derriere",
@@ -396,7 +397,8 @@ class IntentClassifierLLM:
         relationship_or_threat = (
             "mari", "conjoint", "femme", "homme chez moi", "chez moi",
             "agresseur", "menace", "ma maison", "mon domicile", "derrière ma maison",
-            "derriere ma maison",
+            "derriere ma maison", "la maison", "maison en train de brûler",
+            "maison en train de bruler",
         )
         if not any(term in normalized for term in danger_terms):
             return False
