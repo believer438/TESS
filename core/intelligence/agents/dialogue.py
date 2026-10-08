@@ -201,8 +201,6 @@ class DialogueLLMAgent:
             not local_dialogue
             and not safety_intake
             and str(outcome.get("status", "")).upper() == "CONVERSATIONAL"
-            and not outcome.get("informational_request")
-            and not outcome.get("capability_question")
             and not outcome.get("errors")
             and not outcome.get("case")
             and not any((outcome.get("verified_results") or {}).values())
