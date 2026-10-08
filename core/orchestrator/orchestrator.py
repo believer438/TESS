@@ -224,11 +224,13 @@ class TessOrchestrator:
         if guest_safety_intake:
             # L'invité peut décrire une urgence et TESS peut ouvrir un dossier
             # d'intake, mais le Core ne doit pas transformer ce premier message
-            # en mission ou en appel. La suite demande les faits manquants.
+            # en mission ou en appel. La demande éventuelle reste toutefois
+            # dans l'état vérifié afin que le cerveau puisse suivre la capacité
+            # demandée au tour suivant au lieu de l'effacer.
             intent_result = intent_result.model_copy(update={
                 "intent_type": "clarification_required",
-                "action_requested": False,
-                "requested_action": None,
+                "action_requested": intent_result.action_requested,
+                "requested_action": intent_result.requested_action or "request_emergency_assistance",
                 "requires_confirmation": False,
                 "metadata": {
                     **intent_result.metadata,
