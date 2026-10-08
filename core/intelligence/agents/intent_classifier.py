@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Callable
 from typing import Any
+from uuid import uuid4
 
 from core.intent.engine import IntentEngine
 from core.intelligence.base import LLMProvider
@@ -80,17 +81,37 @@ class IntentClassifierLLM:
         capability_catalog: dict[str, Any] | None = None,
         alert_mode: bool = False,
     ) -> IntentResult:
-        baseline = self._engine.classify(text, resolved_text=resolved_text)
+        model_backed = self._is_model_backed()
+        # A real provider owns semantic interpretation. The legacy intent
+        # engine is intentionally kept only as an explicit degraded fallback;
+        # using its keyword result here would still bias the model before it
+        # sees a novel formulation.
+        degraded_baseline = self._engine.classify(text, resolved_text=resolved_text)
+        baseline = self._neutral_baseline(text, resolved_text=resolved_text) if model_backed else degraded_baseline
         # Local heuristics are safety constraints only. They no longer own
         # the cognitive decision: every non-empty message reaches the LLM
         # gateway, including greetings, capability questions and novel
         # situations. The constraints below are reapplied after validation
         # so a hallucinated LLM intent cannot create an operation.
-        informational_question = self._is_informational_action_question(text)
-        informational_request = self._is_information_request(text, baseline)
-        capability_question = self._is_capability_question(text)
-        action_clarification = self._clarification_for_sensitive_action(text, baseline)
-        clarification = self._clarification_for_incomplete_report(text, baseline)
+        # These helpers are retained only for the explicit heuristic/degraded
+        # provider. A real LLM must interpret the language and conversation;
+        # otherwise every new wording is silently forced through the same
+        # developer-authored phrase catalogue.
+        informational_question = (
+            self._is_informational_action_question(text) if not model_backed else False
+        )
+        informational_request = (
+            self._is_information_request(text, baseline) if not model_backed else False
+        )
+        capability_question = self._is_capability_question(text) if not model_backed else False
+        action_clarification = (
+            self._clarification_for_sensitive_action(text, baseline)
+            if not model_backed else None
+        )
+        clarification = (
+            self._clarification_for_incomplete_report(text, baseline)
+            if not model_backed else None
+        )
         # This is a safety boundary, not a language router. Once a concrete
         # disclosure is detected, establish the minimal safety state locally
         # and let the dialogue LLM formulate the next question. A second LLM
@@ -120,9 +141,12 @@ class IntentClassifierLLM:
             and not self._has_explicit_action_request(text)
         )
         conversation_only = (
-            self._is_casual_conversation(text)
-            or self._is_explanation_follow_up(text)
-            or ordinary_local_dialogue
+            not model_backed
+            and (
+                self._is_casual_conversation(text)
+                or self._is_explanation_follow_up(text)
+                or ordinary_local_dialogue
+            )
         )
         llm_result = None
         if local_router and conversation_only:
@@ -251,10 +275,19 @@ class IntentClassifierLLM:
             # unavailable. The response layer will expose the technical LLM
             # outage; classification must still never authorize an action.
 
-        merged = (
-            self._merge(baseline, llm_result.structured, llm_result.fallback)
-            if llm_result is not None and llm_result.structured
+        # A real provider owns interpretation while it is available. If the
+        # provider is unavailable or returns a fallback response, switch to the
+        # explicit degraded baseline only at that point; never use it to bias a
+        # successful real-model decision.
+        decision_baseline = (
+            degraded_baseline
+            if model_backed and (llm_result is None or llm_result.fallback)
             else baseline
+        )
+        merged = (
+            self._merge(decision_baseline, llm_result.structured, llm_result.fallback)
+            if llm_result is not None and llm_result.structured
+            else decision_baseline
         )
         # A structured response that says both ``general_query`` and
         # ``action_requested=true`` is internally contradictory. Preserve the
@@ -266,18 +299,63 @@ class IntentClassifierLLM:
         if (
             merged.intent_type == "general_query"
             and merged.action_requested
-            and baseline.intent_type not in {"general_query", "clarification_required"}
+            and decision_baseline.intent_type not in {"general_query", "clarification_required"}
             and not informational_question
             and not informational_request
             and not capability_question
         ):
             merged = merged.model_copy(update={
-                "intent_type": baseline.intent_type,
-                "classified_domain": baseline.classified_domain,
-                "required_agents": list(baseline.required_agents),
-                "suggested_workflow": baseline.suggested_workflow,
+                "intent_type": decision_baseline.intent_type,
+                "classified_domain": decision_baseline.classified_domain,
+                "required_agents": list(decision_baseline.required_agents),
+                "suggested_workflow": decision_baseline.suggested_workflow,
                 "action_requested": True,
-                "requested_action": baseline.requested_action,
+                "requested_action": decision_baseline.requested_action,
+            })
+        if model_backed and merged.intent_type == "general_query" and merged.action_requested:
+            # A response cannot be both a normal conversation and an
+            # executable request. Do not recover the missing intent from
+            # keywords; preserve the user's action signal as a clarification
+            # state and let the dialogue model ask what is still needed.
+            merged = merged.model_copy(update={
+                "intent_type": "clarification_required",
+                "classified_domain": "general",
+                "risk_level": RiskLevel.LOW,
+                "severity": IntentSeverity.INFO,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "requested_action": None,
+                "missing_information": ["action_scope"],
+                "metadata": {
+                    **merged.metadata,
+                    "contradictory_general_action": True,
+                    "action_requires_clarification": True,
+                },
+            })
+        if (
+            model_backed
+            and merged.intent_type not in {"general_query", "clarification_required"}
+            and not merged.action_requested
+        ):
+            # An operational label without the contract's explicit action bit
+            # is not enough to enter an execution lane. This is schema/policy
+            # validation, not language understanding: the LLM remains free to
+            # interpret novel wording, but an incomplete decision cannot create
+            # an operation by accident.
+            merged = merged.model_copy(update={
+                "intent_type": "general_query",
+                "classified_domain": "general",
+                "risk_level": RiskLevel.LOW,
+                "severity": IntentSeverity.INFO,
+                "requires_confirmation": False,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "requested_action": None,
+                "metadata": {
+                    **merged.metadata,
+                    "invalid_operational_decision": True,
+                    "action_not_requested": True,
+                },
             })
         if conversation_only:
             conversation_metadata = {
@@ -339,6 +417,46 @@ class IntentClassifierLLM:
         if alert_mode and merged.intent_type != "general_query":
             merged = self._mark_alert_intake(merged, text)
         return merged
+
+    def _is_model_backed(self) -> bool:
+        """Return whether semantic interpretation belongs to a real LLM.
+
+        The keyword engine remains useful as an explicit degraded fallback and
+        for deterministic safety boundaries. It must not, however, pre-route
+        messages when a real model is available. ``LLMGateway`` exposes its
+        selected primary through ``primary_provider_name`` without leaking
+        credentials.
+        """
+        provider = str(getattr(self._llm, "provider_name", "") or "").casefold()
+        primary = str(getattr(self._llm, "primary_provider_name", "") or "").casefold()
+        names = {provider, primary}
+        return not names.intersection({"heuristic", "ollama", "stub"})
+
+    @staticmethod
+    def _neutral_baseline(text: str, *, resolved_text: str | None = None) -> IntentResult:
+        """Create a non-semantic envelope for a real model decision.
+
+        This object carries only safe defaults and transport metadata. It is
+        not allowed to classify the user's wording, select an agent, infer a
+        domain, or manufacture a workflow before the LLM has interpreted the
+        request.
+        """
+        return IntentResult(
+            intent_id=f"int_{uuid4().hex[:12]}",
+            raw_text=text,
+            intent_type="general_query",
+            classified_domain="general",
+            confidence=0.0,
+            risk_level=RiskLevel.LOW,
+            severity=IntentSeverity.INFO,
+            action_requested=False,
+            required_agents=[],
+            suggested_workflow=None,
+            metadata={
+                "resolved_text": resolved_text,
+                "semantic_classification_deferred": True,
+            },
+        )
 
     @staticmethod
     def _compact_router_input(text: str, limit: int = 900) -> str:

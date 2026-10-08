@@ -449,6 +449,38 @@ class TestIntentClassifierLLM:
         assert result.intent_type == "clarification_required"
 
     @pytest.mark.asyncio
+    async def test_model_backed_classifier_does_not_shortcut_unlisted_wording(self) -> None:
+        class CountingLLM:
+            provider_name = "llm-gateway"
+            primary_provider_name = "groq"
+
+            def __init__(self):
+                self.calls = 0
+
+            async def complete_json(self, messages, **kwargs):
+                self.calls += 1
+                return LLMResponse(
+                    content="{}",
+                    model="test-model",
+                    provider="groq",
+                    structured={
+                        "intent_type": "general_query",
+                        "domain": "general",
+                        "risk_level": "LOW",
+                        "action_requested": False,
+                        "conversation_answer": "On peut commencer par regarder ce qui est le plus important pour vous.",
+                    },
+                )
+
+        llm = CountingLLM()
+        result = await IntentClassifierLLM(llm=llm).classify("Et maintenant ?")
+
+        assert llm.calls == 1
+        assert result.intent_type == "general_query"
+        assert result.metadata.get("fast_path") is None
+        assert result.metadata.get("conversation_only") is None
+
+    @pytest.mark.asyncio
     async def test_capability_question_cannot_become_a_mission(self) -> None:
         class HallucinatingLLM:
             async def complete_json(self, messages):
@@ -472,7 +504,7 @@ class TestIntentClassifierLLM:
         assert result.risk_level == RiskLevel.LOW
 
     @pytest.mark.asyncio
-    async def test_llm_cannot_downgrade_operational_request_to_general_query(self) -> None:
+    async def test_llm_cannot_emit_contradictory_general_action_state(self) -> None:
         class ContradictoryLLM:
             async def complete_json(self, messages):
                 return LLMResponse(
@@ -489,10 +521,11 @@ class TestIntentClassifierLLM:
                 )
 
         result = await IntentClassifierLLM(llm=ContradictoryLLM()).classify("cherche un sac")
-        assert result.intent_type == "commerce_search"
-        assert result.classified_domain == "commerce"
-        assert result.required_agents == ["commerce-orchestrator"]
+        assert result.intent_type == "clarification_required"
+        assert result.classified_domain == "general"
+        assert result.required_agents == []
         assert result.action_requested is True
+        assert result.metadata.get("contradictory_general_action") is True
 
     @pytest.mark.asyncio
     async def test_enriches_fire_intent(self, heuristic_settings: AISettings) -> None:

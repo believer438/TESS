@@ -567,3 +567,97 @@ LLM demande abstraite
   -> contexte minimal
   -> LLM répond
 ```
+
+## Revalidation runtime EC2 — 2026-10-08
+
+Une vérification réelle a été effectuée sur `~/TESS` sans afficher de secret.
+La configuration runtime a été orientée vers la chaîne souhaitée :
+
+```text
+provider principal : Groq
+fallback API       : OpenRouter
+provider local     : Ollama désactivé
+```
+
+Résultats observés après redémarrage de `tess-api` :
+
+```text
+tess-api.service : active
+ollama.service   : inactive / disabled
+readiness        : READY
+database         : UP
+identity         : UP
+llm              : UP
+rag              : UP — PgVectorStore
+provider observé : groq
+```
+
+Un test minimal `POST /api/v1/chat` avec le message `Bonjour` a retourné une
+réponse normale. Le runtime a observé Groq avec un temps de réponse inférieur à
+une seconde. OpenRouter a précédemment répondu HTTP 429 lors d'une tentative,
+et le fallback Groq a alors permis de conserver le service disponible.
+
+La commande Ollama ne signalait aucun modèle installé au moment du contrôle.
+Il n'y avait donc pas de fichier de modèle actif à supprimer ; seul le daemon
+Ollama a été arrêté et désactivé. Le code source conserve encore des adaptateurs
+Ollama pour compatibilité de développement et tests, mais ils ne sont plus
+sélectionnés par la configuration de production EC2.
+
+Cette opération n'a modifié aucun fichier suivi par Git, n'a exposé aucune
+clé et n'a effectué ni commit ni push.
+
+## Correction architecturale appliquée — classification sémantique
+
+Le fichier `core/intelligence/agents/intent_classifier.py` a été ajusté pour
+que les heuristiques de langage (`capability_question`, demandes
+d'information, suivis conversationnels et formulations d'action) ne puissent
+plus court-circuiter un provider LLM réel. Avec Groq ou OpenRouter :
+
+```text
+message nouveau ou imprévu
+  -> LLM de classification
+  -> validation du contrat structuré
+  -> orchestrateur et policy
+```
+
+Le moteur à mots-clés reste disponible uniquement comme dégradation explicite
+pour les providers heuristiques. Les contrôles de sécurité et de cohérence du
+contrat restent déterministes : une décision qui porte une étiquette
+opérationnelle sans déclarer explicitement `action_requested=true` ne peut pas
+entrer dans une voie d'exécution.
+
+Un test a été ajouté dans
+`core/tests/test_intelligence.py` avec la formulation imprévue « Et maintenant
+? ». Il vérifie qu'un provider réel reçoit le message au lieu d'utiliser un
+`fast_path` ou une liste de phrases.
+
+Vérification effectuée :
+
+```text
+python -m pytest core/tests/test_intelligence.py::TestIntentClassifierLLM core/tests/test_dialogue_contract.py -q
+40 passed
+```
+
+Cette correction ne supprime pas encore tous les détecteurs historiques du
+dépôt. Les règles de sécurité, de permission et de validation doivent être
+conservées ; les autres routeurs textuels restants doivent être traités par
+domaines, après vérification de leurs consommateurs, pour éviter de casser les
+actions réelles ou les connecteurs.
+
+## Deuxième correction — baseline neutre devant un LLM réel
+
+La même classe ne transmet plus le résultat sémantique de `IntentEngine` au
+classifieur lorsqu'un provider réel est disponible. Elle transmet désormais un
+enveloppe neutre :
+
+```text
+provider réel  -> baseline neutre -> interprétation LLM -> validation policy
+provider heuristique explicite -> IntentEngine de dégradation
+```
+
+Cela évite qu'un mot connu comme `sac`, `police` ou `trafic` décide le domaine
+avant que le modèle ait lu l'historique et l'état runtime. Un état incohérent
+(`general_query` avec `action_requested=true`) devient une clarification
+contrôlée, sans tenter de deviner l'intention par mots-clés.
+
+La vérification ciblée reste à `40 passed`.
