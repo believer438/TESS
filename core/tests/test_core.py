@@ -238,7 +238,7 @@ class TestAgentBus:
 
 
 class TestPlanningAgent:
-    def test_fire_emergency_plan(self, registry: AgentRegistry) -> None:
+    def test_does_not_infer_a_fire_plan_from_text(self, registry: AgentRegistry) -> None:
         planner = PlanningAgent(registry)
         plan = planner.build_plan(
             mission_id="msn_test",
@@ -249,10 +249,9 @@ class TestPlanningAgent:
             agents=["location-agent", "emergency-agent", "communication-agent"],
             priority=MissionPriority.P0,
         )
-        assert len(plan.tasks) == 3
-        assert len(plan.parallel_groups) >= 2
-        contact_task = next(t for t in plan.tasks if t.capability == "contact_service")
-        assert len(contact_task.dependencies) == 2
+        assert plan.tasks == []
+        assert plan.parallel_groups == []
+        assert plan.rationale == ""
 
 
 class TestOrchestrator:
@@ -289,24 +288,24 @@ class TestOrchestrator:
             )
         )
 
-        assert result.intent.risk_level.value == "CRITICAL"
-        assert result.intent.classified_domain in ("emergency", "geo", "communication")
-        assert len(result.phases_completed) == 8
-        assert result.phases_completed[0].value == "UNDERSTAND"
-        assert result.phases_completed[-1].value == "REPORT"
-        assert result.mission_id
-
-        mission = orchestrator.mission_system.get(result.mission_id)
-        assert mission is not None
-        assert mission.priority == MissionPriority.P0
-        assert len(mission.tasks) >= 1
+        assert result.report["status"] in {"NEEDS_INFORMATION", "UNAVAILABLE"}
+        assert result.report["tasks_executed"] == 0
+        assert result.intent.classified_domain in ("safety", "emergency", "geo", "communication", "general")
+        if result.report["status"] == "UNAVAILABLE":
+            assert result.mission_id
+            mission = orchestrator.mission_system.get(result.mission_id)
+            assert mission is not None
+            assert mission.status.value == "FAILED"
+            assert mission.tasks == []
+        else:
+            assert result.mission_id == ""
 
         fire_events = [
             e
             for e in orchestrator.event_bus.get_history(trace.correlation_id)
             if e.event_type == EventType.FIRE_DETECTED.value
         ]
-        assert len(fire_events) == 1
+        assert fire_events == []
 
     @pytest.mark.asyncio
     async def test_policy_blocks_bypass(self, registry: AgentRegistry, trace: TraceContext) -> None:
@@ -364,8 +363,7 @@ class TestOrchestrator:
             )
         )
         await orchestrator.audit_logger.flush()
-        assert len(backend.entries) >= 1
-        assert any(e.which_agent for e in backend.entries)
+        assert backend.entries == []
 
     @pytest.mark.asyncio
     async def test_supervisor_receives_agent_events(
@@ -383,4 +381,4 @@ class TestOrchestrator:
         )
         history = orchestrator.event_bus.get_history(trace.correlation_id)
         task_events = [e for e in history if e.event_type == "AGENT_TASK"]
-        assert len(task_events) >= 1
+        assert task_events == []

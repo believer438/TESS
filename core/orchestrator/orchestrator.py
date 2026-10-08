@@ -541,6 +541,30 @@ class TessOrchestrator:
             context=merged_context,
         )
 
+        # Le planificateur de secours ne fabrique plus de scénario métier.
+        # Sans plan cognitif validé, arrêter ici est préférable à l’exécution
+        # d’une étape devinée depuis le type de mission ou le texte brut.
+        if not plan.tasks and not intent_result.suggested_workflow:
+            await self.mission_system.update_status(
+                mission.mission_id,
+                MissionStatus.FAILED,
+            )
+            return OrchestratorResult(
+                intent=intent,
+                mission_id=mission.mission_id,
+                routed_agents=routed_agents,
+                policy=policy,
+                events_emitted=events_emitted,
+                phases_completed=list(self._phase_log),
+                report={
+                    "status": "UNAVAILABLE",
+                    "tasks_executed": 0,
+                    "plan_source": plan_source,
+                    "reason": "Aucun plan LLM validé n’est disponible.",
+                    "execution_results": [],
+                },
+            )
+
         for task in plan.tasks:
             await self.mission_system.add_task(mission.mission_id, task)
 
@@ -659,22 +683,11 @@ class TessOrchestrator:
         if self._llm_planner is None:
             return local_plan, "deterministic"
 
-        # A validated single-agent, non-urgent request already has an
-        # executable registry plan. Do not spend a second LLM round-trip to
-        # restate it; reserve cognitive planning for multi-agent, urgent or
-        # explicitly analytical work. Intent classification and final
-        # dialogue still use the gateway for this request.
-        request_context = context.get("request_context", {}) if isinstance(context, dict) else {}
+        # Le routage d’agents ne constitue pas encore un plan d’exécution.
+        # Même une action simple doit être confirmée par le planificateur
+        # cognitif : sinon le Core choisirait implicitement une étape depuis
+        # l’agent ou le type de mission.
         priority_value = priority.value if hasattr(priority, "value") else str(priority)
-        mission_type_value = mission_type.value if hasattr(mission_type, "value") else str(mission_type)
-        if (
-            len(agents) <= 1
-            and priority_value not in {"P0", "P1"}
-            and mission_type_value not in {"FIRE_EMERGENCY", "MEDICAL_ASSISTANCE"}
-            and not bool(request_context.get("analysis_mode"))
-            and not bool(request_context.get("long_thinking"))
-        ):
-            return local_plan, "deterministic_simple"
 
         capabilities: dict[str, list[str]] = {}
         for agent_id in agents:
