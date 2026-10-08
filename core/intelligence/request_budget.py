@@ -83,6 +83,7 @@ class LLMRequestBudget:
             "cost_usd": round(self.cost_usd, 8),
             "max_prompt_tokens": self.max_prompt_tokens,
             "max_completion_tokens": self.max_completion_tokens,
+            "max_provider_tokens": self.max_provider_tokens,
             "providers": list(self.providers),
             "models": list(self.models),
             "blocked_calls": self.blocked_calls,
