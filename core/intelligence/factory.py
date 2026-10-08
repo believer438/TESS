@@ -65,7 +65,7 @@ def create_llm_provider(
         # Groq applique une limite de sortie par minute. Les réponses TESS
         # sont courtes ; réserver 96 tokens suffit au contrat structuré tout
         # en évitant de consommer 128 tokens pour chaque repli.
-        return LLMGateway(primary, fallback, fallback_max_tokens=96)
+        return LLMGateway(primary, fallback, fallback_max_tokens=160)
     if provider in {AIProviderName.OPENAI, AIProviderName.GROQ}:
         if provider == AIProviderName.GROQ:
             primary = OpenAILLMProvider(
@@ -92,7 +92,7 @@ def create_llm_provider(
                 if openrouter_key
                 else None
             )
-            return LLMGateway(primary, fallback, fallback_max_tokens=96)
+            return LLMGateway(primary, fallback, fallback_max_tokens=160)
         return LLMGateway(
             OpenAILLMProvider(cfg, provider_name=provider.value, fallback_to_heuristic=False),
             HeuristicLLMProvider(),
