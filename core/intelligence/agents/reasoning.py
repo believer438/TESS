@@ -43,12 +43,12 @@ class ReasoningLLMAgent:
             )
         except Exception as exc:
             logger.debug("ReasoningLLMAgent — erreur LLM: %s", exc)
-            return self._heuristic_reason(query)
+            return self._unavailable_reason()
 
         if response.structured:
             return self._from_structured(response.structured, response.provider, response.fallback)
 
-        return self._heuristic_reason(query)
+        return self._unavailable_reason()
 
     def _from_structured(
         self,
@@ -75,41 +75,20 @@ class ReasoningLLMAgent:
             fallback=fallback,
         )
 
-    def _heuristic_reason(self, query: str) -> ReasoningResult:
-        lower = query.lower()
-        steps: list[ReasoningStep] = [
-            ReasoningStep(step_id="step_1", thought="Analyse du texte utilisateur."),
-        ]
-        if any(k in lower for k in ("urgence", "incendie", "fire")):
-            steps.append(
-                ReasoningStep(
-                    step_id="step_2",
-                    thought="Signal d'urgence détecté — escalade recommandée.",
-                    evidence=["keyword:urgence"],
-                )
-            )
-            conclusion = "Situation potentiellement critique — vérifier policy et agents d'urgence."
-            confidence = 0.75
-        elif "?" in query or any(k in lower for k in ("pourquoi", "comment")):
-            steps.append(
-                ReasoningStep(step_id="step_2", thought="Demande explicative — recherche contextuelle.")
-            )
-            conclusion = "Réponse informationnelle recommandée avec sources si disponibles."
-            confidence = 0.65
-        else:
-            conclusion = "Traitement standard via orchestrateur."
-            confidence = 0.55
-
+    def _unavailable_reason(self) -> ReasoningResult:
+        """Refuse de simuler un raisonnement sans modèle cognitif."""
         return ReasoningResult(
-            conclusion=conclusion,
-            steps=steps,
-            confidence=confidence,
-            provider="heuristic",
+            conclusion="",
+            steps=[],
+            confidence=0.0,
+            provider=str(getattr(self._llm, "provider_name", "unavailable")),
             fallback=True,
         )
 
     async def reason_chain_id(self, query: str, **kwargs: Any) -> ReasoningResult:
         result = await self.reason(query, **kwargs)
+        if result.fallback and not result.steps:
+            return result
         chain_id = f"rsn_{uuid.uuid4().hex[:10]}"
         result.steps.insert(0, ReasoningStep(step_id=chain_id, thought="Chaîne de raisonnement initiée."))
         return result

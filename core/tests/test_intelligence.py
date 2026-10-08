@@ -679,8 +679,9 @@ class TestReasoningAndPlanning:
     async def test_reasoning_emergency(self, heuristic_settings: AISettings) -> None:
         agent = ReasoningLLMAgent(llm=create_llm_provider(heuristic_settings))
         result = await agent.reason("Urgence incendie à Goma")
-        assert result.steps
-        assert "urgence" in result.conclusion.lower() or result.fallback
+        assert result.fallback is True
+        assert result.steps == []
+        assert result.conclusion == ""
 
     @pytest.mark.asyncio
     async def test_planning_emergency(self, heuristic_settings: AISettings) -> None:
