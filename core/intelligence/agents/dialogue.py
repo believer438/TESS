@@ -219,9 +219,14 @@ class DialogueLLMAgent:
         if safety_intake and not local_dialogue:
             safety_outcome = outcome if isinstance(outcome, dict) else {}
             safety_case = safety_outcome.get("case") if isinstance(safety_outcome.get("case"), dict) else {}
+            safety_collected = safety_case.get("collected") if isinstance(safety_case.get("collected"), dict) else {}
             safety_user = {
                 "message": text.strip()[:1200],
-                "missing_information": list(safety_outcome.get("missing_information") or [])[:8],
+                "missing_information": list(
+                    safety_collected.get("missing_information")
+                    if "missing_information" in safety_collected
+                    else safety_outcome.get("missing_information") or []
+                )[:8],
                 "case": {
                     key: safety_case.get(key)
                     for key in ("status", "domain", "location", "description", "collected")
