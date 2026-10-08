@@ -52,10 +52,11 @@ async def _process_message(
         or user.user_id.startswith("guest_")
     )
     resolved_user = user.model_copy(update={"session_id": session_id})
-    if is_guest and session_id.startswith("guest_"):
-        # Le frontend peut transmettre le session_id dans le corps sans
-        # répéter X-Session-Id. L'identité invitée reste ainsi stable entre
-        # les tours et le stockage ne change pas de propriétaire.
+    if is_guest:
+        # Une session invitée est son propre espace de propriété. Le client
+        # peut fournir un identifiant opaque dans le corps sans répéter
+        # X-Session-Id ; on dérive toujours le même propriétaire afin que le
+        # stockage ne change pas d'identité entre deux tours.
         resolved_user = resolved_user.model_copy(
             update={"user_id": f"guest_{session_id}"}
         )
