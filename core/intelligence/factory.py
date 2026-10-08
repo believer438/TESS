@@ -59,10 +59,9 @@ def create_llm_provider(
             if groq_key
             else None
         )
-        # gpt-oss consomme une partie de sa sortie en raisonnement interne.
-        # OpenRouter peut rester borné à 40 tokens (crédit restant), mais
-        # Groq doit recevoir une enveloppe distincte suffisante pour terminer
-        # la réponse finale au lieu de renvoyer uniquement le raisonnement.
+        # Le fallback Groq utilise un modèle conversationnel disponible et
+        # adapté à une enveloppe courte; il ne consomme pas toute sa sortie
+        # en raisonnement interne comme certains modèles reasoning.
         return LLMGateway(primary, fallback, fallback_max_tokens=128)
     if provider in {AIProviderName.OPENAI, AIProviderName.GROQ}:
         if provider == AIProviderName.GROQ:

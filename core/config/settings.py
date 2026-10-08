@@ -240,7 +240,7 @@ class AISettings(BaseSettings):
         validation_alias=AliasChoices("GROQ_BASE_URL", "TESS_GROQ_BASE_URL"),
     )
     groq_model: str = Field(
-        default="openai/gpt-oss-20b",
+        default="qwen/qwen3.8-27b",
         validation_alias=AliasChoices("GROQ_MODEL", "TESS_GROQ_MODEL"),
     )
     ollama_base_url: str = Field(
