@@ -18,7 +18,10 @@ mobile_agent = create_agent_stub(
         tools=["sheet_control", "chat_route"],
         scope=["mobile"],
         risk_level="LOW",
-        keywords=["mobile", "sheet", "tess", "interface", "écran", "panel"],
+        # Le nom de l'assistante n'est pas une intention mobile. Le déclarer
+        # comme mot-clé détourne les phrases ordinaires (« comment ça va,
+        # TESS ? ») vers le pipeline d'agents au lieu de la conversation.
+        keywords=["mobile", "sheet", "interface", "écran", "panel"],
         accept_message=(
             "MobileAgent coordonne l'interface mobile et le TessSheet "
             "(Phase 0 — stub UI)."

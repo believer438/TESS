@@ -234,6 +234,22 @@ class TestIntentClassifierLLM:
         assert result.intent_type == "weather_request"
         assert result.required_agents == ["weather-agent"]
 
+    def test_assistant_name_does_not_route_ordinary_dialogue(self) -> None:
+        class Plugin:
+            definition = AgentDefinition(
+                agent_id="mobile-agent",
+                name="Mobile",
+                supported_domains=["mobile"],
+                keywords=["mobile", "interface"],
+            )
+
+        result = IntentEngine(agent_registry=AgentRegistry([Plugin()])).classify(
+            "comment ça va TESS, tout roule ?"
+        )
+        assert result.intent_type == "general_query"
+        assert result.action_requested is False
+        assert result.required_agents == []
+
     @pytest.mark.asyncio
     async def test_casual_conversation_cannot_become_a_mission(self) -> None:
         class HallucinatingLLM:
