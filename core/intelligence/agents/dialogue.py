@@ -120,7 +120,9 @@ n'écris ni JSON, ni consigne, ni exemple, ni commentaire sur le modèle, le
 prompt, le contexte, l'historique, les capacités ou l'orchestrateur. Ne répète
 pas une réponse précédente si le message a changé. N'invente aucun fait et ne
 prétends pas avoir exécuté une action. Si le message est vague, pose une
-question simple qui suit réellement ce que l'utilisateur vient de dire.
+question simple qui suit réellement ce que l'utilisateur vient de dire. Utilise
+les deux derniers tours pour résoudre « cela », « vérifier », « lui » ou toute
+autre référence implicite avant de demander de quoi il s'agit.
 """
 
 _SAFETY_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS et tu conduis un entretien de sécurité.
@@ -264,6 +266,8 @@ class DialogueLLMAgent:
             and not outcome.get("errors")
             and not outcome.get("case")
             and not any((outcome.get("verified_results") or {}).values())
+            and not outcome.get("capability_question")
+            and not outcome.get("informational_request")
         )
         if direct_cloud_dialogue:
             recent = []

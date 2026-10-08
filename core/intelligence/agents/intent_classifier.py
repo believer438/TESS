@@ -146,7 +146,7 @@ class IntentClassifierLLM:
                     "fast_path": "casual_conversation",
                 },
             })
-        if local_router and (
+        if (
             capability_question
             or informational_question
             or informational_request
@@ -497,9 +497,21 @@ class IntentClassifierLLM:
         normalized = re.sub(r"\s+", " ", text.lower()).strip()
         return bool(re.match(
             r"^(?:qu(?:['’]est| est)[- ]ce que tu peux|que peux[- ]tu|que sais[- ]tu|"
-            r"comment peux[- ]tu m['’]aider|quelles? capacités?|what can you)\b",
+            r"comment peux[- ]tu m['’]aider|quelles? capacités?|what can you|"
+            r"t['’]es qui|qui es[- ]tu|qui êtes[- ]vous|quel est ton nom|"
+            r"qui t['’]a créé|qui t['’]a cree|qui t['’]a conçu|qui t['’]a concu|"
+            r"comment tu fonctionnes|comment fonctionnes[- ]tu|"
+            r"explique(?:[- ]moi)? qui tu es|décris[- ]toi|decris[- ]toi)\b",
             normalized,
-        ))
+        )) or (
+            any(marker in normalized for marker in (
+                "en détail", "en detail", "dans le détail", "dans le detail",
+            ))
+            and any(marker in normalized for marker in (
+                "qui es", "qui t'a", "qui t’as", "ton nom", "ce que tu es",
+                "ce que tu peux", "tes capacités", "tes capacites",
+            ))
+        )
 
     @staticmethod
     def _clarification_for_sensitive_action(
