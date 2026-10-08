@@ -62,7 +62,10 @@ def create_llm_provider(
         # Le fallback Groq utilise un modèle conversationnel disponible et
         # adapté à une enveloppe courte; il ne consomme pas toute sa sortie
         # en raisonnement interne comme certains modèles reasoning.
-        return LLMGateway(primary, fallback, fallback_max_tokens=128)
+        # Groq applique une limite de sortie par minute. Les réponses TESS
+        # sont courtes ; réserver 96 tokens suffit au contrat structuré tout
+        # en évitant de consommer 128 tokens pour chaque repli.
+        return LLMGateway(primary, fallback, fallback_max_tokens=96)
     if provider in {AIProviderName.OPENAI, AIProviderName.GROQ}:
         if provider == AIProviderName.GROQ:
             primary = OpenAILLMProvider(

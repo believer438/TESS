@@ -23,9 +23,20 @@ _RATE_LIMIT_COOLDOWNS: dict[str, float] = {}
 _RATE_LIMIT_NOTICE_AT: dict[str, float] = {}
 
 
-def _failure_cooldown_seconds(status_code: int | None) -> float:
+def _failure_cooldown_seconds(
+    status_code: int | None,
+    retry_after: str | None = None,
+) -> float:
     """Bound repeated waits when a provider is known to be unavailable."""
     if status_code == 429:
+        if retry_after:
+            try:
+                # Providers usually return a short number of seconds. Keep a
+                # small safety margin without turning a three-second quota
+                # response into a minute-long outage.
+                return min(15.0, max(2.0, float(retry_after) + 0.5))
+            except (TypeError, ValueError):
+                pass
         return 60.0
     if status_code in {401, 402, 403}:
         # Credentials, billing and permission failures will not recover on a
@@ -135,7 +146,10 @@ class OpenAILLMProvider(LLMProvider):
             # A provider failure is shared by every cognitive facade. Without
             # this breaker, intent, planning and dialogue each wait for the
             # same dead provider before the gateway can answer.
-            cooldown = _failure_cooldown_seconds(status_code)
+            retry_after = None
+            if response is not None:
+                retry_after = response.headers.get("retry-after")
+            cooldown = _failure_cooldown_seconds(status_code, retry_after)
             _RATE_LIMIT_COOLDOWNS[self._cooldown_key] = time.monotonic() + cooldown
             notice_at = _RATE_LIMIT_NOTICE_AT.get(self._cooldown_key, 0.0)
             if time.monotonic() >= notice_at:
@@ -266,6 +280,9 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         return self._provider_name
 
     async def embed(self, text: str) -> EmbeddingResult:
+        cooldown_key = f"embedding:{self._provider_name}:{self._base_url}:{self._model}"
+        if time.monotonic() < _RATE_LIMIT_COOLDOWNS.get(cooldown_key, 0.0):
+            return await self._fallback.embed(text)
         try:
             import httpx
         except ImportError:
@@ -291,6 +308,12 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
                 response.raise_for_status()
                 data = response.json()
         except Exception as exc:
+            status_code = getattr(locals().get("response", None), "status_code", None)
+            response = locals().get("response")
+            retry_after = response.headers.get("retry-after") if response is not None else None
+            _RATE_LIMIT_COOLDOWNS[cooldown_key] = time.monotonic() + _failure_cooldown_seconds(
+                status_code, retry_after
+            )
             logger.warning("OpenAI embeddings indisponibles (%s) — fallback heuristique", exc)
             return await self._fallback.embed(text)
 
