@@ -76,7 +76,23 @@ def create_llm_provider(
                 model=cfg.groq_model if cfg.groq_api_key else cfg.ai_model,
                 fallback_to_heuristic=False,
             )
-            return LLMGateway(primary, HeuristicLLMProvider())
+            # La production peut utiliser Groq comme voie principale lorsque
+            # le modèle gratuit OpenRouter est en 429. OpenRouter reste un
+            # repli API ; l'heuristique ne remplace jamais le cerveau LLM.
+            openrouter_key = cfg.openrouter_api_key or cfg.ai_api_key
+            fallback = (
+                OpenAILLMProvider(
+                    cfg,
+                    provider_name="openrouter",
+                    api_key=openrouter_key,
+                    base_url=cfg.openrouter_base_url,
+                    model=cfg.openrouter_model,
+                    fallback_to_heuristic=False,
+                )
+                if openrouter_key
+                else None
+            )
+            return LLMGateway(primary, fallback, fallback_max_tokens=96)
         return LLMGateway(
             OpenAILLMProvider(cfg, provider_name=provider.value, fallback_to_heuristic=False),
             HeuristicLLMProvider(),
