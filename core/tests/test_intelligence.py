@@ -114,7 +114,7 @@ class TestProviderFactory:
         assert "openrouter" in (gateway.health_snapshot()["last_error"] or "")
 
     @pytest.mark.asyncio
-    async def test_llm_gateway_counts_fallback_against_request_budget(self) -> None:
+    async def test_llm_gateway_keeps_fallback_in_same_logical_budget_operation(self) -> None:
         class Down(LLMProvider):
             @property
             def provider_name(self) -> str:
@@ -137,6 +137,38 @@ class TestProviderFactory:
 
         assert response.provider == "fallback"
         assert budget.model_calls == 2
+        assert budget.logical_calls == 1
+
+    @pytest.mark.asyncio
+    async def test_llm_gateway_allows_fallback_when_one_logical_call_is_allowed(self) -> None:
+        class Down(LLMProvider):
+            @property
+            def provider_name(self) -> str:
+                return "openrouter"
+
+            async def complete(self, messages, **kwargs):
+                raise RuntimeError("HTTP 402 credits")
+
+        class Up(LLMProvider):
+            @property
+            def provider_name(self) -> str:
+                return "groq"
+
+            async def complete(self, messages, **kwargs):
+                return LLMResponse(content="réponse Groq", model="qwen", provider="groq")
+
+        gateway = LLMGateway(Down(), Up())
+        with request_budget("req_one_operation") as budget:
+            budget.max_model_calls = 1
+            response = await gateway.complete(
+                [LLMMessage(role="user", content="bonjour")],
+                max_tokens=32,
+            )
+
+        assert response.provider == "groq"
+        assert budget.logical_calls == 1
+        assert budget.model_calls == 2
+        assert budget.blocked_calls == 0
 
     @pytest.mark.asyncio
     async def test_llm_gateway_can_give_reasoning_fallback_a_larger_output_budget(self) -> None:

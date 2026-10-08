@@ -169,11 +169,11 @@ class LLMGateway(LLMProvider):
                 )
             try:
                 # Le fallback est un véritable second appel provider : il
-                # doit consommer le même budget cognitif que le primaire.
-                # Sinon le snapshot annonce moins d'appels que le runtime et
-                # une panne primaire peut doubler la consommation réelle.
+                # reste observable, mais il appartient à la même opération
+                # cognitive que le primaire. Il ne doit donc pas être bloqué
+                # par max_model_calls après un 402/429/timeout.
                 if budget is not None:
-                    budget.reserve(fallback_messages, fallback_tokens)
+                    budget.reserve(fallback_messages, fallback_tokens, logical_call=False)
                 response = await self._fallback.complete(
                     fallback_messages,
                     temperature=temperature,
@@ -287,8 +287,9 @@ class LLMGateway(LLMProvider):
                 )
             if budget is not None:
                 # Même règle pour le flux : un fallback ne contourne pas le
-                # plafond d'appels ou de tokens de la requête.
-                budget.reserve(fallback_messages, fallback_tokens)
+                # plafond de tokens ; il reste autorisé dans la même opération
+                # après l'échec du provider primaire.
+                budget.reserve(fallback_messages, fallback_tokens, logical_call=False)
             async for chunk in self._fallback.stream(
                 fallback_messages, temperature=temperature, max_tokens=fallback_tokens, json_mode=json_mode
             ):

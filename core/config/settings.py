@@ -224,7 +224,9 @@ class AISettings(BaseSettings):
         validation_alias=AliasChoices("OPENROUTER_BASE_URL", "TESS_OPENROUTER_BASE_URL"),
     )
     openrouter_model: str = Field(
-        default="openai/gpt-4o-mini",
+        # Keep the default on a currently free OpenRouter route. Deployments
+        # may override it, but TESS must not silently select a paid model.
+        default="google/gemma-4-31b-it:free",
         validation_alias=AliasChoices("OPENROUTER_MODEL", "TESS_OPENROUTER_MODEL"),
     )
     openrouter_embedding_model: str = Field(

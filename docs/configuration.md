@@ -104,7 +104,7 @@ Préfixe principal : `TESS_` (AI Gateway)
 | `TESS_AI_ROUTER_PROVIDER` | provider principal | Provider optionnel pour le routage rapide ; en production TESS utilise OpenRouter puis Groq |
 | `TESS_AI_API_KEY` | *(vide)* | Clé API cloud. Alias legacy : `AI_API_KEY` |
 | `TESS_AI_BASE_URL` | `https://api.openai.com/v1` | Endpoint compatible OpenAI (`https://api.groq.com/openai/v1` pour Groq) |
-| `TESS_AI_MODEL` | `gpt-4o-mini` | Modèle OpenAI chat |
+| `TESS_AI_MODEL` | `google/gemma-4-31b-it:free` | Modèle chat compatible OpenRouter; ne pas remplacer silencieusement par un modèle payant |
 | `TESS_AI_EMBEDDING_MODEL` | `text-embedding-3-small` | Modèle embeddings OpenAI |
 | `TESS_AI_ANTHROPIC_MODEL` | `claude-3-5-haiku-20241022` | Modèle Anthropic Claude |
 | `TESS_AI_AZURE_ENDPOINT` | *(vide)* | Endpoint Azure OpenAI |

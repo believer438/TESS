@@ -25,6 +25,10 @@ class LLMRequestBudget:
     # sending it so prompt + requested completion never exceeds this limit.
     max_provider_tokens: int = 400
     model_calls: int = 0
+    # Number of logical cognition operations. A primary failure followed by
+    # its configured provider fallback is one operation, not two turns of
+    # reasoning. ``model_calls`` remains the observable provider-attempt count.
+    logical_calls: int = 0
     estimated_prompt_tokens: int = 0
     completion_tokens: int = 0
     cost_usd: float = 0.0
@@ -33,10 +37,16 @@ class LLMRequestBudget:
     blocked_calls: int = 0
     provider_failures: int = 0
 
-    def reserve(self, messages: list[LLMMessage], max_tokens: int | None) -> None:
+    def reserve(
+        self,
+        messages: list[LLMMessage],
+        max_tokens: int | None,
+        *,
+        logical_call: bool = True,
+    ) -> None:
         prompt_tokens = estimate_prompt_tokens(messages)
         requested_output = max(0, int(max_tokens or 0))
-        if self.model_calls >= self.max_model_calls:
+        if logical_call and self.logical_calls >= self.max_model_calls:
             self.blocked_calls += 1
             raise LLMBudgetExceeded("max_model_calls atteint")
         if self.estimated_prompt_tokens + prompt_tokens > self.max_prompt_tokens:
@@ -49,6 +59,8 @@ class LLMRequestBudget:
             self.blocked_calls += 1
             raise LLMBudgetExceeded("provider_token_budget atteint")
         self.model_calls += 1
+        if logical_call:
+            self.logical_calls += 1
         self.estimated_prompt_tokens += prompt_tokens
 
     def release_failed_provider(self, messages: list[LLMMessage]) -> None:
@@ -78,6 +90,7 @@ class LLMRequestBudget:
             "request_id": self.request_id,
             "model_calls": self.model_calls,
             "max_model_calls": self.max_model_calls,
+            "logical_calls": self.logical_calls,
             "estimated_prompt_tokens": self.estimated_prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "cost_usd": round(self.cost_usd, 8),
