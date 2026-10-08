@@ -34,8 +34,7 @@ from core.intelligence.capabilities import resolve_capability_request
 from core.intelligence.internal_requests import resolve_internal_requests
 from core.intelligence.self_knowledge import build_execution_state, build_self_knowledge
 from core.intent.engine import IntentEngine
-from core.mission.models import CreateMissionInput
-from core.mission.system import infer_mission_type
+from core.mission.models import CreateMissionInput, MissionType
 from core.memory.vector_store import VectorDocument
 from core.knowledge.gate import assess_grounding, requires_grounding, safe_unknown_answer
 from core.orchestrator.orchestrator import ProcessMessageInput, TessOrchestrator
@@ -1712,7 +1711,9 @@ class OrchestratorService:
             CreateMissionInput(
                 title=title,
                 description=description,
-                type=infer_mission_type(description),
+                # Cette route ne reçoit pas d'intention validée. Ne déduis
+                # donc jamais un scénario métier depuis le texte brut.
+                type=MissionType.GENERAL,
                 priority=api_priority_to_core(priority),
                 user_id=user_id,
                 intent_id=f"int_{uuid4().hex[:8]}",
