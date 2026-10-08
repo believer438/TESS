@@ -1144,7 +1144,30 @@ class OrchestratorService:
                         "TESS est temporairement indisponible : le LLM n’a pas pu formuler "
                         "la réponse. Aucune action externe n’a été exécutée par cette réponse."
                     )
-                )
+                    )
+        blocked_action = bool(
+            execution_state.get("requested")
+            and not execution_state.get("available")
+            and not execution_state.get("executed")
+        )
+        if blocked_action and saved_case is not None:
+            saved_case = await self._case_service.create_or_update(
+                user_id=user.user_id,
+                session_id=user.session_id,
+                values={
+                    "status": CaseStatus.UNAVAILABLE,
+                    "next_question": None,
+                    "submission_status": "NOT_SENT",
+                },
+                existing=saved_case,
+                event={
+                    "type": "CAPABILITY_UNAVAILABLE",
+                    "requested": True,
+                    "executed": False,
+                    "verified": False,
+                },
+            )
+            data["case"] = saved_case.model_dump(mode="json")
         data["intelligence"] = intelligence
 
         self._schedule_memory_persistence(
