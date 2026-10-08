@@ -384,17 +384,31 @@ class TestIntentClassifierLLM:
         assert result.risk_level == RiskLevel.LOW
 
     @pytest.mark.asyncio
-    async def test_local_router_uses_zero_llm_calls_for_casual_fast_path(self) -> None:
+    async def test_local_model_receives_casual_dialogue_without_keyword_fast_path(self) -> None:
         class LocalRouter:
             provider_name = "llm-gateway"
             primary_provider_name = "ollama"
+            calls = 0
 
             async def complete_json(self, messages, **kwargs):
-                raise AssertionError("la salutation ne doit pas appeler Qwen")
+                self.calls += 1
+                return LLMResponse(
+                    content="{}",
+                    model="local-model",
+                    provider="ollama",
+                    structured={
+                        "intent_type": "general_query",
+                        "domain": "general",
+                        "risk_level": "LOW",
+                        "action_requested": False,
+                        "conversation_answer": "Bonjour.",
+                    },
+                )
 
-        result = await IntentClassifierLLM(llm=LocalRouter()).classify("salut")
-        assert result.metadata.get("fast_path") == "casual_conversation"
-        assert "conversation_answer" not in result.metadata
+        llm = LocalRouter()
+        result = await IntentClassifierLLM(llm=llm).classify("salut")
+        assert llm.calls == 1
+        assert result.metadata.get("fast_path") is None
 
     @pytest.mark.asyncio
     async def test_social_variants_stay_in_conversation_without_technical_context(self) -> None:
@@ -403,7 +417,18 @@ class TestIntentClassifierLLM:
             primary_provider_name = "ollama"
 
             async def complete_json(self, messages, **kwargs):
-                raise AssertionError("une conversation sociale ne doit pas être classée comme action")
+                return LLMResponse(
+                    content="{}",
+                    model="local-model",
+                    provider="ollama",
+                    structured={
+                        "intent_type": "general_query",
+                        "domain": "general",
+                        "risk_level": "LOW",
+                        "action_requested": False,
+                        "conversation_answer": "Je vais bien, merci.",
+                    },
+                )
 
         classifier = IntentClassifierLLM(llm=LocalRouter())
         for text in ("comment vous allez tess", "comment allez vous", "ce quoi ton probleme toi"):
@@ -411,11 +436,12 @@ class TestIntentClassifierLLM:
             assert result.intent_type == "general_query"
             assert result.classified_domain == "general"
             assert result.action_requested is False
-            assert "conversation_answer" not in result.metadata
+            assert result.metadata.get("conversation_answer") == "Je vais bien, merci."
 
         result = await classifier.classify("je suis fatigué aujourd'hui")
-        assert result.metadata.get("conversation_only") is True
-        assert result.metadata.get("fast_path") == "casual_conversation"
+        assert result.metadata.get("conversation_answer") == "Je vais bien, merci."
+        assert result.metadata.get("conversation_only") is None
+        assert result.metadata.get("fast_path") is None
 
     @pytest.mark.asyncio
     async def test_novel_non_keyword_situation_reaches_llm(self) -> None:

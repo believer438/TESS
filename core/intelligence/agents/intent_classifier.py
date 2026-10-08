@@ -430,7 +430,11 @@ class IntentClassifierLLM:
         provider = str(getattr(self._llm, "provider_name", "") or "").casefold()
         primary = str(getattr(self._llm, "primary_provider_name", "") or "").casefold()
         names = {provider, primary}
-        return not names.intersection({"heuristic", "ollama", "stub"})
+        # Ollama peut fournir un vrai modèle local : il doit donc rester dans
+        # le même contrat cognitif que Groq/OpenRouter. Seuls les providers
+        # explicitement heuristiques ou stub peuvent utiliser le fallback
+        # lexical de compatibilité.
+        return not names.intersection({"heuristic", "stub"})
 
     @staticmethod
     def _neutral_baseline(text: str, *, resolved_text: str | None = None) -> IntentResult:
