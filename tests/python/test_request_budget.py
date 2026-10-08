@@ -27,3 +27,19 @@ def test_request_budget_records_safe_usage_only() -> None:
     assert snapshot["providers"] == ["openrouter"]
     assert snapshot["models"] == ["test-cloud-model"]
     assert snapshot["completion_tokens"] == 4
+
+
+def test_request_budget_enforces_provider_prompt_plus_output_ceiling() -> None:
+    budget = LLMRequestBudget("req_provider", max_provider_tokens=400)
+    messages = [LLMMessage(role=LLMRole.USER, content="x" * 1200)]
+    with pytest.raises(LLMBudgetExceeded, match="provider_token_budget"):
+        budget.reserve(messages, 128)
+
+
+def test_failed_provider_releases_prompt_reservation_for_fallback() -> None:
+    budget = LLMRequestBudget("req_release", max_provider_tokens=400)
+    messages = [LLMMessage(role=LLMRole.USER, content="bonjour")]
+    budget.reserve(messages, 128)
+    budget.release_failed_provider(messages)
+    budget.reserve(messages, 128)
+    assert budget.snapshot()["provider_failures"] == 1

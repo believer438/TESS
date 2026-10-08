@@ -21,6 +21,9 @@ class LLMRequestBudget:
     max_model_calls: int = 3
     max_prompt_tokens: int = 4500
     max_completion_tokens: int = 768
+    # Hard per-provider envelope. The gateway may reduce the prompt before
+    # sending it so prompt + requested completion never exceeds this limit.
+    max_provider_tokens: int = 400
     model_calls: int = 0
     estimated_prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -28,6 +31,7 @@ class LLMRequestBudget:
     providers: list[str] = field(default_factory=list)
     models: list[str] = field(default_factory=list)
     blocked_calls: int = 0
+    provider_failures: int = 0
 
     def reserve(self, messages: list[LLMMessage], max_tokens: int | None) -> None:
         prompt_tokens = estimate_prompt_tokens(messages)
@@ -41,8 +45,17 @@ class LLMRequestBudget:
         if self.completion_tokens + requested_output > self.max_completion_tokens:
             self.blocked_calls += 1
             raise LLMBudgetExceeded("max_completion_tokens atteint")
+        if prompt_tokens + requested_output > self.max_provider_tokens:
+            self.blocked_calls += 1
+            raise LLMBudgetExceeded("provider_token_budget atteint")
         self.model_calls += 1
         self.estimated_prompt_tokens += prompt_tokens
+
+    def release_failed_provider(self, messages: list[LLMMessage]) -> None:
+        """Release prompt reservation after a provider failed before output."""
+        prompt_tokens = estimate_prompt_tokens(messages)
+        self.estimated_prompt_tokens = max(0, self.estimated_prompt_tokens - prompt_tokens)
+        self.provider_failures += 1
 
     def record(self, response: LLMResponse) -> None:
         self.completion_tokens += response.usage.completion_tokens
@@ -73,6 +86,7 @@ class LLMRequestBudget:
             "providers": list(self.providers),
             "models": list(self.models),
             "blocked_calls": self.blocked_calls,
+            "provider_failures": self.provider_failures,
         }
 
 

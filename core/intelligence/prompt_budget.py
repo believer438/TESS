@@ -46,4 +46,46 @@ def bound_messages(messages: list[LLMMessage], *, max_chars: int) -> list[LLMMes
     return bounded
 
 
-__all__ = ["bound_messages", "estimate_prompt_tokens", "estimate_tokens"]
+def fit_messages_to_token_budget(
+    messages: list[LLMMessage],
+    *,
+    max_prompt_tokens: int,
+) -> list[LLMMessage]:
+    """Reduce a structured context while preserving system and current user input.
+
+    This is a contract-aware reduction, not a raw slice: ``bound_messages``
+    keeps the first system instructions and the current user turn, while any
+    middle history is explicitly marked as omitted.
+    """
+    if not messages or max_prompt_tokens <= 0:
+        return messages
+    if estimate_prompt_tokens(messages) <= max_prompt_tokens:
+        return messages
+
+    # The estimator is intentionally conservative (roughly four characters
+    # per token plus message overhead). Binary search the smallest character
+    # envelope that satisfies the provider's hard prompt budget.
+    low, high = 128, max(128, sum(len(item.content) for item in messages))
+    best: list[LLMMessage] | None = None
+    while low <= high:
+        middle = (low + high) // 2
+        candidate = bound_messages(messages, max_chars=middle)
+        if estimate_prompt_tokens(candidate) <= max_prompt_tokens:
+            best = candidate
+            low = middle + 1
+        else:
+            high = middle - 1
+    if best is not None:
+        return best
+
+    # A minimal valid envelope is still preferable to sending an oversized
+    # prompt or dropping the current request entirely.
+    return bound_messages(messages, max_chars=128)
+
+
+__all__ = [
+    "bound_messages",
+    "estimate_prompt_tokens",
+    "estimate_tokens",
+    "fit_messages_to_token_budget",
+]

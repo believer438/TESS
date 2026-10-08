@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 from core.intelligence.base import LLMProvider
+from core.intelligence.prompt_budget import fit_messages_to_token_budget
 from core.intelligence.request_budget import current_budget
 from core.intelligence.types import LLMCallMetrics, LLMMessage, LLMResponse, LLMStreamChunk
 
@@ -113,12 +114,18 @@ class LLMGateway(LLMProvider):
     ) -> LLMResponse:
         started = time.monotonic()
         budget = current_budget()
+        primary_messages = messages
         if budget is not None:
-            budget.reserve(messages, max_tokens)
+            primary_messages = fit_messages_to_token_budget(
+                messages,
+                max_prompt_tokens=max(1, budget.max_provider_tokens - max(0, int(max_tokens or 0))),
+            )
+        if budget is not None:
+            budget.reserve(primary_messages, max_tokens)
         primary_failure: str | None = None
         try:
             response = await self._primary.complete(
-                messages,
+                primary_messages,
                 temperature=temperature,
                 max_tokens=max_tokens,
                 json_mode=json_mode,
@@ -148,19 +155,27 @@ class LLMGateway(LLMProvider):
             )
             primary_failure = f"{self._primary.provider_name}: {primary_error}"[:500]
             self.last_error = primary_failure
+            if budget is not None:
+                budget.release_failed_provider(primary_messages)
 
         if self._fallback is not None:
             fallback_started = time.monotonic()
             fallback_tokens = self._fallback_max_tokens or max_tokens
+            fallback_messages = messages
+            if budget is not None:
+                fallback_messages = fit_messages_to_token_budget(
+                    messages,
+                    max_prompt_tokens=max(1, budget.max_provider_tokens - max(0, int(fallback_tokens or 0))),
+                )
             try:
                 # Le fallback est un véritable second appel provider : il
                 # doit consommer le même budget cognitif que le primaire.
                 # Sinon le snapshot annonce moins d'appels que le runtime et
                 # une panne primaire peut doubler la consommation réelle.
                 if budget is not None:
-                    budget.reserve(messages, fallback_tokens)
+                    budget.reserve(fallback_messages, fallback_tokens)
                 response = await self._fallback.complete(
-                    messages,
+                    fallback_messages,
                     temperature=temperature,
                     max_tokens=fallback_tokens,
                     json_mode=json_mode,
@@ -227,15 +242,21 @@ class LLMGateway(LLMProvider):
     ) -> AsyncIterator[LLMStreamChunk]:
         """Stream the primary provider, falling back before emitting errors."""
         budget = current_budget()
+        primary_messages = messages
         if budget is not None:
-            budget.reserve(messages, max_tokens)
+            primary_messages = fit_messages_to_token_budget(
+                messages,
+                max_prompt_tokens=max(1, budget.max_provider_tokens - max(0, int(max_tokens or 0))),
+            )
+        if budget is not None:
+            budget.reserve(primary_messages, max_tokens)
         try:
             chunks: list[str] = []
             provider = self._primary.provider_name
             model = "unknown"
             usage = None
             async for chunk in self._primary.stream(
-                messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode
+                primary_messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode
             ):
                 provider, model = chunk.provider, chunk.model
                 usage = chunk.usage or usage
@@ -254,13 +275,22 @@ class LLMGateway(LLMProvider):
         except Exception as primary_error:
             self.last_error = f"{self._primary.provider_name}: {primary_error}"[:500]
             logger.warning("llm_gateway stream primary=%s failed error=%s", self._primary.provider_name, primary_error)
+            if budget is not None:
+                budget.release_failed_provider(primary_messages)
         if self._fallback is not None:
+            fallback_tokens = self._fallback_max_tokens or max_tokens
+            fallback_messages = messages
+            if budget is not None:
+                fallback_messages = fit_messages_to_token_budget(
+                    messages,
+                    max_prompt_tokens=max(1, budget.max_provider_tokens - max(0, int(fallback_tokens or 0))),
+                )
             if budget is not None:
                 # Même règle pour le flux : un fallback ne contourne pas le
                 # plafond d'appels ou de tokens de la requête.
-                budget.reserve(messages, max_tokens)
+                budget.reserve(fallback_messages, fallback_tokens)
             async for chunk in self._fallback.stream(
-                messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode
+                fallback_messages, temperature=temperature, max_tokens=fallback_tokens, json_mode=json_mode
             ):
                 yield chunk
             return
