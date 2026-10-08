@@ -849,6 +849,11 @@ class OrchestratorService:
                 execution_state=execution_state,
                 unknown=list(execution_errors) + list(missing_information),
             )
+            # Conserver l'état transmis au cerveau dans la trace de réponse
+            # permet au frontend et à l'audit de vérifier que TESS n'a pas
+            # répondu depuis un simple prompt générique.
+            data["self_knowledge"] = self_knowledge
+            data["capability_question"] = capability_question
             decision = await self._dialogue_llm.decide(
                 text,
                 history=data["request_context"].get("conversation_history", []),
