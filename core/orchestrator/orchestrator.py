@@ -1313,7 +1313,7 @@ class TessOrchestrator:
             and not baseline.action_requested
             and not self._should_retrieve_memory(text)
         )
-        logger.info(
+        logger.warning(
             "intent_route baseline=%s action=%s dialogue_only=%s force_model=%s alert_mode=%s memory=%s",
             baseline.intent_type,
             baseline.action_requested,
