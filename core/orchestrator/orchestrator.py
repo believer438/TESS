@@ -1294,6 +1294,14 @@ class TessOrchestrator:
                 displayed_entity=input_data.context["displayed_entity"],
             )
 
+    @staticmethod
+    def _is_capability_question(text: str) -> bool:
+        # Le classifieur reste l'unique définition de ce signal; l'orchestrateur
+        # ne fait que l'utiliser pour choisir le contexte à charger.
+        from core.intelligence.agents.intent_classifier import IntentClassifierLLM
+
+        return IntentClassifierLLM._is_capability_question(text)
+
     async def _classify_intent(
         self,
         text: str,
@@ -1360,6 +1368,11 @@ class TessOrchestrator:
             and not alert_mode
             and baseline.intent_type == "general_query"
             and not baseline.action_requested
+            # Une question sur l'identité ou les capacités doit passer par la
+            # façade cognitive afin que l'orchestrateur fournisse l'état
+            # runtime compact; elle ne doit pas être aplatie en conversation
+            # légère avant d'atteindre le cerveau.
+            and not self._is_capability_question(text)
             and not self._should_retrieve_memory(text)
         )
         if dialogue_only:
