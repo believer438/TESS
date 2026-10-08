@@ -798,6 +798,19 @@ class OrchestratorService:
                 connect_service=self._connect_service,
                 user_id=user.user_id,
             ), domain=result.intent.classified_domain, query=text)
+            requested_capability = str(
+                result.intent.entities.get("requested_action") or ""
+            ).strip()
+            initial_capability_resolution = (
+                resolve_capability_request(
+                    catalog,
+                    {"capability": requested_capability, "goal": text},
+                )
+                if result.intent.entities.get("action_requested") and requested_capability
+                else None
+            )
+            if initial_capability_resolution is not None:
+                data["capability_resolution"] = initial_capability_resolution
             last_response = getattr(self._llm_provider, "last_response", None)
             missing_information = (
                 (dialogue_case or {}).get("collected", {}).get("missing_information", [])
@@ -808,6 +821,7 @@ class OrchestratorService:
                 requested=bool(result.intent.entities.get("action_requested")),
                 catalog=catalog,
                 routed_agent_ids=[agent.agent_id for agent in result.routed_agents],
+                capability_resolution=initial_capability_resolution,
                 execution_results=execution_results,
                 verified_results={
                     "products": commerce_results,
@@ -869,6 +883,7 @@ class OrchestratorService:
                         "informational_question": informational_question,
                         "informational_request": informational_request,
                         "capability_question": capability_question,
+                        "capability_resolution": initial_capability_resolution,
                         "requires_confirmation": result.policy.requires_confirmation,
                         "tasks_executed": int(report.get("tasks_executed", 0)),
                         "errors": execution_errors,
