@@ -95,13 +95,6 @@ def _classify_risk(text: str) -> RiskLevel:
     return RiskLevel.LOW
 
 
-def _classify_domain(text: str, agents: list[AgentPlugin]) -> str:
-    for agent in agents:
-        if any(kw.lower() in text.lower() for kw in agent.definition.keywords):
-            return agent.definition.supported_domains[0] if agent.definition.supported_domains else "general"
-    return "general"
-
-
 def _mission_type_from_intent(intent_type: str) -> MissionType:
     """Mappe uniquement un contrat d'intention déjà validé vers une mission."""
     return {

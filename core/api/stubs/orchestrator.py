@@ -22,29 +22,6 @@ class OrchestratorStub:
         self._missions: dict[str, MissionSchema] = {}
         self._contexts: dict[str, dict] = {}
 
-    def _classify_domain(self, text: str) -> str:
-        lower = text.lower()
-        keywords = {
-            "emergency": ["incendie", "fire", "urgence", "emergency"],
-            "traffic": ["trafic", "traffic", "embouteillage"],
-            "banking": ["banque", "bank", "solde", "paiement"],
-            "services": ["domotique", "maison", "lumière"],
-        }
-        for domain, terms in keywords.items():
-            if any(t in lower for t in terms):
-                return domain
-        return "general"
-
-    def _classify_risk(self, text: str) -> str:
-        lower = text.lower()
-        if any(k in lower for k in ["incendie", "fire", "mort", "accident grave"]):
-            return "CRITICAL"
-        if any(k in lower for k in ["ambulance", "hôpital", "agression"]):
-            return "HIGH"
-        if any(k in lower for k in ["trafic", "retard"]):
-            return "MEDIUM"
-        return "LOW"
-
     async def process_message(
         self,
         text: str,
