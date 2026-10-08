@@ -1211,9 +1211,6 @@ class OrchestratorService:
                 "important",
                 "dossier",
                 "situation",
-                "problème",
-                "probleme",
-                "besoin",
                 "préférence",
                 "preference",
             )
