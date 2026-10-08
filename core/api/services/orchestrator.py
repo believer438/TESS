@@ -1047,9 +1047,34 @@ class OrchestratorService:
                         "needs_clarification": True,
                         "missing": list(knowledge_gate.missing_topics),
                     })
-                reply = decision.answer.strip()
                 data["dialogue_decision"] = decision.model_dump()
                 intelligence["dialogue_structured"] = True
+                # Le dossier unique conserve aussi la prochaine étape que le
+                # modèle vient de choisir. Le tour suivant reprend ce suivi
+                # sans reconstruire un questionnaire ni lancer une action.
+                if (
+                    saved_case is not None
+                    and decision.needs_clarification
+                    and saved_case.status in {
+                        CaseStatus.DRAFT,
+                        CaseStatus.NEEDS_INFORMATION,
+                        CaseStatus.AWAITING_CONFIRMATION,
+                    }
+                ):
+                    next_question = decision.question or decision.answer.strip()
+                    if next_question != saved_case.next_question:
+                        saved_case = await self._case_service.create_or_update(
+                            user_id=user.user_id,
+                            session_id=user.session_id,
+                            values={"next_question": next_question},
+                            existing=saved_case,
+                            event={
+                                "type": "DIALOGUE_NEXT_STEP_SELECTED",
+                                "question_recorded": True,
+                            },
+                        )
+                        data["case"] = saved_case.model_dump(mode="json")
+                reply = decision.answer.strip()
             else:
                 # Le fournisseur peut être configuré mais indisponible
                 # (quota, réseau, timeout). Ne pas présenter ce cas comme une
