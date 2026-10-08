@@ -273,7 +273,7 @@ class OrchestratorService:
         baseline_intent = self._orchestrator.intent_engine.classify(effective_text)
         safety_follow_up = bool(
             pending_case is not None
-            and getattr(pending_case, "domain", "") == "safety"
+            and getattr(pending_case, "domain", "") in {"safety", "emergency"}
         )
         lightweight_dialogue = (
             (pending_case is None or safety_follow_up)

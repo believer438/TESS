@@ -1311,7 +1311,7 @@ class TessOrchestrator:
         # LLM supplémentaire : le LLM reste responsable de la formulation.
         if (
             isinstance(pending_case, dict)
-            and pending_case.get("domain") == "safety"
+            and pending_case.get("domain") in {"safety", "emergency"}
             and pending_case.get("status") == "NEEDS_INFORMATION"
         ):
             collected = pending_case.get("collected") or {}
