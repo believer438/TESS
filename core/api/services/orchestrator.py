@@ -291,7 +291,10 @@ class OrchestratorService:
         )
         tess_ctx = self._context_engine.assemble(user.session_id)
         retrieve_memory = getattr(self._orchestrator, "_retrieve_relevant_memory", None)
-        if lightweight_dialogue:
+        if lightweight_dialogue or safety_follow_up:
+            # The active safety case is the authoritative context for this
+            # turn. Do not spend an embedding lookup or load unrelated memory
+            # while the user is answering the case questions.
             relevant_memory = []
             ecosystem_context = {"registry_available": False, "deferred": True}
         else:
@@ -1363,11 +1366,28 @@ class OrchestratorService:
             updates["collected"].setdefault("known_fields", []).append("people_affected")
 
         danger_match = re.search(
-            r"danger\s+(?:immédiat|immediat)\s*(?:[:=]|est)?\s*(oui|non|yes|no)\b",
+            r"danger\s+(?:est\s+)?(?:immédiat|immediat)\s*(?:[:=]|est)?\s*(oui|non|yes|no)\b",
             folded,
         )
         if danger_match:
             updates["danger_immediate"] = danger_match.group(1) in {"oui", "yes"}
+
+        action_match = re.search(
+            r"(?:seulement|juste)\s+(?:enregistrer|documenter)|"
+            r"enregistrer\s+les\s+faits|documenter\s+les\s+faits",
+            folded,
+        )
+        coordination_match = re.search(
+            r"demander\s+une\s+coordination|demander\s+de\s+l['’]aide|"
+            r"prévenir\s+(?:quelqu'un|quelqu’un)|prevenir\s+quelqu'un",
+            folded,
+        )
+        if action_match or coordination_match:
+            updates.setdefault("collected", {})
+            updates["collected"]["requested_action"] = (
+                "document" if action_match else "coordination"
+            )
+            updates["collected"].setdefault("known_fields", []).append("requested_action")
 
         if bool(request_context.get("confirmed")) or re.search(
             r"\bje\s+confirme\b|\bconfirmation\s+explicite\b", folded
@@ -1381,9 +1401,6 @@ class OrchestratorService:
                     **current,
                     **(updates.get("collected") or {}),
                 }
-            requested_action = getattr(pending_case, "requested_action", None)
-            if requested_action:
-                updates["requested_action"] = requested_action
             # Follow-up text is a user claim about the existing case. Preserve
             # it as a fact for the LLM and the audit trail, but do not parse it
             # into an action or treat it as proof of anything.

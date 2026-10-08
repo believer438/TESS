@@ -91,6 +91,13 @@ class IntentClassifierLLM:
         capability_question = self._is_capability_question(text)
         action_clarification = self._clarification_for_sensitive_action(text, baseline)
         clarification = self._clarification_for_incomplete_report(text, baseline)
+        # This is a safety boundary, not a language router. Once a concrete
+        # disclosure is detected, establish the minimal safety state locally
+        # and let the dialogue LLM formulate the next question. A second LLM
+        # classifier would spend the request budget before the actual answer.
+        if self._is_sensitive_situation(text):
+            guarded = self._safety_intake_result(baseline)
+            return self._mark_alert_intake(guarded, text) if alert_mode else guarded
         local_router = (
             getattr(self._llm, "provider_name", None) == "ollama"
             or getattr(self._llm, "primary_provider_name", None) == "ollama"
@@ -322,33 +329,6 @@ class IntentClassifierLLM:
                 "missing_information": guard.missing_information,
                 "metadata": {**merged.metadata, **guard.metadata},
             })
-        elif self._is_sensitive_situation(text):
-            # A concrete safety disclosure is not ordinary conversation even
-            # when the person has not yet asked TESS to contact anyone. Keep it
-            # in intake: the LLM must ask for the missing facts and the API
-            # persists the resulting case for an authenticated user.
-            merged = merged.model_copy(update={
-                "intent_type": "clarification_required",
-                "classified_domain": "safety",
-                "risk_level": RiskLevel.CRITICAL if merged.risk_level == RiskLevel.CRITICAL else RiskLevel.HIGH,
-                "severity": IntentSeverity.ELEVATED,
-                "required_agents": [],
-                "suggested_workflow": None,
-                "action_requested": False,
-                "requested_action": "collect_safety_report",
-                "missing_information": [
-                    "description", "location", "danger_immediate",
-                    "people_affected", "requested_action",
-                ],
-                "metadata": {
-                    **merged.metadata,
-                    "dialogue_state": "safety_intake",
-                    "case_domain": "safety",
-                    "document_type": "safety_report",
-                    "requested_action": "collect_safety_report",
-                    "safety_disclosure": True,
-                },
-            })
         # La confirmation est une barrière de sécurité locale : le fournisseur
         # LLM ne peut pas la retirer lorsqu'une action sensible est demandée.
         if self._has_sensitive_action_context(text) and self._has_explicit_action_request(text):
@@ -432,6 +412,32 @@ class IntentClassifierLLM:
             or "danger immediat" in normalized
         )
         return direct_danger or any(term in normalized for term in relationship_or_threat)
+
+    @staticmethod
+    def _safety_intake_result(baseline: IntentResult) -> IntentResult:
+        """Create the minimum verified safety state before dialogue generation."""
+        return baseline.model_copy(update={
+            "intent_type": "clarification_required",
+            "classified_domain": "safety",
+            "risk_level": RiskLevel.CRITICAL if baseline.risk_level == RiskLevel.CRITICAL else RiskLevel.HIGH,
+            "severity": IntentSeverity.ELEVATED,
+            "required_agents": [],
+            "suggested_workflow": None,
+            "action_requested": False,
+            "requested_action": "collect_safety_report",
+            "missing_information": [
+                "description", "location", "danger_immediate",
+                "people_affected", "requested_action",
+            ],
+            "metadata": {
+                **baseline.metadata,
+                "dialogue_state": "safety_intake",
+                "case_domain": "safety",
+                "document_type": "safety_report",
+                "requested_action": "collect_safety_report",
+                "safety_disclosure": True,
+            },
+        })
 
     @staticmethod
     def _is_explanation_follow_up(text: str) -> bool:

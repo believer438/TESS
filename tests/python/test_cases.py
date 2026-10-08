@@ -91,6 +91,40 @@ async def test_follow_up_adds_facts_and_does_not_repeat_description_question(tmp
     assert updates["collected"]["facts"]
 
 
+async def test_follow_up_extracts_generic_address_people_and_immediate_danger(tmp_path):
+    service = CaseService(path=tmp_path / "cases.json")
+    case = await service.create_or_update(
+        user_id="guest_session-user",
+        session_id="session-1",
+        values={
+            "domain": "safety",
+            "status": CaseStatus.NEEDS_INFORMATION,
+            "requested_action": "collect_safety_report",
+            "collected": {
+                "missing_information": [
+                    "location", "danger_immediate", "people_affected", "requested_action"
+                ]
+            },
+        },
+    )
+
+    location = OrchestratorService._extract_case_updates(
+        "Je suis dans le quartier Kasika avenue Kabega, ma fille est dans la chambre",
+        pending_case=case,
+        request_context={},
+    )
+    assert location["location"] == "Kasika avenue Kabega"
+    assert "people_affected" in location["collected"]["known_fields"]
+
+    immediate = OrchestratorService._extract_case_updates(
+        "Le danger est immédiat oui, je veux seulement documenter les faits",
+        pending_case=case,
+        request_context={},
+    )
+    assert immediate["danger_immediate"] is True
+    assert immediate["collected"]["requested_action"] == "document"
+
+
 async def test_guest_case_survives_restart_and_can_be_claimed(tmp_path):
     path = tmp_path / "cases.json"
     guest_service = CaseService(path=path)

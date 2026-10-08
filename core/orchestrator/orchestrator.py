@@ -60,7 +60,7 @@ from core.types.common import (
     TraceContext,
 )
 
-from core.types.context_models import IntentResult
+from core.types.context_models import IntentResult, IntentSeverity
 from core.intelligence.agents.planning import PlanningLLMAgent
 from core.intelligence.capabilities import build_capability_catalog
 from core.integrations.connect import get_connect_service
@@ -184,6 +184,7 @@ class TessOrchestrator:
             else []
         )
         request_context = input_data.context.get("request_context", {}) if isinstance(input_data.context, dict) else {}
+        pending_case = request_context.get("pending_case") if isinstance(request_context, dict) else None
 
         # Classify first through the cognitive gateway. No visible lifecycle
         # phase is emitted until the model has established that this is an
@@ -196,8 +197,9 @@ class TessOrchestrator:
             enriched_text=enriched_text,
             alert_mode=alert_mode,
             user_id=input_data.user_id,
+            pending_case=pending_case,
             force_model=bool(
-                request_context.get("pending_case")
+                pending_case
                 or request_context.get("analysis_mode")
                 or request_context.get("long_thinking")
             ),
@@ -237,7 +239,6 @@ class TessOrchestrator:
         # Un suivi d'un dossier NEEDS_INFORMATION reste attaché à l'action
         # initiale. Le LLM peut voir « Goma » et dériver vers la connaissance
         # locale ; il ne peut pas remplacer le contrat déjà établi du dossier.
-        pending_case = request_context.get("pending_case")
         pending_action = (
             pending_case.get("requested_action")
             if isinstance(pending_case, dict)
@@ -1298,10 +1299,55 @@ class TessOrchestrator:
         enriched_text: str,
         alert_mode: bool = False,
         user_id: str = "",
+        pending_case: dict[str, Any] | None = None,
         force_model: bool = False,
     ) -> IntentResult:
         """Classe le nécessaire sans doubler le passage LLM conversationnel."""
         baseline = self.intent_engine.classify(text, resolved_text=enriched_text)
+        # Un dossier de sécurité en cours est l'état conversationnel canonique.
+        # Un suivi (« Kasika », « oui », « bonjour ») complète ce dossier ; il
+        # ne doit jamais être reclassé comme une nouvelle intention ou un autre
+        # domaine. Cette transition est déterministe et ne consomme aucun appel
+        # LLM supplémentaire : le LLM reste responsable de la formulation.
+        if (
+            isinstance(pending_case, dict)
+            and pending_case.get("domain") == "safety"
+            and pending_case.get("status") == "NEEDS_INFORMATION"
+        ):
+            collected = pending_case.get("collected") or {}
+            missing = list(
+                collected.get("missing_information")
+                or pending_case.get("missing_information")
+                or []
+            )
+            existing_risk = baseline.risk_level
+            if pending_case.get("danger_immediate") is True:
+                existing_risk = RiskLevel.CRITICAL
+            elif existing_risk not in {RiskLevel.HIGH, RiskLevel.CRITICAL}:
+                existing_risk = RiskLevel.HIGH
+            return baseline.model_copy(update={
+                "intent_type": "clarification_required",
+                "classified_domain": "safety",
+                "confidence": max(baseline.confidence, 0.99),
+                "risk_level": existing_risk,
+                "severity": IntentSeverity.EMERGENCY if existing_risk == RiskLevel.CRITICAL else IntentSeverity.ELEVATED,
+                "requires_confirmation": False,
+                "action_requested": False,
+                "requested_action": pending_case.get("requested_action") or "collect_safety_report",
+                "missing_information": missing,
+                "location_required": "location" in missing,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "metadata": {
+                    **baseline.metadata,
+                    "dialogue_state": "safety_intake",
+                    "case_domain": "safety",
+                    "document_type": pending_case.get("document_type") or "incident_report",
+                    "requested_action": pending_case.get("requested_action") or "collect_safety_report",
+                    "pending_case_follow_up": True,
+                    "case_id": pending_case.get("case_id"),
+                },
+            })
         # Une conversation générale est déjà suffisamment déterminée pour
         # laisser le DialogueLLMAgent comprendre et répondre en un seul appel.
         # Les demandes opérationnelles, sensibles ou dépendantes d'une
@@ -1429,6 +1475,12 @@ class TessOrchestrator:
         """
         if not query.strip() or not user_id:
             return []
+        # Safety intake is already carried by the durable case and the bounded
+        # conversation context. Semantic memory is neither authoritative nor
+        # useful for a live incident, and its embedding call can fail or add
+        # latency before the dialogue model answers.
+        if self._is_safety_intake_text(query):
+            return []
         from core.knowledge.runtime import build_runtime_knowledge
 
         runtime_memory = (
@@ -1526,6 +1578,18 @@ class TessOrchestrator:
                 "peur",
                 "sous le lit",
                 "personne chez",
+            )
+        )
+
+    @staticmethod
+    def _is_safety_intake_text(query: str) -> bool:
+        normalized = " ".join(query.casefold().split())
+        return any(
+            marker in normalized
+            for marker in (
+                "feu", "brûle", "brule", "incendie", "danger", "urgence",
+                "couteau", "arme", "menace", "sous le lit", "en danger",
+                "maison est en train de brûler", "maison est en train de bruler",
             )
         )
 
