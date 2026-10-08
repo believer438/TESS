@@ -10,8 +10,46 @@ from core.intelligence.capabilities import (
     compact_capability_catalog,
     resolve_capability_request,
 )
+from core.intelligence.internal_requests import resolve_internal_requests
 from core.intelligence.self_knowledge import build_execution_state, build_self_knowledge
 from core.intelligence.types import LLMResponse
+
+
+@pytest.mark.asyncio
+async def test_internal_requests_are_bounded_and_scoped() -> None:
+    calls = []
+
+    async def retrieve(*, query, top_k=5):
+        calls.append((query, top_k))
+        return [{
+            "content": "fait vérifié",
+            "metadata": {"verification_status": "verified"},
+        }]
+
+    result = await resolve_internal_requests(
+        knowledge_request={"topic": "configuration du runtime"},
+        context_request={"fields": ["pending_case", "missing_field"]},
+        current_context={"pending_case": {"status": "NEEDS_INFORMATION"}},
+        retrieve_memory=retrieve,
+    )
+
+    assert result["status"] == "resolved"
+    assert result["requests"]["knowledge"]["status"] == "available"
+    assert result["requests"]["context"]["state"] == {
+        "pending_case": {"status": "NEEDS_INFORMATION"}
+    }
+    assert calls == [("configuration du runtime", 5)]
+
+
+@pytest.mark.asyncio
+async def test_internal_request_without_scope_or_query_is_explicitly_unresolved() -> None:
+    result = await resolve_internal_requests(
+        knowledge_request={},
+        context_request={},
+    )
+
+    assert result["requests"]["knowledge"]["status"] == "needs_query"
+    assert result["requests"]["context"]["status"] == "needs_scope"
 
 
 class StructuredLLM:

@@ -31,6 +31,7 @@ from core.intelligence.base import LLMProvider
 from core.intelligence.capabilities import build_capability_catalog
 from core.intelligence.capabilities import compact_capability_catalog
 from core.intelligence.capabilities import resolve_capability_request
+from core.intelligence.internal_requests import resolve_internal_requests
 from core.intelligence.self_knowledge import build_execution_state, build_self_knowledge
 from core.intent.engine import IntentEngine
 from core.mission.models import CreateMissionInput
@@ -421,7 +422,7 @@ class OrchestratorService:
             )
         informational_question = bool(report.get("informational_question"))
         informational_request = bool(report.get("informational_request"))
-        capability_question = bool(report.get("capability_question"))
+        capability_question = bool(report.get("capability_question")) or self._orchestrator._is_capability_question(text)
         dialogue_state = report.get("dialogue_state")
         if knowledge_gate.must_admit_unknown and not dialogue_state:
             dialogue_state = "knowledge_gap"
@@ -919,6 +920,61 @@ class OrchestratorService:
                 capabilities=catalog,
                 on_token=(request_context or {}).get("token_callback"),
             )
+            internal_resolution = await resolve_internal_requests(
+                knowledge_request=(getattr(decision, "knowledge_request", None) if decision else None),
+                memory_request=(getattr(decision, "memory_request", None) if decision else None),
+                context_request=(getattr(decision, "context_request", None) if decision else None),
+                current_memory=relevant_memory,
+                current_context={
+                    "pending_case": dialogue_case,
+                    "situation_state": (
+                        situation_state.model_dump(mode="json")
+                        if situation_state is not None else None
+                    ),
+                    "request_context": data["request_context"],
+                    "execution_state": execution_state,
+                },
+                retrieve_memory=(
+                    (lambda *, query, top_k=5: retrieve_memory(
+                        user_id=user.user_id, query=query, top_k=top_k
+                    ))
+                    if callable(retrieve_memory)
+                    else None
+                ),
+            )
+            if internal_resolution.get("status") != "not_requested":
+                data["internal_request_resolution"] = internal_resolution
+                if internal_resolution.get("has_verified_data"):
+                    data["knowledge_request_satisfied"] = bool(
+                        internal_resolution.get("requests", {}).get("knowledge", {}).get("evidence")
+                    )
+                # A request is a bounded information lookup, not an action.
+                # One follow-up is enough to let the LLM formulate the answer
+                # from verified state without opening a recursive tool loop.
+                second = await self._dialogue_llm.decide(
+                    text,
+                    history=data["request_context"].get("conversation_history", []),
+                    history_summary=data["request_context"].get("conversation_summary", ""),
+                    context={
+                        "locale": user.locale,
+                        "timezone": user.timezone,
+                        "mode": data["request_context"].get("mode", "assistant"),
+                        "dialogue_state": dialogue_state,
+                        "history_dependent": data["request_context"].get("history_dependent", False),
+                        "outcome": {
+                            "status": status,
+                            "internal_request_resolution": internal_resolution,
+                            "verified_results": {},
+                            "execution_state": execution_state,
+                            "missing_information": [],
+                            "errors": execution_errors,
+                        },
+                    },
+                    capabilities=catalog,
+                    on_token=(request_context or {}).get("token_callback"),
+                )
+                if second is not None:
+                    decision = second
             # Le modèle peut demander une capacité abstraite sans connaître
             # les identifiants internes. Le registry est interrogé seulement
             # dans ce cas, puis un unique passage complémentaire reçoit les
@@ -1108,7 +1164,7 @@ class OrchestratorService:
                     if second is not None:
                         decision = second
             if decision is not None and decision.answer.strip():
-                if knowledge_gate.must_admit_unknown:
+                if knowledge_gate.must_admit_unknown and not data.get("knowledge_request_satisfied"):
                     decision = decision.model_copy(update={
                         "answer": safe_unknown_answer(knowledge_gate),
                         "needs_clarification": True,
