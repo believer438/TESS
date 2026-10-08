@@ -259,7 +259,12 @@ class DialogueLLMAgent:
                         # Keep the model's natural acknowledgement, but do
                         # not display a collection question that the verified
                         # dossier does not request.
-                        answer = answer.split("?", 1)[0].rstrip(" ,;:") + "."
+                        answer = re.split(
+                            r"\b(?:pourriez-vous|pouvez-vous|peux-tu|voulez-vous|est-ce que)\b",
+                            answer,
+                            maxsplit=1,
+                            flags=re.IGNORECASE,
+                        )[0].split("?", 1)[0].rstrip(" ,;:") + "."
                     elif self._safety_answer_requests_known_field(answer, safety_user):
                         answer = await self._repair_known_safety_question(
                             text=text,
