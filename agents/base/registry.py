@@ -11,6 +11,7 @@ class AgentRegistry:
     def get(self, agent_id: str) -> AgentPlugin | None: ...
     def list_definitions(self) -> list[AgentDefinition]: ...
     def find_by_domain(self, domain: str) -> list[AgentPlugin]: ...
+    def find_by_ids(self, agent_ids: list[str]) -> list[AgentPlugin]: ...
     def find_by_keyword(self, text: str) -> list[AgentPlugin]: ...
 
 
@@ -40,13 +41,15 @@ class InMemoryAgentRegistry(AgentRegistry):
             if p.definition.domain == domain and p.definition.status == "ENABLED"
         ]
 
+    def find_by_ids(self, agent_ids: list[str]) -> list[AgentPlugin]:
+        requested = {str(agent_id).strip() for agent_id in agent_ids if str(agent_id).strip()}
+        return [
+            plugin
+            for plugin in self._agents.values()
+            if plugin.definition.status == "ENABLED"
+            and plugin.definition.id in requested
+        ]
+
     def find_by_keyword(self, text: str) -> list[AgentPlugin]:
-        lower = text.lower()
-        results: list[AgentPlugin] = []
-        for plugin in self._agents.values():
-            if plugin.definition.status != "ENABLED":
-                continue
-            keywords = plugin.definition.keywords
-            if any(kw.lower() in lower for kw in keywords):
-                results.append(plugin)
-        return results
+        del text
+        return []

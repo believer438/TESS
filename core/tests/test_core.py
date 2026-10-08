@@ -333,7 +333,7 @@ class TestOrchestrator:
             keywords=["météo", "meteo"],
         )
         registry.register(new_agent)
-        found = registry.find_by_keyword("Quel temps meteo demain ?")
+        found = registry.find_by_ids(["weather-agent"])
         assert any(a.definition.agent_id == "weather-agent" for a in found)
 
     @pytest.mark.asyncio

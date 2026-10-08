@@ -87,13 +87,19 @@ class AgentRegistry:
             if domain in agent.definition.supported_domains
         ]
 
-    def find_by_keyword(self, text: str) -> list[AgentPlugin]:
-        normalized = text.casefold()
+    def find_by_ids(self, agent_ids: Iterable[str]) -> list[AgentPlugin]:
+        """Résout des identifiants déjà sélectionnés par le cerveau."""
+        requested = {str(agent_id).strip() for agent_id in agent_ids if str(agent_id).strip()}
         return [
             agent
             for agent in self.list_available()
-            if any(keyword.casefold() in normalized for keyword in agent.definition.keywords)
+            if agent.definition.agent_id in requested
         ]
+
+    def find_by_keyword(self, text: str) -> list[AgentPlugin]:
+        """Compatibilité legacy : une phrase ne sélectionne plus d'agent."""
+        del text
+        return []
 
     def __len__(self) -> int:
         return len(self._agents)
