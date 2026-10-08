@@ -305,7 +305,7 @@ async def test_concrete_classifier_clarification_does_not_trigger_second_llm_cal
     )
     assert decision is not None
     assert decision.needs_clarification is True
-    assert "où" in decision.answer
+    assert "quartier" in decision.answer
 
 
 @pytest.mark.asyncio
@@ -341,6 +341,6 @@ async def test_safety_intake_keeps_concrete_questions_when_llm_is_unavailable() 
     )
     assert decision is not None
     assert decision.needs_clarification is True
-    assert "quartier" in decision.answer
+    assert "où" in decision.answer
     assert "danger" in decision.answer
     assert "plus de détails" not in decision.answer
