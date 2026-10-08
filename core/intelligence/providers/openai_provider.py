@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 from typing import Any
@@ -45,6 +46,25 @@ def _failure_cooldown_seconds(
     if status_code is not None and status_code >= 500:
         return 5.0
     return 5.0
+
+
+def _retry_after_from_message(message: str | None) -> float | None:
+    """Extrait le délai annoncé par un provider lorsqu'il n'envoie pas d'en-tête.
+
+    Groq communique parfois son quota OTPM uniquement dans le texte JSON de
+    l'erreur (par exemple « try again in 1.56s »). Sans cette lecture, chaque
+    façade cognitive retente avant le délai réel et transforme un quota
+    temporaire en cascade de réponses indisponibles.
+    """
+    if not message:
+        return None
+    match = re.search(r"(?:try again in|retry after)\s*([0-9]+(?:\.[0-9]+)?)\s*s", message, re.IGNORECASE)
+    if not match:
+        return None
+    try:
+        return float(match.group(1))
+    except (TypeError, ValueError):
+        return None
 
 
 class OpenAILLMProvider(LLMProvider):
@@ -149,6 +169,10 @@ class OpenAILLMProvider(LLMProvider):
             retry_after = None
             if response is not None:
                 retry_after = response.headers.get("retry-after")
+            if retry_after is None:
+                parsed_retry_after = _retry_after_from_message(reason)
+                if parsed_retry_after is not None:
+                    retry_after = str(parsed_retry_after)
             cooldown = _failure_cooldown_seconds(status_code, retry_after)
             _RATE_LIMIT_COOLDOWNS[self._cooldown_key] = time.monotonic() + cooldown
             notice_at = _RATE_LIMIT_NOTICE_AT.get(self._cooldown_key, 0.0)
