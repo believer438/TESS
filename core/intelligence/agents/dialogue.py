@@ -244,7 +244,7 @@ class DialogueLLMAgent:
                 return None
             if not answer:
                 return None
-            if not answer or self._looks_meta(answer):
+            if not answer:
                 return None
             if on_token is not None:
                 await on_token(answer)
