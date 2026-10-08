@@ -249,6 +249,12 @@ class DialogueLLMAgent:
                     and "?" in answer
                     and not self._is_vague_safety_answer(answer)
                 ):
+                    if self._safety_answer_requests_known_field(answer, safety_user):
+                        answer = await self._repair_known_safety_question(
+                            text=text,
+                            answer=answer,
+                            safety_user=safety_user,
+                        ) or answer
                     return DialogueDecision(
                         kind="INCOMPLETE_REPORT",
                         intent="safety_intake",
@@ -680,6 +686,69 @@ class DialogueLLMAgent:
             "immediat", "qui est", "avec vous", "enregistrer", "coordon",
         )
         return any(item in normalized for item in vague) and not any(item in normalized for item in concrete)
+
+    @staticmethod
+    def _safety_answer_requests_known_field(answer: str, safety_user: dict[str, Any]) -> bool:
+        """Detect a provider question that contradicts the verified dossier."""
+        if "?" not in answer:
+            return False
+        case = safety_user.get("case") if isinstance(safety_user, dict) else {}
+        collected = case.get("collected") if isinstance(case, dict) else {}
+        collected = collected if isinstance(collected, dict) else {}
+        known = set(collected.get("known_fields") or [])
+        missing = set(safety_user.get("missing_information") or [])
+        for field, aliases, markers in (
+            ("contact_phone", {"contact_phone", "phone", "telephone"}, ("téléphone", "telephone", "contact")),
+            ("location", {"location", "city", "city_or_location"}, ("adresse", "quartier", "avenue", "rue")),
+            ("danger_immediate", {"danger_immediate"}, ("danger immédiat", "danger immediat")),
+            ("people_affected", {"people_affected"}, ("personnes exposées", "personnes exposees", "qui est avec")),
+            ("requested_action", {"requested_action"}, ("documenter", "coordination")),
+        ):
+            field_known = bool(aliases & known) or field in collected
+            field_missing = bool(aliases & missing)
+            if field_known and not field_missing and any(marker in answer.casefold() for marker in markers):
+                return True
+        return False
+
+    async def _repair_known_safety_question(
+        self,
+        *,
+        text: str,
+        answer: str,
+        safety_user: dict[str, Any],
+    ) -> str | None:
+        repair_payload = {
+            **safety_user,
+            "draft_answer": answer,
+            "instruction": (
+                "Réécris la réponse en français, naturellement et en une ou deux phrases. "
+                "Ne redemande aucun champ déjà présent dans case.collected et ne demande "
+                "un nouveau champ que s'il figure dans missing_information. Si cette liste "
+                "est vide, réponds au message courant sans question de collecte. Ne prétends "
+                "avoir contacté quelqu'un ni exécuté une action."
+            ),
+        }
+        try:
+            repaired = await self._llm.complete(
+                [
+                    LLMMessage(role=LLMRole.SYSTEM, content=_SAFETY_DIALOGUE_SYSTEM_PROMPT),
+                    LLMMessage(
+                        role=LLMRole.USER,
+                        content=json.dumps(repair_payload, ensure_ascii=False),
+                    ),
+                ],
+                temperature=0.0,
+                max_tokens=72,
+                json_mode=False,
+            )
+        except Exception as exc:
+            logger.warning("Reformulation de cohérence sécurité indisponible: %s", exc)
+            return None
+        if repaired.fallback or not repaired.content.strip():
+            return None
+        if self._safety_answer_requests_known_field(repaired.content.strip(), safety_user):
+            return None
+        return repaired.content.strip()
 
     @staticmethod
     def _safety_intake_fallback(context: dict[str, Any]) -> DialogueDecision:
