@@ -88,7 +88,7 @@ async def test_orchestrator_delegates():
     result = await ville_orchestrator.handle(
         AgentHandleInput(
             intent="trafic embouteillage route principale",
-            context={},
+            context={"capability": "get_traffic_status"},
             mission_id="m-traffic",
         )
     )

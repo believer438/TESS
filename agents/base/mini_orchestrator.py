@@ -1,4 +1,4 @@
-"""Mini-orchestrateur domaine — routage interne sans modifier le Core."""
+"""Mini-orchestrateur domaine — délégation par capacité validée."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from core.registry.tool_registry import InMemoryToolRegistry
 
 @dataclass
 class MiniOrchestrator(BaseAgent):
-    """Coordonne les agents d'un même domaine via mots-clés."""
+    """Coordonne des agents sans interpréter le texte utilisateur."""
 
     _id: str
     _name: str
@@ -67,11 +67,43 @@ class MiniOrchestrator(BaseAgent):
     def definition(self) -> AgentDefinition:
         return self._definition
 
-    def _select_agent(self, intent: str) -> BaseAgent | None:
-        matches = self._registry.find_by_keyword(intent)
-        if matches:
-            return matches[0]  # type: ignore[return-value]
-        return self._sub_agents[0] if self._sub_agents else None
+    def _select_agent(self, input_data: AgentHandleInput) -> BaseAgent | None:
+        """Résout uniquement une référence explicite fournie par le cerveau.
+
+        Le texte ne doit jamais devenir un routeur local. Un domaine avec
+        plusieurs spécialistes attend donc un ``sub_agent_id`` ou une
+        ``capability`` validée par le plan ; en l'absence de cette référence,
+        la délégation est refusée plutôt que devinée.
+        """
+        context = input_data.context if isinstance(input_data.context, dict) else {}
+        requested_id = next(
+            (
+                str(context.get(key)).strip()
+                for key in ("sub_agent_id", "selected_agent", "agent_id")
+                if str(context.get(key) or "").strip()
+            ),
+            "",
+        )
+        if requested_id:
+            selected = self._registry.get(requested_id)
+            if selected is not None:
+                return selected  # type: ignore[return-value]
+
+        capability = str(
+            context.get("capability") or context.get("tool_id") or ""
+        ).strip()
+        if capability:
+            matches = [
+                agent
+                for agent in self._sub_agents
+                if capability in (agent.definition.tools or [])
+            ]
+            if len(matches) == 1:
+                return matches[0]
+
+        if len(self._sub_agents) == 1:
+            return self._sub_agents[0]
+        return None
 
     def bind_tool_registry(self, registry: InMemoryToolRegistry) -> None:
         """Propage le registre partagé aux spécialistes qui exécutent des tools."""
@@ -81,12 +113,15 @@ class MiniOrchestrator(BaseAgent):
                 bind(registry)
 
     async def handle(self, input: AgentHandleInput) -> AgentHandleResult:
-        selected = self._select_agent(input.intent)
+        selected = self._select_agent(input)
         if selected is None:
             return AgentHandleResult(
                 agent_id=self._definition.id,
                 status="REJECTED",
-                message=f"Aucun sous-agent disponible pour {self._definition.domain}.",
+                message=(
+                    "Aucun sous-agent explicite n'a été sélectionné par le "
+                    f"cerveau pour le domaine {self._definition.domain}."
+                ),
             )
         result = await selected.handle(input)
         return AgentHandleResult(
