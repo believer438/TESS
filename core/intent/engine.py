@@ -126,6 +126,15 @@ class IntentEngine:
         return triggers
 
     def classify(self, text: str, *, resolved_text: str | None = None) -> IntentResult:
+        # Avec un registre actif, ce moteur ne possède pas l'autorité
+        # sémantique. Le classifieur LLM reçoit le message et l'état runtime;
+        # ce composant ne doit pas transformer une formulation nouvelle en
+        # intention connue via INTENT_TYPES ou les workflows lexicaux.
+        # L'ancien moteur reste disponible uniquement pour les intégrations
+        # legacy qui l'instancient explicitement sans registre.
+        if self._registry_backed:
+            return self._neutral_result(text, resolved_text=resolved_text)
+
         source = (resolved_text or text).lower()
         raw_lower = text.lower()
 
@@ -181,6 +190,30 @@ class IntentEngine:
             metadata={
                 "resolved_text": resolved_text,
                 "priority": workflow_match.priority if workflow_match else "P4",
+            },
+        )
+
+    @staticmethod
+    def _neutral_result(text: str, *, resolved_text: str | None = None) -> IntentResult:
+        """Enveloppe neutre remise au véritable classifieur cognitif."""
+        return IntentResult(
+            intent_id=f"int_{uuid.uuid4().hex[:12]}",
+            raw_text=text,
+            intent_type="general_query",
+            classified_domain="general",
+            confidence=0.0,
+            risk_level=RiskLevel.LOW,
+            severity=IntentSeverity.INFO,
+            requires_confirmation=False,
+            action_requested=False,
+            requested_action=None,
+            missing_information=[],
+            location_required=False,
+            required_agents=[],
+            suggested_workflow=None,
+            metadata={
+                "resolved_text": resolved_text,
+                "semantic_classification_deferred": True,
             },
         )
 

@@ -267,21 +267,19 @@ class OrchestratorService:
                 f"Précisions utilisateur : {text}"
             ).strip()
 
-        # Keep ordinary dialogue fast. This is not an intent decision and does
-        # not bypass the LLM: it only avoids expensive memory/registry I/O
-        # before the cognitive classifier has found an operational need.
-        baseline_intent = self._orchestrator.intent_engine.classify(effective_text)
         safety_follow_up = bool(
             pending_case is not None
             and getattr(pending_case, "domain", "") in {"safety", "emergency"}
         )
+        # Le premier passage reste léger pour tout message initial : aucune
+        # liste de mots ne décide si le texte « ressemble » à une opération.
+        # DialogueLLMAgent peut demander ensuite mémoire, connaissance ou
+        # capacité par les requêtes internes bornées.
         lightweight_dialogue = (
             (pending_case is None or safety_follow_up)
             and not bool((request_context or {}).get("alert_mode", False))
             and not bool((request_context or {}).get("analysis_mode", False))
             and not bool((request_context or {}).get("long_thinking", False))
-            and baseline_intent.intent_type == "general_query"
-            and not baseline_intent.action_requested
         )
 
         resolved_text, references = self._context_engine.resolve_references(
