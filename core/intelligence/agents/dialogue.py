@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -571,9 +572,11 @@ class DialogueLLMAgent:
             else outcome.get("missing_information") or []
         )
         vague_safety_answer = safety_intake and self._is_vague_safety_answer(decision.answer)
+        unverified_contact = self._mentions_unverified_contact(decision.answer, outcome)
         if (
             (safety_intake and vague_safety_answer)
             or (blocked_requested and not decision.capability_request)
+            or unverified_contact
             or (
                 status in {"NEEDS_INFORMATION", "AWAITING_CONFIRMATION"}
                 and "?" not in decision.answer
@@ -623,6 +626,13 @@ class DialogueLLMAgent:
                         return self._safety_intake_fallback(context)
                     return None
                 decision = DialogueDecision.model_validate(repaired.structured)
+                if (
+                    blocked_requested
+                    and ("?" in decision.answer or self._mentions_unverified_contact(decision.answer, outcome))
+                ):
+                    if safety_intake:
+                        return self._safety_intake_fallback(context)
+                    return None
                 if (
                     not blocked_requested
                     and ("?" not in decision.answer or (safety_intake and self._is_vague_safety_answer(decision.answer)))
@@ -896,6 +906,16 @@ class DialogueLLMAgent:
             needs_clarification=True,
             answer="Je comprends que la situation peut être dangereuse. " + answer,
         )
+
+    @staticmethod
+    def _mentions_unverified_contact(answer: str, outcome: dict[str, Any]) -> bool:
+        """Refuse les coordonnées d'urgence que le runtime n'a pas vérifiées."""
+        if not isinstance(answer, str) or not answer.strip():
+            return False
+        verified = outcome.get("verified_results") if isinstance(outcome, dict) else None
+        if isinstance(verified, dict) and any(value not in (None, "", [], {}) for value in verified.values()):
+            return False
+        return bool(re.search(r"\b(?:18|112|911)\b", answer))
 
     @staticmethod
     def _compact_local_capabilities(capabilities: dict[str, Any]) -> dict[str, Any]:
