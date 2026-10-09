@@ -219,6 +219,7 @@ class TessOrchestrator:
                 user_id=input_data.user_id,
                 query=str(intent_result.metadata.get("information_query") or input_data.text),
                 force_runtime_knowledge=True,
+                knowledge_scope=str(intent_result.metadata.get("information_scope") or "none"),
             )
         elif not relevant_memory and information_need in {"knowledge", "memory"}:
             relevant_memory = await self._retrieve_relevant_memory(

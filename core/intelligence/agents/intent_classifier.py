@@ -131,6 +131,7 @@ class IntentClassifierLLM:
         # garde-fou safety_intake ci-dessous.
         hypothetical_safety_question = self._is_hypothetical_safety_question(text)
         capability_question = self._is_capability_question(text)
+        identity_question = self._is_identity_question(text)
         action_clarification = (
             self._clarification_for_sensitive_action(text, baseline)
             if not model_backed else None
@@ -140,7 +141,7 @@ class IntentClassifierLLM:
         # disclosure is detected, establish the minimal safety state locally
         # and let the dialogue LLM formulate the next question. A second LLM
         # classifier would spend the request budget before the actual answer.
-        if capability_question and not model_backed:
+        if capability_question and not model_backed and not identity_question:
             return baseline.model_copy(update={
                 "intent_type": "general_query",
                 "classified_domain": "general",
@@ -223,7 +224,7 @@ class IntentClassifierLLM:
                 },
             })
         if (
-            (capability_question and not model_backed)
+            (capability_question and not model_backed and not identity_question)
             or informational_question
             or informational_request
         ):
@@ -501,14 +502,15 @@ class IntentClassifierLLM:
                 "requested_action": None,
                 "metadata": conversation_metadata,
             })
-        elif informational_question or informational_request or capability_question:
+        elif identity_question or informational_question or informational_request or capability_question:
             semantic_information_need = (
-                "capability" if capability_question else str(
+                "knowledge" if identity_question else "capability" if capability_question else str(
                     merged.metadata.get("information_need") or "none"
                 ).casefold()
             )
             semantic_information_query = (
                 merged.metadata.get("information_query")
+                or ("identité et mission de TESS" if identity_question else None)
                 or (text if capability_question else None)
             )
             merged = merged.model_copy(update={
@@ -527,6 +529,7 @@ class IntentClassifierLLM:
                     "capability_question": capability_question,
                     "information_need": semantic_information_need,
                     "information_query": semantic_information_query,
+                    "information_scope": "identity" if identity_question else merged.metadata.get("information_scope"),
                     "action_not_requested": True,
                 },
             })
@@ -969,6 +972,21 @@ class IntentClassifierLLM:
                 "ce que tu peux", "tes capacités", "tes capacites",
             ))
         )
+
+    @staticmethod
+    def _is_identity_question(text: str) -> bool:
+        """Separate canonical identity/mission facts from runtime capabilities."""
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        markers = (
+            "que signifie tess", "c'est quoi tess", "c’est quoi tess",
+            "qui est tess", "qui es-tu", "qui es tu", "qui êtes-vous",
+            "qui etes-vous", "quel est ton nom", "qui t'a créé",
+            "qui t'a cree", "qui t’as créé", "qui t’as cree",
+            "ta mission", "mission de tess", "quelle est sa mission",
+            "ton identité", "ton identite", "identité de tess",
+            "identite de tess", "présente-moi ta nature", "presente-moi ta nature",
+        )
+        return any(marker in normalized for marker in markers)
 
     @staticmethod
     def _is_hypothetical_safety_question(text: str) -> bool:
