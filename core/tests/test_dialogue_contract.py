@@ -237,7 +237,7 @@ async def test_grounded_capability_question_uses_runtime_instead_of_generic_iden
     assert decision is not None
     assert "dossiers de suivi" in decision.answer.casefold()
     assert "recherche de connaissances" in decision.answer.casefold()
-    assert "ne peux donc pas contacter les secours" in decision.answer
+    assert "aucun outil ou service externe vérifié" in decision.answer.casefold()
     assert "assistant conversationnel" not in decision.answer
     assert model.messages == []
 

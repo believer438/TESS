@@ -957,6 +957,23 @@ class DialogueLLMAgent:
                 if label and label not in available:
                     available.append(label)
 
+        if (information_need == "capability" or outcome.get("capability_question")) and (available or verified):
+            if available:
+                external_available = any(
+                    isinstance(capabilities.get(section), list)
+                    and any(
+                        isinstance(entry, dict)
+                        and entry.get("available_for_real_execution") is True
+                        for entry in capabilities[section]
+                    )
+                    for section in ("tools", "services")
+                )
+                suffix = ""
+                if not external_available:
+                    suffix = " Aucun outil ou service externe vérifié n'est listé pour ce besoin."
+                return "Je suis TESS. Je peux actuellement : " + "; ".join(available[:5]) + "." + suffix
+            return "Je suis TESS. Je ne peux confirmer aucune capacité opérationnelle supplémentaire dans le runtime actuel."
+
         if verified:
             # The retrieval gate already filtered these passages for semantic
             # relevance and provenance. Do not reintroduce a second keyword
