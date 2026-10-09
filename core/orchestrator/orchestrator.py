@@ -1334,7 +1334,13 @@ class TessOrchestrator:
             "c'est quoi tess",
             "c’est quoi tess",
             "qui est tess",
-        }
+        } or TessOrchestrator._is_hypothetical_safety_question(text)
+
+    @staticmethod
+    def _is_hypothetical_safety_question(text: str) -> bool:
+        from core.intelligence.agents.intent_classifier import IntentClassifierLLM
+
+        return IntentClassifierLLM._is_hypothetical_safety_question(text)
 
     async def _classify_intent(
         self,
@@ -1472,6 +1478,7 @@ class TessOrchestrator:
                 isinstance(pending_case, dict)
                 and pending_case.get("domain") in {"safety", "emergency"}
                 and pending_case.get("status") == "NEEDS_INFORMATION"
+                and not self._is_neutral_wake_or_identity_message(text)
             ):
                 collected = pending_case.get("collected") or {}
                 missing = list(

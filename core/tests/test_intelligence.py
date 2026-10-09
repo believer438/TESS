@@ -379,6 +379,22 @@ class TestIntentClassifierLLM:
         assert classified.action_requested is False
 
     @pytest.mark.asyncio
+    async def test_hypothetical_safety_capability_question_does_not_open_intake(self) -> None:
+        classifier = IntentClassifierLLM(
+            intent_engine=IntentEngine(agent_registry=AgentRegistry([])),
+            llm=HeuristicLLMProvider(),
+        )
+
+        classified = await classifier.classify(
+            "Si je vous dis que je suis en danger, vous pouvez faire quoi ?"
+        )
+
+        assert classified.classified_domain == "general"
+        assert classified.action_requested is False
+        assert classified.metadata["capability_question"] is True
+        assert classified.metadata.get("dialogue_state") != "safety_intake"
+
+    @pytest.mark.asyncio
     async def test_explicit_kidnapping_fact_removes_immediate_danger_question(self) -> None:
         classified = await IntentClassifierLLM(
             intent_engine=IntentEngine(agent_registry=AgentRegistry([])),

@@ -225,6 +225,31 @@ class OrchestratorService:
                 )
             except Exception:
                 logger.exception("Lecture du dossier invité persisté indisponible")
+        # Une question conditionnelle sur les capacités ne constitue pas un
+        # suivi de l'incident. Si une ancienne version a ouvert un dossier par
+        # erreur sur ce type de phrase, clôturons uniquement ce brouillon afin
+        # qu'il ne force plus tous les tours suivants en mode alerte.
+        if pending_case is not None and self._is_hypothetical_safety_question(text):
+            try:
+                pending_case = await self._case_service.create_or_update(
+                    user_id=user.user_id,
+                    session_id=user.session_id,
+                    values={
+                        "status": CaseStatus.CANCELLED,
+                        "next_question": None,
+                        "submission_status": "NOT_SENT",
+                    },
+                    existing=pending_case,
+                    event={
+                        "type": "HYPOTHETICAL_SAFETY_QUESTION",
+                        "case_closed_without_external_action": True,
+                    },
+                )
+                if guest_mode:
+                    self._guest_cases[guest_case_key] = pending_case
+                pending_case = None
+            except Exception:
+                logger.exception("Impossible de clôturer le dossier de sécurité hypothétique")
         # A pending operational case is authoritative state, not conversation
         # history. Keep old turns out of the cognitive input while preserving
         # the case itself for genuine follow-ups and explicit references.
@@ -1628,6 +1653,12 @@ class OrchestratorService:
             re.search(r"\b(?:où|ou|quel|quelle|code|statut|état|etat|retrouver|voir)\b", normalized)
         )
         return has_case_reference and has_read_request
+
+    @staticmethod
+    def _is_hypothetical_safety_question(text: str) -> bool:
+        from core.intelligence.agents.intent_classifier import IntentClassifierLLM
+
+        return IntentClassifierLLM._is_hypothetical_safety_question(text)
 
     @staticmethod
     def _case_lookup_reply(case: CaseRecord) -> str:

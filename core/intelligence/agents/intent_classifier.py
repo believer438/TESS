@@ -110,6 +110,7 @@ class IntentClassifierLLM:
         # inventaire runtime ; ce n'est pas encore la déclaration « je suis en
         # danger ». Cette distinction protège la question de capacité avant le
         # garde-fou safety_intake ci-dessous.
+        hypothetical_safety_question = self._is_hypothetical_safety_question(text)
         capability_question = self._is_capability_question(text)
         action_clarification = (
             self._clarification_for_sensitive_action(text, baseline)
@@ -141,7 +142,10 @@ class IntentClassifierLLM:
         if self._is_digital_compromise(text):
             guarded = self._safety_intake_result(baseline, text=text, digital=True)
             return self._mark_alert_intake(guarded, text) if alert_mode else guarded
-        if self._is_sensitive_situation(text) or self._is_past_safety_report(text):
+        if (
+            (self._is_sensitive_situation(text) and not hypothetical_safety_question)
+            or self._is_past_safety_report(text)
+        ):
             guarded = self._safety_intake_result(
                 baseline,
                 text=text,
@@ -328,7 +332,7 @@ class IntentClassifierLLM:
             if structured_result is not None
             else decision_baseline
         )
-        if model_backed and merged.metadata.get("potential_safety_risk"):
+        if model_backed and merged.metadata.get("potential_safety_risk") and not hypothetical_safety_question:
             # Semantic risk is proposed by the model; this branch only forces
             # the deterministic safety intake and never authorizes an action.
             merged = merged.model_copy(update={
@@ -350,6 +354,30 @@ class IntentClassifierLLM:
                     "document_type": "safety_report",
                     "safety_disclosure": True,
                     "semantic_safety_risk": True,
+                },
+            })
+        if hypothetical_safety_question:
+            # « Si je vous dis que je suis en danger, que pouvez-vous faire ? »
+            # décrit une capacité hypothétique, pas un incident à ouvrir.
+            merged = merged.model_copy(update={
+                "intent_type": "general_query",
+                "classified_domain": "general",
+                "risk_level": RiskLevel.LOW,
+                "severity": IntentSeverity.INFO,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "action_requested": False,
+                "requested_action": None,
+                "missing_information": [],
+                "metadata": {
+                    **merged.metadata,
+                    "potential_safety_risk": False,
+                    "safety_disclosure": False,
+                    "hypothetical_safety_question": True,
+                    "capability_question": True,
+                    "informational_question": True,
+                    "informational_request": True,
+                    "action_not_requested": True,
                 },
             })
         # A structured response that says both ``general_query`` and
@@ -828,6 +856,8 @@ class IntentClassifierLLM:
     def _is_capability_question(text: str) -> bool:
         """Recognize a capability question without routing it to an agent."""
         normalized = re.sub(r"\s+", " ", text.lower()).strip()
+        if IntentClassifierLLM._is_hypothetical_safety_question(text):
+            return True
         capability_markers = (
             r"qu(?:['’]est| est)[- ]ce que.*\btu\s+peux\b",
             r"qu(?:['’]est| est)[- ]ce que.*\bvous\s+pouvez\b",
@@ -863,6 +893,42 @@ class IntentClassifierLLM:
                 "ce que tu peux", "tes capacités", "tes capacites",
             ))
         )
+
+    @staticmethod
+    def _is_hypothetical_safety_question(text: str) -> bool:
+        """Distinguish a hypothetical capability question from a live report."""
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        conditional = any(
+            phrase in normalized
+            for phrase in (
+                "si je vous dis que",
+                "si je te dis que",
+                "si je suis en danger",
+                "si j'étais en danger",
+                "si j'etais en danger",
+                "dans le cas où je serais en danger",
+                "dans le cas ou je serais en danger",
+                "imaginons que je sois en danger",
+                "hypothétiquement",
+                "hypothetiquement",
+            )
+        )
+        capability = any(
+            phrase in normalized
+            for phrase in (
+                "vous pouvez faire quoi",
+                "tu peux faire quoi",
+                "que pouvez-vous faire",
+                "que peux-tu faire",
+                "qu'est-ce que vous pouvez faire",
+                "qu'est ce que vous pouvez faire",
+                "qu'est-ce que tu peux faire",
+                "qu'est ce que tu peux faire",
+                "que pourriez-vous faire",
+                "que pourrais-tu faire",
+            )
+        )
+        return conditional and capability
 
     @staticmethod
     def _clarification_for_sensitive_action(
