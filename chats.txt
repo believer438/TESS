@@ -163,6 +163,13 @@ leurs connecteurs le prouvent réellement.
   technique explicite ; la réponse doit rester naturelle et dire si aucun canal
   d'appel/urgence externe vérifié n'est disponible. Test ajouté ; ciblé :
   `27 passed`.
+- Le test EC2 du danger est désormais public et naturel : Conversation TESS,
+  Dossiers de suivi et Recherche de connaissances uniquement, sans provider ni
+  identifiants d'agent. Un test identité a ensuite révélé que « Que signifie
+  TESS et quelle est sa mission ? » était encore classé capability. Correction
+  en cours : distinguer les questions identité/mission, forcer
+  `information_need=knowledge`, `information_scope=identity` et propager ce
+  scope à la récupération canonique `tess.identity.*`/`tess.mission.*`.
 
 ### 2026-10-09 — TESS-Architecte
 
