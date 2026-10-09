@@ -97,7 +97,12 @@ class IntentClassifierLLM:
         # developer-authored phrase catalogue.
         informational_question = False
         informational_request = False
-        capability_question = False
+        # Une question sur les capacités doit être séparée d'un signalement
+        # réel. « Que peux-tu faire si je suis en danger ? » demande un
+        # inventaire runtime ; ce n'est pas encore la déclaration « je suis en
+        # danger ». Cette distinction protège la question de capacité avant le
+        # garde-fou safety_intake ci-dessous.
+        capability_question = self._is_capability_question(text)
         action_clarification = (
             self._clarification_for_sensitive_action(text, baseline)
             if not model_backed else None
@@ -107,6 +112,24 @@ class IntentClassifierLLM:
         # disclosure is detected, establish the minimal safety state locally
         # and let the dialogue LLM formulate the next question. A second LLM
         # classifier would spend the request budget before the actual answer.
+        if capability_question:
+            return baseline.model_copy(update={
+                "intent_type": "general_query",
+                "classified_domain": "general",
+                "risk_level": RiskLevel.LOW,
+                "severity": IntentSeverity.INFO,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "action_requested": False,
+                "requested_action": None,
+                "metadata": {
+                    **baseline.metadata,
+                    "informational_question": True,
+                    "informational_request": True,
+                    "capability_question": True,
+                    "action_not_requested": True,
+                },
+            })
         if self._is_sensitive_situation(text):
             guarded = self._safety_intake_result(baseline)
             return self._mark_alert_intake(guarded, text) if alert_mode else guarded
@@ -624,7 +647,8 @@ class IntentClassifierLLM:
         """Recognize a capability question without routing it to an agent."""
         normalized = re.sub(r"\s+", " ", text.lower()).strip()
         capability_markers = (
-            r"qu(?:['’]est| est)[- ]ce que tu peux",
+            r"qu(?:['’]est| est)[- ]ce que.*\btu\s+peux\b",
+            r"qu(?:['’]est| est)[- ]ce que.*\bvous\s+pouvez\b",
             r"que peux[- ]tu",
             r"que sais[- ]tu",
             r"comment peux[- ]tu m['’]aider",
