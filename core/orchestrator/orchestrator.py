@@ -1675,9 +1675,14 @@ class TessOrchestrator:
             try:
                 from core.knowledge.canonical import CanonicalKnowledgeStore
 
+                canonical_categories = (
+                    {"identity", "mission"}
+                    if knowledge_scope == "identity"
+                    else {knowledge_scope}
+                )
                 records = (
                     await CanonicalKnowledgeStore().list_current_by_categories(
-                        {knowledge_scope}, limit=top_k
+                        canonical_categories, limit=top_k
                     )
                     if knowledge_scope != "none"
                     else await CanonicalKnowledgeStore().search_current(query, limit=top_k)
