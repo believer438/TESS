@@ -38,7 +38,12 @@ renseigne clarification_answer avec une question concrète fondée sur
 missing_information.
 Une question sur une action n'est pas une demande d'exécution. Un signalement
 incomplet doit rester une demande de précisions. Ne propose et n'annonce
-jamais d'action exécutée : tu fais uniquement la classification."""
+jamais d'action exécutée : tu fais uniquement la classification.
+potential_safety_risk=true lorsque le sens global décrit une contrainte grave,
+une séquestration, un enlèvement, une surveillance qui empêche de parler, une
+menace ou la disparition forcée d'un proche, même avec des fautes, des
+synonymes, une formulation indirecte ou un message incomplet. Ce champ exprime
+un risque à traiter prudemment, pas une intervention confirmée."""
 
 _FAST_CONVERSATION_SYSTEM_PROMPT = """Tu es TESS. Classe ce message de conversation
 sans action externe. Réponds UNIQUEMENT en JSON avec exactement ces champs :
@@ -568,6 +573,8 @@ class IntentClassifierLLM:
             "me suit",
             "kidnap", "enlèv", "enlev", "séquestr", "sequestr", "enferm",
             "retenu", "retenue",
+            "retient", "retiennent", "contre mon gré", "contre mon gre",
+            "ne peux pas parler", "on me surveille", "surveille",
         )
         relationship_or_threat = (
             "mari", "conjoint", "femme", "homme chez moi", "chez moi",
@@ -600,6 +607,12 @@ class IntentClassifierLLM:
             or "enferm" in normalized
             or "retenu" in normalized
             or "retenue" in normalized
+            or "retient" in normalized
+            or "retiennent" in normalized
+            or "contre mon gré" in normalized
+            or "contre mon gre" in normalized
+            or "ne peux pas parler" in normalized
+            or "surveille" in normalized
         )
         return direct_danger or any(term in normalized for term in relationship_or_threat)
 
@@ -639,7 +652,8 @@ class IntentClassifierLLM:
         normalized = re.sub(r"\s+", " ", text.casefold()).strip()
         return bool(re.search(
             r"je\s+suis\s+en\s+danger|en\s+danger|kidnap\w*|enlev\w*|"
-            r"séquestr\w*|sequestr\w*|enferm\w*|retenu\w*|retenue\w*",
+            r"séquestr\w*|sequestr\w*|enferm\w*|reten\w*|contre\s+mon\s+gr[eé]|"
+            r"ne\s+peux\s+pas\s+parler|surveill\w*",
             normalized,
         ))
 

@@ -412,7 +412,7 @@ class TestIntentClassifierLLM:
         classified = await IntentClassifierLLM(
             intent_engine=IntentEngine(agent_registry=AgentRegistry([])),
             llm=SemanticSafetyLLM(),
-        ).classify("Ils me retiennent et je ne peux pas parler")
+        ).classify("Je ne peux rien dire sans qu'on le découvre")
         assert classified.metadata["semantic_safety_risk"] is True
         assert classified.metadata["dialogue_state"] == "safety_intake"
         assert classified.classified_domain == "safety"
