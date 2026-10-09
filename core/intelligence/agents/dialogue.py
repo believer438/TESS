@@ -292,6 +292,12 @@ class DialogueLLMAgent:
             safety_outcome = outcome if isinstance(outcome, dict) else {}
             safety_case = safety_outcome.get("case") if isinstance(safety_outcome.get("case"), dict) else {}
             safety_collected = safety_case.get("collected") if isinstance(safety_case.get("collected"), dict) else {}
+            if outcome.get("semantic_safety_risk"):
+                safety_collected = {
+                    **safety_collected,
+                    "known_fields": sorted({*(safety_collected.get("known_fields") or []), "danger_immediate"}),
+                    "danger_immediate_source": "semantic_user_report",
+                }
             self_knowledge = safety_outcome.get("self_knowledge")
             if not isinstance(self_knowledge, dict):
                 self_knowledge = {}

@@ -385,6 +385,10 @@ class OrchestratorService:
         case_lookup_requested = bool(result.intent.entities.get("case_lookup")) or (
             pending_case is not None and self._is_case_lookup_fallback(text)
         )
+        request_context = {
+            **(request_context or {}),
+            "semantic_safety_risk": bool(result.intent.entities.get("semantic_safety_risk")),
+        }
 
         self._session_contexts[user.session_id] = {
             "session_id": user.session_id,
@@ -943,6 +947,7 @@ class OrchestratorService:
                         "knowledge_gate": knowledge_gate.as_context(),
                         "authoritative_runtime": data.get("authoritative_runtime", []),
                         "self_knowledge": self_knowledge,
+                        "semantic_safety_risk": bool(result.intent.entities.get("semantic_safety_risk")),
                         "execution_state": execution_state,
                         "ecosystem_registry": ecosystem_context,
                         "coordination_response": data["request_context"].get("coordination_response"),
@@ -1683,6 +1688,10 @@ class OrchestratorService:
             # est immédiat. Cela reste une déclaration, jamais une autorisation
             # d'action externe.
             updates["danger_immediate"] = True
+        elif request_context.get("semantic_safety_risk"):
+            updates["danger_immediate"] = True
+            updates.setdefault("collected", {})
+            updates["collected"]["danger_immediate_source"] = "semantic_user_report"
 
         action_match = re.search(
             r"(?:seulement|juste)\s+(?:enregistrer|documenter)|"
