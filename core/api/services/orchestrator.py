@@ -448,6 +448,7 @@ class OrchestratorService:
         alert_mode = bool((request_context or {}).get("alert_mode", False))
         case = report.get("case")
         saved_case = None
+        case_persistence_verified = False
         case_updates = self._extract_case_updates(
             text,
             pending_case=pending_case,
@@ -545,6 +546,7 @@ class OrchestratorService:
                         event={"type": "DRAFT_PREPARED", "document_type": persisted_case.document_type},
                     )
                     self._guest_cases[guest_case_key] = saved_case
+                    case_persistence_verified = True
                 except Exception:
                     # La réponse reste exploitable avec le cache de session,
                     # mais aucune réussite de persistance n'est annoncée.
@@ -567,6 +569,7 @@ class OrchestratorService:
                     existing=draft_case,
                     event={"type": "DRAFT_PREPARED", "document_type": draft_case.document_type},
                 )
+                case_persistence_verified = True
         elif pending_case and status in {"WAITING_APPROVAL", "WAITING_HUMAN"}:
             case_values = {
                 **case_updates,
@@ -1314,7 +1317,13 @@ class OrchestratorService:
             if pending_case is None:
                 if saved_case.domain in {"safety", "emergency"} and saved_case.danger_immediate is True:
                     reply = self._initial_safety_guidance(reply)
-                reply = self._case_confirmation_reply(saved_case, reply)
+                if case_persistence_verified:
+                    reply = self._case_confirmation_reply(saved_case, reply)
+                else:
+                    reply = (
+                        f"{reply.strip()} Je n’ai pas pu conserver ce dossier durablement ; "
+                        "aucune transmission externe n’a été effectuée."
+                    ).strip()
         data["intelligence"] = intelligence
         reply = compact_user_reply(
             reply,
