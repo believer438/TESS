@@ -25,11 +25,15 @@ class PlatformBootstrap:
 def bootstrap_platform(
     *,
     tool_registry: InMemoryToolRegistry | None = None,
+    include_domain_tools: bool = True,
 ) -> PlatformBootstrap:
     """Initialise le registre de tools de façon idempotente."""
 
     registry = tool_registry or InMemoryToolRegistry()
-    registered_tools = register_all_agent_tools(registry)
+    registered_tools = register_all_agent_tools(
+        registry,
+        include_domain_tools=include_domain_tools,
+    )
     return PlatformBootstrap(
         tool_registry=registry,
         registered_tools=registered_tools,

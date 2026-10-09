@@ -198,7 +198,10 @@ def bootstrap_all_agents(
     bootstrap: CoreEmergencyBootstrap | None = None,
 ) -> CoreEmergencyBootstrap:
     """
-    Bootstrap unifié : Core (6) + Urgence (6) + domaines (44) = 56 agents sans doublons.
+    Bootstrap legacy de compatibilité : Core + Urgence + anciens domaines.
+
+    Le runtime de production utilise ``bootstrap_canonical_agents`` et ne doit
+    pas appeler ce chemin historique.
 
     Le registre InMemoryAgentRegistry retourné est partagé avec WorkflowEngine et l'orchestrateur.
     """
@@ -207,6 +210,24 @@ def bootstrap_all_agents(
     boot = bootstrap_core_emergency(bootstrap)
     register_all_agents(boot.agent_registry)
 
+    return boot
+
+
+def bootstrap_canonical_agents(
+    bootstrap: CoreEmergencyBootstrap | None = None,
+) -> CoreEmergencyBootstrap:
+    """Bootstrap de production: exactement quatre agents métier.
+
+    Les agents historiques ne sont pas supprimés physiquement afin de garder
+    les imports et les migrations compatibles, mais ils ne sont plus une
+    capacité active du runtime principal.
+    """
+    from agents.canonical import CANONICAL_AGENTS
+
+    boot = bootstrap or CoreEmergencyBootstrap.create()
+    for agent in CANONICAL_AGENTS:
+        if boot.agent_registry.get(agent.definition.id) is None:
+            boot.agent_registry.register(agent)
     return boot
 
 
@@ -237,6 +258,7 @@ __all__ = [
     "CoreEmergencyBootstrap",
     "agent_count",
     "bootstrap_all_agents",
+    "bootstrap_canonical_agents",
     "bootstrap_core_emergency",
     "list_core_emergency_agents",
 ]

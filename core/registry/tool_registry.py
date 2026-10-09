@@ -22,6 +22,8 @@ _CONNECTORS_REGISTRY_PATH = (
 # tool_id → (connector_id, operation) — alias ou collision explicite
 _TOOL_BINDINGS: dict[str, tuple[str, str]] = {
     "get_balance": ("banking", "read_balance"),
+    # Alias public v1 conservé pendant la migration vers BankAgent.
+    "check_balance": ("banking", "read_balance"),
     "get_transactions": ("banking", "read_transactions"),
     "search_place": ("maps", "search_places"),
     "send_emergency_alert": ("emergency", "report_incident"),
@@ -35,7 +37,20 @@ _TOOL_BINDINGS: dict[str, tuple[str, str]] = {
 _COLLISION_OPERATIONS = frozenset({"get_contact", "search_institutions"})
 
 # Agents autorisés par connecteur (Phase 0)
-_CONNECTOR_AGENT_IDS: dict[str, list[str]] = {
+_CANONICAL_CONNECTOR_AGENT_IDS: dict[str, list[str]] = {
+    "maps": ["city-agent"],
+    "banking": ["bank-agent"],
+    "hospital": ["city-agent"],
+    "university": ["support-agent"],
+    "ecommerce": ["market-agent"],
+    "telecom": ["support-agent"],
+    "messaging": ["support-agent"],
+    "smart_home": ["support-agent"],
+    "emergency": ["city-agent"],
+    "government": ["support-agent"],
+}
+
+_LEGACY_CONNECTOR_AGENT_IDS: dict[str, list[str]] = {
     "maps": ["location-agent", "mapping-agent", "traffic-agent"],
     "banking": ["banking-agent", "payment-agent"],
     "hospital": ["medical-agent", "emergency-agent"],
@@ -46,6 +61,20 @@ _CONNECTOR_AGENT_IDS: dict[str, list[str]] = {
     "smart_home": ["home-agent", "device-agent", "iot-agent"],
     "emergency": ["emergency-agent", "fire-agent", "medical-agent"],
     "government": ["legal-agent", "complaint-agent"],
+}
+
+_AGENT_ALIASES = {
+    "banking-agent": "bank-agent",
+    "payment-agent": "bank-agent",
+    "emergency-agent": "city-agent",
+    "fire-agent": "city-agent",
+    "medical-agent": "city-agent",
+    "location-agent": "city-agent",
+    "mapping-agent": "city-agent",
+    "traffic-agent": "city-agent",
+    "bmarket-assistant-agent": "market-agent",
+    "product-search-agent": "market-agent",
+    "order-agent": "market-agent",
 }
 
 # Permissions et risque par opération (surcharge)
@@ -244,7 +273,12 @@ class InMemoryToolRegistry:
         if registered.binding is None:
             raise ValueError(f"Tool {tool_id} n'est pas lié à un connecteur")
         definition = registered.definition
-        if agent_id is not None and agent_id not in definition.agent_ids:
+        effective_agent_id = _AGENT_ALIASES.get(agent_id, agent_id)
+        if (
+            effective_agent_id is not None
+            and agent_id not in definition.agent_ids
+            and effective_agent_id not in definition.agent_ids
+        ):
             raise PermissionError(f"Agent non autorisé pour l'outil {tool_id}")
         if permissions is not None:
             granted = set(permissions)
@@ -305,9 +339,11 @@ def _build_tool_definition(
     tool_id: str,
     connector_id: str,
     operation: str,
+    *,
+    agent_ids: list[str] | None = None,
 ) -> ToolDefinition:
     meta = _OPERATION_META.get(operation, {})
-    agent_ids = _CONNECTOR_AGENT_IDS.get(connector_id, [])
+    agent_ids = agent_ids if agent_ids is not None else _CANONICAL_CONNECTOR_AGENT_IDS.get(connector_id, [])
     return ToolDefinition(
         tool_id=tool_id,
         name=_human_name(tool_id, operation),
@@ -363,7 +399,11 @@ def validate_connector_tool_coverage(
     return missing
 
 
-def register_connector_tools(registry: InMemoryToolRegistry) -> int:
+def register_connector_tools(
+    registry: InMemoryToolRegistry,
+    *,
+    canonical: bool = True,
+) -> int:
     """Enregistre les tools wrapper des connecteurs (idempotent)."""
     bindings = _expected_bindings_from_manifest()
     registered = 0
@@ -371,7 +411,17 @@ def register_connector_tools(registry: InMemoryToolRegistry) -> int:
     for tool_id, binding in sorted(bindings.items()):
         if registry.get(tool_id) is not None:
             continue
-        tool = _build_tool_definition(tool_id, binding.connector_id, binding.operation)
+        agents = (
+            _CANONICAL_CONNECTOR_AGENT_IDS
+            if canonical
+            else _LEGACY_CONNECTOR_AGENT_IDS
+        )
+        tool = _build_tool_definition(
+            tool_id,
+            binding.connector_id,
+            binding.operation,
+            agent_ids=agents.get(binding.connector_id, []),
+        )
         registry.register(tool, binding)
         registered += 1
 
@@ -485,10 +535,17 @@ def register_domain_agent_tools(registry: InMemoryToolRegistry) -> int:
     return registered
 
 
-def register_all_agent_tools(registry: InMemoryToolRegistry) -> int:
-    """Tools connecteurs + 15 tools domaine — bootstrap complet."""
-    connector_count = register_connector_tools(registry)
-    domain_count = register_domain_agent_tools(registry)
+def register_all_agent_tools(
+    registry: InMemoryToolRegistry,
+    *,
+    include_domain_tools: bool = True,
+) -> int:
+    """Enregistre les tools des connecteurs et, si demandé, les legacy tools."""
+    connector_count = register_connector_tools(
+        registry,
+        canonical=not include_domain_tools,
+    )
+    domain_count = register_domain_agent_tools(registry) if include_domain_tools else 0
     return connector_count + domain_count
 
 

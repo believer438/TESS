@@ -70,8 +70,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Core (12) + domaines (44) + surveillance — voir agents/tess_bootstrap.py
-EXPECTED_AGENT_COUNT = 59
+# Le runtime métier actif expose exactement les quatre agents de la mission.
+# Les composants Core (planning, policy, audit, supervision) ne sont pas des
+# agents métier et ne sont pas comptés dans ce contrat.
+EXPECTED_AGENT_COUNT = 4
 
 
 @dataclass

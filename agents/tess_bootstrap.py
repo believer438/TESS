@@ -12,7 +12,7 @@ from typing import Any
 
 from agents.adapters.core_adapter import register_domain_agents_in_core
 from agents.base.registry import InMemoryAgentRegistry
-from agents.bootstrap import CoreEmergencyBootstrap, bootstrap_all_agents
+from agents.bootstrap import CoreEmergencyBootstrap, bootstrap_canonical_agents
 from core.events.bus import AsyncEventBus
 from core.monitoring.service import MonitoringService
 from core.orchestrator.orchestrator import TessOrchestrator, create_tess_core
@@ -56,19 +56,19 @@ def bootstrap_tess(
 ) -> TessBootstrap:
     """
     Point d'entrée plug-and-play :
-    1. bootstrap_all_agents() — Core + Urgence + 44 domaines (56 agents)
-    2. Tools domaine (15) + connecteurs
+    1. bootstrap_canonical_agents() — exactement quatre agents métier
+    2. Tools autorisés + connecteurs
     3. Orchestrateur Core + WorkflowEngine (registre partagé)
     """
     if existing is not None:
         return existing
 
-    agents_boot = bootstrap_all_agents()
+    agents_boot = bootstrap_canonical_agents()
     agent_registry = agents_boot.agent_registry
     tool_registry = agents_boot.tool_registry
     event_bus = agents_boot.event_bus
 
-    bootstrap_platform(tool_registry=tool_registry)
+    bootstrap_platform(tool_registry=tool_registry, include_domain_tools=False)
 
     core_registry = AgentRegistry()
     register_domain_agents_in_core(agent_registry, core_registry)
@@ -81,18 +81,8 @@ def bootstrap_tess(
         event_bus=event_bus,
     )
 
-    from agents.surveillance import create_surveillance_stack
-
-    surveillance = create_surveillance_stack(
-        event_bus=event_bus,
-        supervisor=orchestrator.supervisor,
-    )
-    if agent_registry.get(surveillance.definition.id) is None:
-        agent_registry.register(surveillance)
-
     monitoring = MonitoringService(event_bus=event_bus)
     monitoring.initialize(connect_service=None, db_available=False)
-    monitoring.surveillance = surveillance
 
     return TessBootstrap(
         agent_registry=agent_registry,

@@ -227,7 +227,12 @@ PostgreSQL (9 schémas, 38 tables), Redis, Object Storage, Search, Vector, PostG
 - ville (7), education (5), commerce (5), maison (4), finance (4), juridique (4), communication (5)
 - **NOUVEAU** : agriculture, transport, government, tourism, analytics, live, edge, drone, platform/detail, mobile
 
-**Total bootstrap unifié : 56 agents**
+**Ancien total du bootstrap legacy : 56 agents**
+
+Le runtime de production a depuis été nettoyé : son registre métier canonique
+contient exactement quatre agents (`support-agent`, `city-agent`, `market-agent`
+et `bank-agent`). Les chiffres historiques ci-dessous décrivent uniquement les
+modules de compatibilité et ne constituent pas le contrat runtime actuel.
 
 ### 9.2 Agents manquants — specs YAML générées (`agents/specs/`)
 
@@ -296,7 +301,7 @@ PostgreSQL (9 schémas, 38 tables), Redis, Object Storage, Search, Vector, PostG
 | Specs agents manquants | `agents/specs/*.yaml` (41 fichiers) |
 | Agents Phase 0 créés | `agents/agriculture/`, `transport/`, `government/`, `tourism/`, `analytics/`, `live/`, `edge/`, `drone/`, `platform/` |
 | DetailAgent (enrichissement specs) | `agents/platform/detail_agent.py` |
-| Bootstrap unifié | `agents/bootstrap.py` → `bootstrap_all_agents()` inclut 56 agents |
+| Bootstrap legacy | `agents/bootstrap.py` → `bootstrap_all_agents()` conserve les anciens modules |
 
 ---
 

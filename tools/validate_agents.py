@@ -1,4 +1,4 @@
-"""Script de validation locale — sans serveur."""
+"""Validation locale du registre métier canonique — sans serveur."""
 
 import asyncio
 import sys
@@ -8,41 +8,19 @@ from pathlib import Path
 # repository root; callers no longer need to remember PYTHONPATH=. .
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from agents.base.agent import AgentHandleInput
-from agents.bootstrap import bootstrap_core_emergency, list_core_emergency_agents
+from bootstrap import EXPECTED_AGENT_COUNT, bootstrap_platform
 
 
 async def main() -> None:
-    boot = bootstrap_core_emergency()
-    agents = list_core_emergency_agents(boot)
-    print(f"Agents enregistrés: {len(agents)}")
-    print(f"Tools enregistrés: {len(boot.tool_registry.list())}")
-
-    emergency = boot.agent_registry.get("emergency-agent")
-    assert emergency is not None
-
-    fire = await emergency.handle(
-        AgentHandleInput(
-            intent="Il y a un incendie dans une maison",
-            context={"user_permissions": ["location:read", "emergency:*"]},
-            mission_id="mis_fire_demo",
-            correlation_id="corr_fire_demo",
-        )
-    )
-    print(f"Fire workflow: {fire.output['workflow']} — {fire.status}")
-
-    medical = await emergency.handle(
-        AgentHandleInput(
-            intent="Besoin ambulance, personne inconsciente",
-            context={"user_permissions": ["location:read", "medical:*"]},
-            mission_id="mis_med_demo",
-            correlation_id="corr_med_demo",
-        )
-    )
-    print(f"Medical workflow: {medical.output['workflow']} — {medical.status}")
-
-    for agent in agents:
-        print(f"  - {agent['id']} ({agent['domain']})")
+    platform = await bootstrap_platform(connect_db=False)
+    definitions = platform.agent_registry.list_definitions()
+    assert len(definitions) == EXPECTED_AGENT_COUNT == 4
+    expected = {"support-agent", "city-agent", "market-agent", "bank-agent"}
+    assert {definition.id for definition in definitions} == expected
+    print(f"Agents métier enregistrés: {len(definitions)}")
+    print(f"Tools enregistrés: {platform.tess.tool_count()}")
+    for definition in definitions:
+        print(f"  - {definition.id} ({definition.domain})")
 
 
 if __name__ == "__main__":

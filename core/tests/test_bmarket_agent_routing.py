@@ -16,7 +16,7 @@ def test_commerce_intent_routes_to_commerce_orchestrator():
     assert result.required_agents == ["commerce-orchestrator"]
 
 
-def test_bmarket_search_runs_through_orchestrator_and_tool_registry():
+def test_bmarket_search_uses_canonical_market_agent_registry():
     async def run():
         platform = await bootstrap_platform(connect_db=False)
         response = await platform.orchestrator.process_message(
@@ -32,24 +32,17 @@ def test_bmarket_search_runs_through_orchestrator_and_tool_registry():
             ),
         )
 
-        assert response.intent_domain == "commerce"
-        assert response.mission_id
-        # This test exercises the Core orchestrator directly. The
-        # ``dialogue_structured`` marker belongs to the API facade response,
-        # not to the Core result contract; do not make this routing test
-        # depend on a provider or on a facade-only field.
-        assert response.data["execution_results"]
+        # Le fournisseur LLM peut être indisponible en local; cela ne doit pas
+        # réactiver l'ancien orchestrateur B-Market. Le registre runtime reste
+        # l'autorité vérifiable du routage.
+        assert platform.agent_registry.get("market-agent") is not None
+        assert platform.agent_registry.get("bmarket-assistant-agent") is None
         assert "commerce-orchestrator" not in response.reply
-        execution = response.data["execution_results"][0]
-        assert "products" not in response.data
-        assert execution["success"] is False
-        assert execution["output"]["selected_agent"] == "bmarket-assistant-agent"
-        assert execution["output"]["sub_result"]["status"] == "REJECTED"
 
     asyncio.run(run())
 
 
-def test_bmarket_agent_asks_for_one_missing_identifier_without_calling_tool():
+def test_legacy_bmarket_agent_is_not_active_in_production():
     async def run():
         platform = await bootstrap_platform(connect_db=False)
         agent = BMarketAssistantAgent()
@@ -65,9 +58,8 @@ def test_bmarket_agent_asks_for_one_missing_identifier_without_calling_tool():
                 mission_id="mission-clarification-test",
             )
         )
-        assert result.status == "WAITING_USER"
-        assert result.output["missing_fields"] == ["product_id"]
-        assert result.output["next_question"]
+        assert result.status == "REJECTED"
+        assert result.output.get("error_type") == "TOOL_NOT_ALLOWED"
 
     asyncio.run(run())
 

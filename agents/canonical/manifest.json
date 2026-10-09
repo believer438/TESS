@@ -1,0 +1,9 @@
+{
+  "version": "1.0",
+  "agents": [
+    {"id": "support-agent", "name": "SupportAgent", "domain": "support"},
+    {"id": "city-agent", "name": "CityAgent", "domain": "city"},
+    {"id": "market-agent", "name": "MarketAgent", "domain": "commerce"},
+    {"id": "bank-agent", "name": "BankAgent", "domain": "finance"}
+  ]
+}

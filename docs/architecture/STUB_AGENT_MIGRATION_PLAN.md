@@ -6,7 +6,9 @@ Le texte de conception demande de migrer progressivement les agents, avec une re
 
 Dans l'état du dépôt au 24 septembre 2026 :
 
-- 56 agents sont enregistrés lors du bootstrap complet ;
+- le bootstrap de production enregistre exactement quatre agents métier ;
+- les anciens agents restent uniquement comme modules de compatibilité pendant
+  la migration et ne sont pas activés par ``bootstrap_tess`` ;
 - 33 agents utilisent encore directement `create_agent_stub` ;
 - `product-search-agent` a déjà été converti en agent métier réel branché sur `ToolRegistry → ConnectService` ;
 - plusieurs agents non issus de la factory sont fonctionnels mais utilisent encore des données mock ou locales ;

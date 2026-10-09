@@ -30,6 +30,9 @@ class IntentEngine:
     """
 
     DOMAIN_AGENTS: dict[str, list[str]] = {
+        # Fallback legacy uniquement lorsque l'engine est créé sans registre.
+        # Avec le registre actif, _build_domain_agents() est l'autorité et
+        # renvoie exclusivement les quatre agents canoniques.
         "emergency": ["fire-agent", "emergency-agent", "location-agent"],
         "medical": ["medical-agent", "location-agent", "emergency-agent"],
         "traffic": ["traffic-agent", "location-agent", "mapping-agent"],

@@ -1,140 +1,50 @@
 import type { TessCoreOrchestrator } from "../core/orchestrator/orchestrator.js";
 import type { ToolDefinition } from "../core/types/index.js";
+import { createAgentStub } from "./base/create-agent-stub.js";
 
-import {
-  orchestratorAgent,
-  reasoningAgent,
-  planningAgent,
-  securityAgent,
-  auditAgent,
-  supervisorAgent,
-} from "./core/index.js";
+/** Registre frontend aligné sur le bootstrap Python: quatre agents métier. */
+export const supportAgent = createAgentStub({
+  id: "support-agent", name: "SupportAgent", domain: "support",
+  description: "Assistance générale, orientation, dossiers et suivi.",
+  permissions: ["support:read", "case:read", "case:create"],
+  tools: ["case.create", "case.get", "follow_up.create"],
+  keywords: ["aide", "dossier", "assistance", "suivi"],
+});
+export const cityAgent = createAgentStub({
+  id: "city-agent", name: "CityAgent", domain: "city",
+  description: "Ville, risques urbains, signalements et urgences.",
+  permissions: ["geo:read", "incident:create", "emergency:report"],
+  tools: ["search_place", "report_incident", "result_verification"],
+  risk_level: "CRITICAL", keywords: ["ville", "danger", "urgence", "signalement"],
+});
+export const marketAgent = createAgentStub({
+  id: "market-agent", name: "MarketAgent", domain: "commerce",
+  description: "Commerce B-Market, produits, commandes et livraisons.",
+  permissions: ["commerce:read", "commerce:cart", "commerce:order"],
+  tools: ["search_products", "get_product", "add_to_cart", "payment_status"],
+  keywords: ["produit", "commande", "livraison", "prix"],
+});
+export const bankAgent = createAgentStub({
+  id: "bank-agent", name: "BankAgent", domain: "finance",
+  description: "Consultations financières et opérations autorisées.",
+  permissions: ["banking:read", "payment:request"],
+  tools: ["get_balance", "payment_status", "result_verification"],
+  risk_level: "CRITICAL", keywords: ["banque", "solde", "paiement", "transaction"],
+});
 
-import { emergencyAgent, fireAgent, medicalAgent } from "./emergency/index.js";
-import { trafficAgent, mappingAgent, locationAgent } from "./traffic/index.js";
-import {
-  universityAgent,
-  commerceAgent,
-  bankingAgent,
-  homeAgent,
-  communicationAgent,
-  legalAgent,
-} from "./services/index.js";
-
-export const ALL_AGENTS = [
-  orchestratorAgent,
-  reasoningAgent,
-  planningAgent,
-  securityAgent,
-  auditAgent,
-  supervisorAgent,
-  emergencyAgent,
-  fireAgent,
-  medicalAgent,
-  trafficAgent,
-  mappingAgent,
-  locationAgent,
-  universityAgent,
-  commerceAgent,
-  bankingAgent,
-  homeAgent,
-  communicationAgent,
-  legalAgent,
-];
+export const ALL_AGENTS = [supportAgent, cityAgent, marketAgent, bankAgent];
 
 const DEFAULT_TOOLS: ToolDefinition[] = [
-  {
-    tool_id: "alert_services",
-    name: "Alert Services",
-    description: "Alerte les services d'urgence autorisés",
-    agent_ids: ["emergency-agent", "fire-agent"],
-    permissions: ["emergency:alert"],
-    risk_level: "CRITICAL",
-    confirmation_required: true,
-    input_schema: { type: "object", properties: { location: { type: "string" } } },
-    output_schema: { type: "object", properties: { reference: { type: "string" } } },
-  },
-  {
-    tool_id: "get_traffic_status",
-    name: "Traffic Status",
-    description: "État du trafic sur un segment routier",
-    agent_ids: ["traffic-agent"],
-    permissions: ["traffic:read"],
-    risk_level: "LOW",
-    confirmation_required: false,
-    input_schema: { type: "object", properties: { road_id: { type: "string" } } },
-    output_schema: { type: "object", properties: { status: { type: "string" } } },
-  },
-  {
-    tool_id: "check_balance",
-    name: "Check Balance",
-    description: "Consultation solde bancaire (mock)",
-    agent_ids: ["banking-agent"],
-    permissions: ["banking:read"],
-    risk_level: "MEDIUM",
-    confirmation_required: false,
-    input_schema: { type: "object", properties: { account_id: { type: "string" } } },
-    output_schema: { type: "object", properties: { balance: { type: "number" } } },
-  },
-  {
-    tool_id: "control_device",
-    name: "Control Device",
-    description: "Contrôle un appareil domotique",
-    agent_ids: ["home-agent"],
-    permissions: ["home:control"],
-    risk_level: "MEDIUM",
-    confirmation_required: true,
-    input_schema: {
-      type: "object",
-      properties: { device_id: { type: "string" }, action: { type: "string" } },
-    },
-    output_schema: { type: "object", properties: { success: { type: "boolean" } } },
-  },
-  {
-    tool_id: "calculate_route",
-    name: "Calculate Route",
-    description: "Calcul d'itinéraire",
-    agent_ids: ["location-agent", "mapping-agent"],
-    permissions: ["location:read"],
-    risk_level: "LOW",
-    confirmation_required: false,
-    input_schema: {
-      type: "object",
-      properties: { origin: { type: "string" }, destination: { type: "string" } },
-    },
-    output_schema: { type: "object", properties: { distance_km: { type: "number" } } },
-  },
+  {tool_id: "search_place", name: "Search Place", description: "Recherche géographique vérifiée", agent_ids: ["city-agent"], permissions: ["geo:read"], risk_level: "LOW", confirmation_required: false, input_schema: {type: "object"}, output_schema: {type: "object"}},
+  {tool_id: "search_products", name: "Search Products", description: "Recherche dans le catalogue B-Market", agent_ids: ["market-agent"], permissions: ["commerce:read"], risk_level: "LOW", confirmation_required: false, input_schema: {type: "object"}, output_schema: {type: "object"}},
+  {tool_id: "get_balance", name: "Get Balance", description: "Consultation bancaire via intégration autorisée", agent_ids: ["bank-agent"], permissions: ["banking:read"], risk_level: "HIGH", confirmation_required: false, input_schema: {type: "object"}, output_schema: {type: "object"}},
+  {tool_id: "case.create", name: "Create Case", description: "Crée un dossier persistant", agent_ids: ["support-agent", "city-agent", "market-agent", "bank-agent"], permissions: ["case:create"], risk_level: "MEDIUM", confirmation_required: false, input_schema: {type: "object"}, output_schema: {type: "object"}},
 ];
 
-/** Enregistre tous les agents et tools dans le Core — sans modifier le Core */
 export function registerAllAgents(core: TessCoreOrchestrator): void {
-  for (const agent of ALL_AGENTS) {
-    core.agentRegistry.register(agent);
-  }
-  for (const tool of DEFAULT_TOOLS) {
-    core.toolRegistry.register(tool);
-  }
+  for (const agent of ALL_AGENTS) core.agentRegistry.register(agent);
+  for (const tool of DEFAULT_TOOLS) core.toolRegistry.register(tool);
 }
 
-export {
-  orchestratorAgent,
-  reasoningAgent,
-  planningAgent,
-  securityAgent,
-  auditAgent,
-  supervisorAgent,
-  emergencyAgent,
-  fireAgent,
-  medicalAgent,
-  trafficAgent,
-  mappingAgent,
-  locationAgent,
-  universityAgent,
-  commerceAgent,
-  bankingAgent,
-  homeAgent,
-  communicationAgent,
-  legalAgent,
-};
-
+export { DEFAULT_TOOLS };
 export { createAgentStub } from "./base/create-agent-stub.js";

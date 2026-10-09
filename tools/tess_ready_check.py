@@ -65,8 +65,8 @@ async def check_bootstrap() -> list[str]:
 
     platform = await bootstrap_platform(connect_db=False)
     count = platform.agent_count()
-    if count < EXPECTED_AGENT_COUNT - 5:
-        errors.append(f"Agents insuffisants: {count} (attendu ~{EXPECTED_AGENT_COUNT})")
+    if count != EXPECTED_AGENT_COUNT:
+        errors.append(f"Registre métier non canonique: {count} (attendu exactement {EXPECTED_AGENT_COUNT})")
     if platform.tess.tool_count() < 10:
         errors.append(f"Tools insuffisants: {platform.tess.tool_count()}")
     if platform.core_orchestrator is None:

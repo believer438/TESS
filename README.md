@@ -133,6 +133,15 @@ Pour un usage local sans fournisseur LLM ou PostgreSQL, le mode heuristique et
 la persistance mémoire sont signalés comme dégradés ; ils ne sont pas présentés
 comme des intégrations de production.
 
+## Registre métier canonique
+
+Le bootstrap de production enregistre exactement quatre agents métier :
+`support-agent`, `city-agent`, `market-agent` et `bank-agent`. Les anciens
+modules spécialisés restent présents comme compatibilité de migration, mais
+ne sont plus activés par `bootstrap_tess`; ils ne constituent donc pas des
+capacités runtime disponibles. Les actions passent par le Tools Registry et
+ne sont considérées réussies qu'après un résultat vérifié du connecteur.
+
 ## Phase 1 — TESS Core
 
 ### Bootstrap unique
@@ -166,7 +175,7 @@ PYTHONPATH=. pytest tests/integration/test_tess_pipeline.py -q
 | # | Critère | Commande / Fichier |
 |---|---------|-------------------|
 | 1 | Bootstrap unique branché | `bootstrap.py` + `main.py` lifespan |
-| 2 | 56 agents enregistrés | `tools/tess_ready_check.py` |
+| 2 | exactement 4 agents métier enregistrés | `tools/tess_ready_check.py` |
 | 3 | Pipeline User→Orchestrator→Agents→Tools | `tests/integration/test_tess_pipeline.py` |
 | 4 | WebSocket chat → orchestrateur réel | `GET /ws/chat` + test intégration |
 | 5 | Missions persistées (ORM) | `core/mission/persistence.py` → `core.missions` |
