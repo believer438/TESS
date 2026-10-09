@@ -204,6 +204,13 @@ class OrchestratorService:
         )
         conversation_history = (guest_history + supplied_history)[-8:]
         history_dependent = bool(conversation_history or conversation_summary)
+        topic_switch = self._is_explicit_topic_switch(text)
+        if topic_switch:
+            # L'historique reste stocké, mais un nouveau sujet clair ne doit
+            # pas recevoir des détails d'un ancien signalement sans rapport.
+            conversation_history = []
+            conversation_summary = ""
+            history_dependent = False
         pending_case = (
             self._guest_cases.get(guest_case_key)
             if guest_mode
@@ -267,7 +274,7 @@ class OrchestratorService:
         # doit pas capturer une nouvelle conversation indépendante. Sans cette
         # frontière, une question bancaire ou une simple salutation était
         # reformulée comme une réponse au dernier signalement.
-        if pending_case is not None and self._is_explicit_topic_switch(text):
+        if pending_case is not None and topic_switch:
             pending_case = None
         effective_text = text
         if pending_case and pending_case.status == CaseStatus.NEEDS_INFORMATION:
