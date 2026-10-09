@@ -216,6 +216,32 @@ class TestProviderFactory:
         assert isinstance(snapshot["last_duration_ms"], int)
 
     @pytest.mark.asyncio
+    async def test_llm_gateway_cooldown_avoids_repeated_provider_calls(self) -> None:
+        class Down(LLMProvider):
+            calls = 0
+
+            @property
+            def provider_name(self) -> str:
+                return "provider"
+
+            async def complete(self, messages, **kwargs):
+                self.calls += 1
+                raise RuntimeError("quota exhausted")
+
+        primary = Down()
+        fallback = Down()
+        gateway = LLMGateway(primary, fallback)
+        message = [LLMMessage(role="user", content="bonjour")]
+
+        await gateway.complete(message)
+        await gateway.complete(message)
+
+        assert primary.calls == 1
+        assert fallback.calls == 1
+        assert gateway.health_snapshot()["last_call_status"] == "cooldown"
+        assert gateway.health_snapshot()["retry_after_seconds"] is not None
+
+    @pytest.mark.asyncio
     async def test_llm_gateway_records_safe_usage_metrics(self) -> None:
         class Up(LLMProvider):
             @property

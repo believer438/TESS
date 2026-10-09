@@ -38,6 +38,9 @@ class LLMGateway(LLMProvider):
         self.last_success_at: datetime | None = None
         self.last_metrics: LLMCallMetrics | None = None
         self.last_fallback_used: bool = False
+        # Évite qu'une panne simultanée primaire/fallback déclenche plusieurs
+        # appels immédiats depuis les façades intent/dialogue/planning.
+        self._unavailable_until = 0.0
 
     @property
     def provider_name(self) -> str:
@@ -61,6 +64,7 @@ class LLMGateway(LLMProvider):
 
     def health_snapshot(self) -> dict[str, object | None]:
         metrics = self.last_metrics
+        retry_after = max(0.0, self._unavailable_until - time.monotonic())
         return {
             "status": self.runtime_status,
             "provider": self.last_provider or self.provider_name,
@@ -70,6 +74,7 @@ class LLMGateway(LLMProvider):
             "last_duration_ms": metrics.duration_ms if metrics else None,
             "last_call_status": metrics.status if metrics else None,
             "fallback_used": self.last_fallback_used,
+            "retry_after_seconds": round(retry_after, 3) if retry_after else None,
             "last_usage": (
                 {
                     "prompt_tokens": metrics.prompt_tokens,
@@ -113,6 +118,12 @@ class LLMGateway(LLMProvider):
         json_mode: bool = False,
     ) -> LLMResponse:
         started = time.monotonic()
+        if time.monotonic() < self._unavailable_until:
+            # Le provider a déjà échoué dans cette courte fenêtre. Ne pas
+            # retenter ni le primaire ni le fallback : le caller reçoit une
+            # indisponibilité honnête et peut appliquer son propre fallback
+            # canonique vérifié.
+            return self._unavailable_response(started=started)
         budget = current_budget()
         primary_messages = messages
         if budget is not None:
@@ -142,6 +153,7 @@ class LLMGateway(LLMProvider):
             self.last_provider = response.provider
             self.last_error = None
             self.last_fallback_used = False
+            self._unavailable_until = 0.0
             self.last_success_at = datetime.now(UTC)
             if budget is not None:
                 budget.record(response)
@@ -199,6 +211,7 @@ class LLMGateway(LLMProvider):
                 # useful, but it is not equivalent to a healthy primary path.
                 self.last_error = primary_failure
                 self.last_fallback_used = True
+                self._unavailable_until = 0.0
                 self.last_success_at = datetime.now(UTC)
                 if budget is not None:
                     budget.record(response)
@@ -223,6 +236,7 @@ class LLMGateway(LLMProvider):
         )
         self.last_provider = "unavailable"
         self.last_fallback_used = True
+        self._unavailable_until = time.monotonic() + 2.0
         self._record_metrics(
             self.last_response,
             started=started,
@@ -231,6 +245,26 @@ class LLMGateway(LLMProvider):
             error=self.last_error,
         )
         return self.last_response
+
+    def _unavailable_response(self, *, started: float) -> LLMResponse:
+        """Return a bounded outage response without making another request."""
+        response = LLMResponse(
+            content="TESS est temporairement indisponible : aucun fournisseur LLM n'a pu répondre.",
+            model="unavailable",
+            provider="unavailable",
+            fallback=True,
+        )
+        self.last_response = response
+        self.last_provider = "unavailable"
+        self.last_fallback_used = True
+        self._record_metrics(
+            response,
+            started=started,
+            status="cooldown",
+            fallback=True,
+            error=self.last_error,
+        )
+        return response
 
     async def stream(
         self,
