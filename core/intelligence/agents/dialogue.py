@@ -176,6 +176,10 @@ question à partir de available_now et action_state. Si aucun service vérifié
 n'est disponible, explique cette limite et précise qu'aucune action n'a été
 exécutée ; ne pose pas la question « quelle action souhaitez-vous ? ». Ne
 transforme pas une question de capacité en demande d'autorisation.
+Le champ capabilities contient le catalogue runtime vérifié des agents, outils
+et services. Utilise-le pour expliquer ce que TESS peut réellement faire dans
+ce contexte. Ne récite pas les identifiants internes et ne transforme jamais la
+présence d'un agent en preuve qu'une action externe est disponible.
 """
 
 
@@ -292,6 +296,7 @@ class DialogueLLMAgent:
                 },
                 "action_state": safety_outcome.get("execution_state") or {},
                 "available_now": available_now,
+                "capabilities": capabilities or {},
                 "recent_history": [
                     {"role": item.get("role", ""), "content": str(item.get("content", ""))[:300]}
                     for item in (history or [])[-2:]
