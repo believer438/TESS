@@ -224,6 +224,7 @@ class OrchestratorService:
                 )
             except Exception:
                 logger.exception("Lecture du dossier invité persisté indisponible")
+        case_lookup_requested = self._is_case_lookup_request(text)
         # Un dossier préparé en mode invité peut être réclamé après connexion
         # si le frontend conserve son session_id. Le transfert est strictement
         # borné à cette session, change le propriétaire avant toute reprise et
@@ -1297,6 +1298,15 @@ class OrchestratorService:
             if guest_mode:
                 self._guest_cases[guest_case_key] = saved_case
             data["case"] = saved_case.model_dump(mode="json")
+        case_for_reply = saved_case or pending_case
+        if case_lookup_requested and case_for_reply is not None:
+            reply = self._case_lookup_reply(case_for_reply)
+        elif saved_case is not None and saved_case.status in {
+            CaseStatus.DRAFT,
+            CaseStatus.NEEDS_INFORMATION,
+            CaseStatus.AWAITING_CONFIRMATION,
+        }:
+            reply = self._case_confirmation_reply(saved_case, reply)
         data["intelligence"] = intelligence
         reply = compact_user_reply(reply)
 
@@ -1560,6 +1570,51 @@ class OrchestratorService:
         return casual_or_identity or banking
 
     @staticmethod
+    def _is_case_lookup_request(text: str) -> bool:
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        return any(
+            marker in normalized
+            for marker in (
+                "où est mon dossier",
+                "ou est mon dossier",
+                "statut de mon dossier",
+                "état de mon dossier",
+                "etat de mon dossier",
+                "code du dossier",
+                "retrouver mon dossier",
+            )
+        )
+
+    @staticmethod
+    def _case_confirmation_reply(case: CaseRecord, answer: str) -> str:
+        """Expose the durable case reference without claiming external delivery."""
+        case_id = case.case_id
+        prefix = (
+            f"Dossier {case_id} enregistré dans TESS. "
+            "Il reste disponible pour être complété ; rien n’a été envoyé à un service externe."
+        )
+        return f"{prefix} {answer.strip()}".strip()
+
+    @staticmethod
+    def _case_lookup_reply(case: CaseRecord) -> str:
+        status_labels = {
+            CaseStatus.DRAFT: "en brouillon",
+            CaseStatus.NEEDS_INFORMATION: "en attente d’informations",
+            CaseStatus.AWAITING_CONFIRMATION: "en attente de confirmation",
+            CaseStatus.AUTHORIZED: "autorisé",
+            CaseStatus.RUNNING: "en cours",
+            CaseStatus.SUCCEEDED: "traité",
+            CaseStatus.FAILED: "échoué",
+            CaseStatus.UNAVAILABLE: "indisponible",
+            CaseStatus.CANCELLED: "annulé",
+        }
+        label = status_labels.get(case.status, str(case.status))
+        return (
+            f"Votre dossier {case.case_id} est {label}. "
+            "Il est conservé dans TESS ; aucun envoi externe n’est confirmé."
+        )
+
+    @staticmethod
     def _case_title(text: str) -> str:
         normalized = text.strip().replace("\n", " ")
         return (normalized[:120] or "Dossier TESS").capitalize()
@@ -1659,6 +1714,16 @@ class OrchestratorService:
             updates["danger_immediate"] = True
         elif re.search(r"\b(?:non|no)\s+(?:le\s+)?danger\s+n['’]?est\s+pas\s+(?:immédiat|immediat|immediate)\b|\b(?:non|no)\s+pas\s+(?:immédiat|immediat|immediate)\b", folded):
             updates["danger_immediate"] = False
+        elif re.search(
+            r"\b(?:je\s+suis\s+en\s+danger|en\s+danger|kidnap(?:pé|pee|e)?|enlev(?:é|ee|e)?|"
+            r"séquestr(?:é|ee|e)?|enferm(?:é|ee|e)?|retenu(?:e)?|besoin\s+d['’]?aide\s+urgente)\b",
+            folded,
+        ):
+            # Une déclaration explicite de danger est déjà un fait fourni par
+            # l'utilisateur : ne lui redemande pas mécaniquement si le danger
+            # est immédiat. Cela reste une déclaration, jamais une autorisation
+            # d'action externe.
+            updates["danger_immediate"] = True
 
         action_match = re.search(
             r"(?:seulement|juste)\s+(?:enregistrer|documenter)|"
