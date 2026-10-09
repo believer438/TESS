@@ -387,6 +387,18 @@ class TestIntentClassifierLLM:
         assert classified.metadata["danger_immediate_claimed"] is True
         assert "danger_immediate" not in classified.missing_information
 
+    async def test_safe_now_can_report_past_safety_event_without_immediate_danger_question(self) -> None:
+        classifier = IntentClassifierLLM(llm=HeuristicLLMProvider())
+
+        classified = await classifier.classify(
+            "Je suis en sécurité maintenant, aide-moi à signaler ce qui s'est passé."
+        )
+
+        assert classified.classified_domain == "safety"
+        assert classified.metadata["dialogue_state"] == "safety_intake"
+        assert classified.metadata["post_incident_report"] is True
+        assert "danger_immediate" not in classified.missing_information
+
     @pytest.mark.asyncio
     async def test_semantic_indirect_confinement_enters_safety_intake(self) -> None:
         class SemanticSafetyLLM:

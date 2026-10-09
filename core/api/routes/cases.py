@@ -1,6 +1,7 @@
 """Consultation des dossiers automatiquement préparés par TESS."""
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from core.api.dependencies import UserDep
 
@@ -12,6 +13,41 @@ def _orchestrator(request: Request):
     if service is None:
         raise HTTPException(status_code=503, detail="Gestionnaire de dossiers indisponible")
     return service
+
+
+class CaseEventRequest(BaseModel):
+    details: dict = {}
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+
+class CaseAssignRequest(BaseModel):
+    assignee: str = Field(min_length=1, max_length=128)
+    service: str | None = Field(default=None, max_length=256)
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+
+class CaseReasonRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000)
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+
+class CaseResolveRequest(BaseModel):
+    summary: str = Field(min_length=1, max_length=2000)
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+
+def _case_service(request: Request):
+    service = getattr(_orchestrator(request), "case_service", None)
+    if service is None:
+        raise HTTPException(status_code=503, detail="Gestionnaire de dossiers indisponible")
+    return service
+
+
+async def _mutate(request: Request, case_id: str, user_id: str, operation):
+    case = await operation(_case_service(request), case_id, user_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="Dossier introuvable")
+    return case
 
 
 @router.get("")
@@ -26,3 +62,70 @@ async def get_case(case_id: str, request: Request, user: UserDep) -> dict:
     if case is None:
         raise HTTPException(status_code=404, detail="Dossier introuvable")
     return case
+
+
+@router.post("/{case_id}/events")
+async def append_case_event(case_id: str, body: CaseEventRequest, request: Request, user: UserDep) -> dict:
+    return await _mutate(
+        request, case_id, user.user_id,
+        lambda service, cid, uid: service.append_event(
+            case_id=cid, user_id=uid, event_type="USER_UPDATE",
+            details=body.details, idempotency_key=body.idempotency_key,
+        ),
+    )
+
+
+@router.post("/{case_id}/assign")
+async def assign_case(case_id: str, body: CaseAssignRequest, request: Request, user: UserDep) -> dict:
+    return await _mutate(
+        request, case_id, user.user_id,
+        lambda service, cid, uid: service.assign(
+            case_id=cid, user_id=uid, assignee=body.assignee,
+            service=body.service, idempotency_key=body.idempotency_key,
+        ),
+    )
+
+
+@router.post("/{case_id}/escalate")
+async def escalate_case(case_id: str, body: CaseReasonRequest, request: Request, user: UserDep) -> dict:
+    return await _mutate(
+        request, case_id, user.user_id,
+        lambda service, cid, uid: service.escalate(
+            case_id=cid, user_id=uid, reason=body.reason,
+            idempotency_key=body.idempotency_key,
+        ),
+    )
+
+
+@router.post("/{case_id}/acknowledge")
+async def acknowledge_case(case_id: str, body: CaseEventRequest, request: Request, user: UserDep) -> dict:
+    channel = str(body.details.get("channel") or "in_app")
+    return await _mutate(
+        request, case_id, user.user_id,
+        lambda service, cid, uid: service.acknowledge(
+            case_id=cid, user_id=uid, channel=channel,
+            idempotency_key=body.idempotency_key,
+        ),
+    )
+
+
+@router.post("/{case_id}/resolve")
+async def resolve_case(case_id: str, body: CaseResolveRequest, request: Request, user: UserDep) -> dict:
+    return await _mutate(
+        request, case_id, user.user_id,
+        lambda service, cid, uid: service.resolve(
+            case_id=cid, user_id=uid, summary=body.summary,
+            idempotency_key=body.idempotency_key,
+        ),
+    )
+
+
+@router.post("/{case_id}/reopen")
+async def reopen_case(case_id: str, body: CaseReasonRequest, request: Request, user: UserDep) -> dict:
+    return await _mutate(
+        request, case_id, user.user_id,
+        lambda service, cid, uid: service.reopen(
+            case_id=cid, user_id=uid, reason=body.reason,
+            idempotency_key=body.idempotency_key,
+        ),
+    )

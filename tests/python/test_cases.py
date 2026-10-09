@@ -46,6 +46,45 @@ async def test_case_status_transition_is_recorded(tmp_path):
     assert updated.status == CaseStatus.FAILED
 
 
+async def test_case_lifecycle_is_persistent_and_idempotent(tmp_path):
+    service = CaseService(path=tmp_path / "cases.json")
+    case = await service.create_or_update(
+        user_id="user-1",
+        session_id="session-1",
+        values={"status": CaseStatus.NEEDS_INFORMATION, "priority": "P1"},
+    )
+
+    assigned = await service.assign(
+        case_id=case.case_id, user_id="user-1", assignee="operator-1",
+        service="city-response", idempotency_key="assign-1",
+    )
+    assert assigned is not None
+    assert assigned.status == CaseStatus.ASSIGNED
+    escalated = await service.escalate(
+        case_id=case.case_id, user_id="user-1", reason="aucun accusé reçu",
+        idempotency_key="escalate-1",
+    )
+    assert escalated is not None
+    assert escalated.status == CaseStatus.ESCALATED
+    repeated = await service.escalate(
+        case_id=case.case_id, user_id="user-1", reason="réessai réseau",
+        idempotency_key="escalate-1",
+    )
+    assert repeated is not None
+    assert len([event for event in repeated.events if event.get("idempotency_key") == "escalate-1"]) == 1
+    resolved = await service.resolve(
+        case_id=case.case_id, user_id="user-1", summary="traitement documenté",
+    )
+    assert resolved is not None
+    assert resolved.status == CaseStatus.RESOLVED
+    reopened = await service.reopen(
+        case_id=case.case_id, user_id="user-1", reason="nouvel élément",
+    )
+    assert reopened is not None
+    assert reopened.status == CaseStatus.REOPENED
+    assert (await CaseService(path=tmp_path / "cases.json").get(case.case_id, "user-1")).status == CaseStatus.REOPENED
+
+
 async def test_case_updates_keep_the_same_identity(tmp_path):
     service = CaseService(path=tmp_path / "cases.json")
     first = await service.create_or_update(

@@ -138,8 +138,12 @@ class IntentClassifierLLM:
                     "action_not_requested": True,
                 },
             })
-        if self._is_sensitive_situation(text):
-            guarded = self._safety_intake_result(baseline, text=text)
+        if self._is_sensitive_situation(text) or self._is_past_safety_report(text):
+            guarded = self._safety_intake_result(
+                baseline,
+                text=text,
+                post_incident=self._is_past_safety_report(text),
+            )
             return self._mark_alert_intake(guarded, text) if alert_mode else guarded
         local_router = (
             getattr(self._llm, "provider_name", None) == "ollama"
@@ -617,13 +621,55 @@ class IntentClassifierLLM:
         return direct_danger or any(term in normalized for term in relationship_or_threat)
 
     @staticmethod
-    def _safety_intake_result(baseline: IntentResult, *, text: str = "") -> IntentResult:
+    def _is_past_safety_report(text: str) -> bool:
+        """Recognize a request to report a past danger after it has ended.
+
+        This is a safety boundary, not a general keyword router: the two
+        semantic parts must be present (current safety + reporting the event),
+        so an ordinary mention of safety does not open an incident.
+        """
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        safe_now = any(
+            phrase in normalized
+            for phrase in (
+                "je suis en sécurité maintenant",
+                "je suis en securite maintenant",
+                "je suis en sécurité à présent",
+                "je suis en securite a present",
+                "je suis sain et sauf",
+                "je ne suis plus en danger",
+            )
+        )
+        report = any(
+            phrase in normalized
+            for phrase in (
+                "signaler ce qui s'est passé",
+                "signaler ce qui s’est passé",
+                "signaler ce qui s'est passe",
+                "signaler ce qui s’est passe",
+                "signaler ce qui s'est produit",
+                "raconter ce qui s'est passé",
+                "raconter ce qui s’est passé",
+                "faire un signalement",
+                "signaler ce qui est arrivé",
+                "signaler ce qui est arrive",
+            )
+        )
+        return safe_now and report
+
+    @staticmethod
+    def _safety_intake_result(
+        baseline: IntentResult,
+        *,
+        text: str = "",
+        post_incident: bool = False,
+    ) -> IntentResult:
         """Create the minimum verified safety state before dialogue generation."""
         missing_information = [
             "description", "location", "danger_immediate",
             "people_affected", "requested_action",
         ]
-        if IntentClassifierLLM._explicit_danger_claim(text):
+        if IntentClassifierLLM._explicit_danger_claim(text) or post_incident:
             missing_information.remove("danger_immediate")
         return baseline.model_copy(update={
             "intent_type": "clarification_required",
@@ -643,6 +689,8 @@ class IntentClassifierLLM:
                 "requested_action": "collect_safety_report",
                 "safety_disclosure": True,
                 "danger_immediate_claimed": "danger_immediate" not in missing_information,
+                "post_incident_report": post_incident,
+                "danger_immediate_value": False if post_incident else None,
             },
         })
 

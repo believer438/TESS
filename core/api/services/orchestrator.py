@@ -1782,6 +1782,13 @@ class OrchestratorService:
             updates["danger_immediate"] = True
             updates.setdefault("collected", {})
             updates["collected"]["danger_immediate_source"] = "semantic_user_report"
+        elif request_context.get("post_incident_report"):
+            # The user explicitly says the immediate danger has ended. Keep
+            # that fact in the operational case without turning it into a
+            # claim that any authority was contacted.
+            updates["danger_immediate"] = False
+            updates.setdefault("collected", {})
+            updates["collected"]["danger_immediate_source"] = "user_safe_now"
 
         action_match = re.search(
             r"(?:seulement|juste)\s+(?:enregistrer|documenter)|"
