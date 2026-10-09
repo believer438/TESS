@@ -130,8 +130,11 @@ class IntentClassifierLLM:
         # danger ». Cette distinction protège la question de capacité avant le
         # garde-fou safety_intake ci-dessous.
         hypothetical_safety_question = self._is_hypothetical_safety_question(text)
-        capability_question = self._is_capability_question(text)
         identity_question = self._is_identity_question(text)
+        # L'identité canonique est prioritaire sur l'inventaire runtime :
+        # « Qui es-tu ? » doit consulter les faits d'identité, pas répondre
+        # avec la liste des capacités disponibles.
+        capability_question = self._is_capability_question(text) and not identity_question
         action_clarification = (
             self._clarification_for_sensitive_action(text, baseline)
             if not model_backed else None
