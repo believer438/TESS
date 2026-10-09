@@ -202,6 +202,67 @@ async def test_local_capability_inventory_is_formulated_by_the_model() -> None:
 
 
 @pytest.mark.asyncio
+async def test_grounded_capability_question_uses_runtime_instead_of_generic_identity() -> None:
+    model = LocalCapabilityModel()
+    decision = await DialogueLLMAgent(model).decide(
+        "Si je vous dis que je suis en danger, vous pouvez faire quoi ?",
+        context={
+            "outcome": {
+                "capability_question": True,
+                "relevant_memory": [
+                    {
+                        "content": "Une capacité n'est réelle que si elle est enregistrée et accessible.",
+                        "metadata": {
+                            "knowledge_id": "tess.capability.claim_policy",
+                            "verification_status": "verified",
+                        },
+                    }
+                ],
+            }
+        },
+        capabilities={
+            "platform_capabilities": [
+                {
+                    "name": "Dossiers de suivi",
+                    "available_for_real_execution": True,
+                },
+                {
+                    "name": "Recherche de connaissances",
+                    "available_for_real_execution": True,
+                },
+            ],
+        },
+    )
+    assert decision is not None
+    assert "dossiers de suivi" in decision.answer.casefold()
+    assert "recherche de connaissances" in decision.answer.casefold()
+    assert "assistant conversationnel" not in decision.answer
+    assert model.messages == []
+
+
+@pytest.mark.asyncio
+async def test_grounded_capability_answer_does_not_bypass_real_safety_intake() -> None:
+    model = LocalCapabilityModel()
+    decision = await DialogueLLMAgent(model).decide(
+        "Je suis en danger.",
+        context={
+            "dialogue_state": "safety_intake",
+            "outcome": {
+                "capability_question": True,
+                "missing_information": ["location"],
+            },
+        },
+        capabilities={
+            "platform_capabilities": [
+                {"name": "Dossiers de suivi", "available_for_real_execution": True},
+            ],
+        },
+    )
+    assert decision is not None
+    assert decision.needs_clarification is True
+
+
+@pytest.mark.asyncio
 async def test_ordinary_external_dialogue_does_not_receive_full_capability_catalog() -> None:
     model = CatalogCaptureLLM()
     decision = await DialogueLLMAgent(model).decide(

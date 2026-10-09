@@ -265,6 +265,27 @@ class DialogueLLMAgent:
         outcome = context.get("outcome", {}) if isinstance(context, dict) else {}
         if not isinstance(outcome, dict):
             outcome = {}
+
+        # Une question sur l'identité ou les capacités ne doit jamais être
+        # abandonnée à une réponse générique du provider. Le modèle reste le
+        # formulateur principal, mais ce court chemin de secours est composé
+        # uniquement à partir des preuves RAG et du catalogue runtime déjà
+        # validés par l'orchestrateur. Il est donc indépendant de la qualité
+        # du petit modèle local ou d'une sortie cloud trop vague.
+        grounded_capability_answer = None
+        if context.get("dialogue_state") not in {"safety_intake", "alert_intake"}:
+            grounded_capability_answer = self._grounded_capability_answer(
+                text=text,
+                outcome=outcome,
+                capabilities=capabilities or {},
+            )
+        if grounded_capability_answer:
+            return DialogueDecision(
+                kind="ANSWER",
+                intent="capability_question",
+                needs_clarification=False,
+                answer=grounded_capability_answer,
+            )
         safety_intake = context.get("dialogue_state") in {"safety_intake", "alert_intake"}
         safety_outcome_for_route = outcome if isinstance(outcome, dict) else {}
         safety_case_for_route = (
@@ -890,6 +911,65 @@ class DialogueLLMAgent:
                 }
             allowed["outcome"] = compact_outcome
         return allowed
+
+    @staticmethod
+    def _grounded_capability_answer(
+        *,
+        text: str,
+        outcome: dict[str, Any],
+        capabilities: dict[str, Any],
+    ) -> str | None:
+        """Répondre aux questions d'identité/capacité depuis les preuves.
+
+        Ce n'est pas une seconde identité codée en dur : les faits viennent de
+        ``relevant_memory`` et les capacités actuelles du catalogue runtime.
+        Le formatage local sert uniquement de filet de sécurité quand un
+        provider produit la formule générique observée en production.
+        """
+        information_need = str(outcome.get("information_need") or "none").casefold()
+        if not outcome.get("capability_question") and information_need not in {"knowledge", "capability"}:
+            return None
+
+        evidence = outcome.get("relevant_memory")
+        evidence = evidence if isinstance(evidence, list) else []
+        verified = []
+        for item in evidence:
+            if not isinstance(item, dict):
+                continue
+            metadata = item.get("metadata")
+            metadata = metadata if isinstance(metadata, dict) else {}
+            status = str(metadata.get("verification_status") or "").casefold()
+            content = str(item.get("content") or "").strip()
+            if content and status in {"verified", "authoritative", "approved"}:
+                verified.append((str(metadata.get("knowledge_id") or ""), content))
+
+        available: list[str] = []
+        for section in ("platform_capabilities", "agents", "tools", "services"):
+            entries = capabilities.get(section)
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("available_for_real_execution") is not True:
+                    continue
+                label = str(entry.get("name") or entry.get("description") or "").strip()
+                if label and label not in available:
+                    available.append(label)
+
+        if verified:
+            # The retrieval gate already filtered these passages for semantic
+            # relevance and provenance. Do not reintroduce a second keyword
+            # router here: a new identity, architecture or policy wording can
+            # use the same grounded formatter.
+            grounded = " ".join(content for _, content in verified[:3])
+            if available:
+                return f"{grounded} Capacités actuellement disponibles : {', '.join(available[:4])}."
+            return grounded
+
+        if available:
+            return "TESS peut actuellement : " + "; ".join(available[:4]) + "."
+        return None
 
     @staticmethod
     def _looks_meta(answer: str) -> bool:
