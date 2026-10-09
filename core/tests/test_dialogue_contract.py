@@ -291,8 +291,12 @@ def test_grounded_capability_answer_exposes_public_capabilities_not_runtime_deta
                 {"name": "Dossiers de suivi", "available_for_real_execution": True},
                 {"name": "Recherche de connaissances", "available_for_real_execution": True},
             ],
-            "tools": [],
-            "services": [],
+            "agents": [
+                {"name": "SupportAgent", "available_for_real_execution": True},
+                {"name": "CityAgent", "available_for_real_execution": True},
+            ],
+            "tools": [{"name": "internal_tool", "available_for_real_execution": True}],
+            "services": [{"service_id": "internal_service", "available_for_real_execution": True}],
         },
     )
 
@@ -302,6 +306,8 @@ def test_grounded_capability_answer_exposes_public_capabilities_not_runtime_deta
     assert "Recherche de connaissances" in answer
     assert "Groq" not in answer
     assert "PgVector" not in answer
+    assert "SupportAgent" not in answer
+    assert "CityAgent" not in answer
     assert "aucun outil ou service externe vérifié" in answer.casefold()
 
 

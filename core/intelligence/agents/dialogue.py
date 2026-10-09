@@ -450,7 +450,7 @@ class DialogueLLMAgent:
             capability_payload = {
                 "message": text,
                 "self_knowledge": outcome.get("self_knowledge") or {},
-                "capabilities": capabilities or {},
+                "capabilities": self._public_capability_catalog(text, capabilities or {}),
                 "action_state": outcome.get("execution_state") or {},
                 # Une question de capacité peut aussi demander la définition
                 # documentaire de TESS. Les documents vérifiés sont alors
@@ -952,7 +952,15 @@ class DialogueLLMAgent:
                 verified.append((str(metadata.get("knowledge_id") or ""), content))
 
         available: list[str] = []
-        for section in ("platform_capabilities", "agents", "tools", "services"):
+        technical_question = DialogueLLMAgent._is_technical_capability_question(
+            " ".join(str(text).casefold().split())
+        )
+        public_sections = (
+            ("platform_capabilities", "agents", "tools", "services")
+            if technical_question
+            else ("platform_capabilities",)
+        )
+        for section in public_sections:
             entries = capabilities.get(section)
             if not isinstance(entries, list):
                 continue
@@ -967,7 +975,7 @@ class DialogueLLMAgent:
 
         if (information_need == "capability" or outcome.get("capability_question")) and (available or verified):
             if available:
-                external_available = any(
+                external_available = technical_question and any(
                     isinstance(capabilities.get(section), list)
                     and any(
                         isinstance(entry, dict)
@@ -1016,12 +1024,7 @@ class DialogueLLMAgent:
     ) -> list[dict[str, Any]]:
         """Keep internal runtime facts out of ordinary capability answers."""
         normalized = " ".join(str(text).casefold().split())
-        technical_markers = (
-            "provider", "fournisseur", "modèle", "modele", "version",
-            "runtime", "architecture", "base de données", "base de donnees",
-            "pgvector", "supabase", "registre", "technique",
-        )
-        if any(marker in normalized for marker in technical_markers):
+        if DialogueLLMAgent._is_technical_capability_question(normalized):
             return [item for item in evidence if isinstance(item, dict)]
         public: list[dict[str, Any]] = []
         for item in evidence:
@@ -1033,6 +1036,31 @@ class DialogueLLMAgent:
                 continue
             public.append(item)
         return public
+
+    @staticmethod
+    def _is_technical_capability_question(text: str) -> bool:
+        technical_markers = (
+            "provider", "fournisseur", "modèle", "modele", "version",
+            "runtime", "architecture", "base de données", "base de donnees",
+            "pgvector", "supabase", "registre", "technique",
+        )
+        return any(marker in text for marker in technical_markers)
+
+    @staticmethod
+    def _public_capability_catalog(
+        text: str,
+        capabilities: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Hide internal agent/tool identifiers from ordinary user dialogue."""
+        if DialogueLLMAgent._is_technical_capability_question(
+            " ".join(str(text).casefold().split())
+        ):
+            return capabilities
+        return {
+            key: value
+            for key, value in capabilities.items()
+            if key in {"platform_capabilities", "rules"}
+        }
 
     @staticmethod
     def _looks_meta(answer: str) -> bool:
