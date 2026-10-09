@@ -44,8 +44,17 @@ def compact_capability_catalog(
 ) -> dict[str, Any]:
     """Réduit le contexte LLM sans modifier les capacités réelles du runtime."""
     domain = (domain or "general").lower()
-    agents = list(catalog.get("agents", []))
-    tools = list(catalog.get("tools", []))
+    # Une description d'agent ou un stub de Phase 0 n'est pas une capacité
+    # utilisable. Le catalogue public destiné au LLM ne doit exposer que les
+    # capacités dont le runtime confirme l'exécution réelle.
+    agents = [
+        item for item in list(catalog.get("agents", []))
+        if isinstance(item, dict) and item.get("available_for_real_execution") is True
+    ]
+    tools = [
+        item for item in list(catalog.get("tools", []))
+        if isinstance(item, dict) and item.get("available_for_real_execution") is True
+    ]
     if query.strip():
         agents.sort(key=lambda item: _relevance_score(item, query, domain), reverse=True)
     if domain not in {"general", ""}:
@@ -84,6 +93,7 @@ def compact_capability_catalog(
         "services": [
             {key: item.get(key) for key in ("service_id", "connector_id", "status", "mode", "available_for_real_execution") if key in item}
             for item in list(catalog.get("services", []))[:8]
+            if isinstance(item, dict) and item.get("available_for_real_execution") is True
         ],
         "workflows": [str(item) for item in list(catalog.get("workflows", []))[:24]],
         "rules": catalog.get("rules", {}),
