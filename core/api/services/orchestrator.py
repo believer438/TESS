@@ -382,7 +382,9 @@ class OrchestratorService:
                 authorization=authorization,
             )
         )
-        case_lookup_requested = bool(result.intent.entities.get("case_lookup"))
+        case_lookup_requested = bool(result.intent.entities.get("case_lookup")) or (
+            pending_case is not None and self._is_case_lookup_fallback(text)
+        )
 
         self._session_contexts[user.session_id] = {
             "session_id": user.session_id,
@@ -1541,6 +1543,16 @@ class OrchestratorService:
             "Il reste disponible pour être complété ; rien n’a été envoyé à un service externe."
         )
         return f"{prefix} {answer.strip()}".strip()
+
+    @staticmethod
+    def _is_case_lookup_fallback(text: str) -> bool:
+        """Validate a read-only case reference when the model omits its marker."""
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        has_case_reference = bool(re.search(r"\b(?:dossier|case|signalement)\b", normalized))
+        has_read_request = bool(
+            re.search(r"\b(?:où|ou|quel|quelle|code|statut|état|etat|retrouver|voir)\b", normalized)
+        )
+        return has_case_reference and has_read_request
 
     @staticmethod
     def _case_lookup_reply(case: CaseRecord) -> str:

@@ -221,3 +221,9 @@ def test_explicit_danger_is_not_asked_again_as_a_question() -> None:
         request_context={},
     )
     assert updates["danger_immediate"] is True
+
+
+def test_case_lookup_fallback_is_read_only_and_narrow() -> None:
+    assert OrchestratorService._is_case_lookup_fallback("Ou est mon dossier ?")
+    assert OrchestratorService._is_case_lookup_fallback("Donne-moi le code du signalement")
+    assert not OrchestratorService._is_case_lookup_fallback("Je veux créer un dossier")
