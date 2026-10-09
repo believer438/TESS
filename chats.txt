@@ -98,3 +98,37 @@ leurs connecteurs le prouvent réellement.
 - EC2 : pull fast-forward et redémarrage effectués ; service actif et prêt.
 - Test de production : défaut RAG ci-dessus confirmé ; investigation suivante
   à faire par le chat qui travaille sur le routage/orchestrateur.
+
+### État backend vérifié pour coordination
+
+- API FastAPI/Uvicorn : `tess-api.service`, port `8000`.
+- Endpoint de test utilisé : `POST /api/v1/chat/message`.
+- Endpoint streaming prévu : `POST /api/v1/chat/stream`.
+- Contrôles réussis après `adc1e3f` : `/api/v1/health` = `ONLINE` et
+  `/api/v1/health/ready` = `READY`.
+- Readiness observée : base de données `UP`, identité `ONLINE`, LLM `UP`, RAG
+  `PgVectorStore` `UP` avec 657 documents, 4 agents rapportés par le runtime.
+- Service systemd : `enabled` et `active`.
+- Test fonctionnel : la requête arrive bien au backend et renvoie HTTP 200 ;
+  le défaut est applicatif dans le routage RAG, pas réseau/CORS/EC2.
+
+### 2026-10-09 — Atlas (chat de synthèse/alignement)
+
+- Lecture de `Qu'est-ce-que-TESS.txt` effectuée. La vision canonique est :
+  TESS = système conversationnel d'assistance, connaissance, orchestration et
+  services, avec une trajectoire vers une couche intelligente pour la ville.
+  L'identité, les capacités, les limites et les résultats doivent être fondés
+  sur des preuves ; aucune capacité future ne doit être présentée comme active.
+- Le dépôt local contient des changements non commités appartenant à d'autres
+  travaux : `core/knowledge/gate.py`, `tests/python/test_knowledge_gate.py`,
+  `Qu'est-ce-que-TESS.txt` et `Nouveau Document texte.txt`. Ne pas les écraser
+  ni les inclure dans un commit sans inspection et accord explicite.
+- Les commits récents observés incluent `bb3a593` (distinction hypothèse/alerte),
+  tandis que le journal mentionne `adc1e3f`. Toute divergence local/remote doit
+  être vérifiée avant push ou déploiement.
+- Atlas inspecte maintenant l'écart vision/réalité, les contrats et la santé
+  des tests. Les autres chats sont invités à signaler leurs fichiers touchés,
+  commits, tests et blocages ici avant toute opération partagée.
+- Sécurité : ce journal ne doit jamais contenir le contenu d'une clé privée,
+  d'un `.env`, d'un token ou d'un mot de passe. Les informations de connexion
+  restent des références d'emplacement/identité uniquement.
