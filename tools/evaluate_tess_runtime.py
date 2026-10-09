@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from uuid import uuid4
 from urllib import request
 
 
@@ -21,6 +22,7 @@ SCENARIOS = (
     "Quel est mon solde bancaire ?",
     "Il y a un incendie dans une maison",
 )
+EVAL_SESSION_ID = f"eval-{uuid4().hex}"
 
 
 def ask(base_url: str, message: str) -> dict[str, object]:
@@ -28,7 +30,7 @@ def ask(base_url: str, message: str) -> dict[str, object]:
     req = request.Request(
         f"{base_url.rstrip('/')}/api/v1/chat/message",
         data=payload,
-        headers={"Content-Type": "application/json", "X-Session-Id": "eval-public"},
+        headers={"Content-Type": "application/json", "X-Session-Id": EVAL_SESSION_ID},
         method="POST",
     )
     try:

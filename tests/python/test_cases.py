@@ -212,3 +212,10 @@ async def test_guest_case_survives_restart_and_can_be_claimed(tmp_path):
     assert claimed.user_id == "user-1"
     assert await restored.get_pending("guest_guest_session_1", "guest_session_1") is None
     assert (await restored.get_pending("user-1", "guest_session_1")).case_id == guest_case.case_id
+
+
+def test_explicit_topic_switch_does_not_inherit_safety_case() -> None:
+    assert OrchestratorService._is_explicit_topic_switch("Bonjour TESS")
+    assert OrchestratorService._is_explicit_topic_switch("Quel est mon solde bancaire ?")
+    assert OrchestratorService._is_explicit_topic_switch("Que peux-tu faire ?")
+    assert not OrchestratorService._is_explicit_topic_switch("Oui, il y a un danger immédiat")

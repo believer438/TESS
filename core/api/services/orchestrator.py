@@ -263,6 +263,12 @@ class OrchestratorService:
                 pending_case.case_id,
                 user.user_id,
             )
+        # Un dossier de sécurité reste disponible pour être repris, mais il ne
+        # doit pas capturer une nouvelle conversation indépendante. Sans cette
+        # frontière, une question bancaire ou une simple salutation était
+        # reformulée comme une réponse au dernier signalement.
+        if pending_case is not None and self._is_explicit_topic_switch(text):
+            pending_case = None
         effective_text = text
         if pending_case and pending_case.status == CaseStatus.NEEDS_INFORMATION:
             # Le nouveau message complète le même dossier; il ne crée pas une
@@ -1519,6 +1525,32 @@ class OrchestratorService:
             or "unavailable" in str(item.get("error", "")).casefold()
             for item in failed
         )
+
+    @staticmethod
+    def _is_explicit_topic_switch(text: str) -> bool:
+        """Return true for clear non-case turns that must not inherit safety."""
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        normalized = (
+            normalized.replace("’", "'")
+            .replace("ç", "c")
+            .replace("é", "e")
+            .replace("è", "e")
+            .replace("ê", "e")
+            .replace("à", "a")
+            .replace("ù", "u")
+        )
+        casual_or_identity = (
+            normalized.startswith(("bonjour", "salut", "coucou"))
+            or normalized in {"qui es-tu ?", "qui es-tu", "qui etes-vous ?", "qui etes-vous"}
+            or "que peux-tu faire" in normalized
+            or "qu'est-ce que tu peux faire" in normalized
+            or "tes capacites" in normalized
+        )
+        banking = any(
+            marker in normalized
+            for marker in ("solde", "compte bancaire", "virement bancaire", "ma banque")
+        )
+        return casual_or_identity or banking
 
     @staticmethod
     def _case_title(text: str) -> str:
