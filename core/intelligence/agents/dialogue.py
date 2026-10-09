@@ -824,6 +824,19 @@ class DialogueLLMAgent:
                     )
                     if key in self_knowledge
                 }
+            knowledge_gate = outcome.get("knowledge_gate")
+            if isinstance(knowledge_gate, dict):
+                compact_outcome["knowledge_gate"] = {
+                    key: knowledge_gate.get(key)
+                    for key in (
+                        "requires_grounding", "has_authoritative_evidence",
+                        "must_admit_unknown", "missing_topics", "evidence_ids",
+                    )
+                    if key in knowledge_gate
+                }
+            internal_resolution = outcome.get("internal_request_resolution")
+            if isinstance(internal_resolution, dict):
+                compact_outcome["internal_request_resolution"] = internal_resolution
             memory = outcome.get("relevant_memory")
             if isinstance(memory, list) and not safety_intake:
                 compact_outcome["relevant_memory"] = [

@@ -291,7 +291,11 @@ class OrchestratorService:
         # documentaire interne. Dans ce cas, le mode « léger » ne doit pas
         # court-circuiter la recherche PgVector/Supabase.
         grounding_requested = requires_grounding(text)
-        if (lightweight_dialogue or safety_follow_up) and not grounding_requested:
+        should_retrieve = getattr(self._orchestrator, "_should_retrieve_memory", None)
+        retrieval_requested = grounding_requested or (
+            bool(should_retrieve(text)) if callable(should_retrieve) else False
+        )
+        if (lightweight_dialogue or safety_follow_up) and not retrieval_requested:
             # The active safety case is the authoritative context for this
             # turn. Do not spend an embedding lookup or load unrelated memory
             # while the user is answering the case questions.
@@ -990,6 +994,17 @@ class OrchestratorService:
                         "outcome": {
                             "status": status,
                             "internal_request_resolution": internal_resolution,
+                            "relevant_memory": [
+                                *relevant_memory,
+                                *(
+                                    internal_resolution.get("requests", {})
+                                    .get("knowledge", {})
+                                    .get("evidence", [])
+                                    if isinstance(internal_resolution, dict)
+                                    else []
+                                ),
+                            ][:5],
+                            "knowledge_gate": knowledge_gate.as_context(),
                             "verified_results": {},
                             "execution_state": execution_state,
                             "missing_information": [],
