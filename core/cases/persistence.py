@@ -94,5 +94,57 @@ class PostgresCaseStore:
             payloads = result.scalars().all()
         return [CaseRecord.model_validate(payload) for payload in payloads]
 
+    async def list_for_operator(self, statuses: set[str]):
+        from core.cases.service import CaseRecord
+
+        if not statuses:
+            return []
+        placeholders = ", ".join(f":status_{index}" for index in range(len(statuses)))
+        params = {f"status_{index}": status for index, status in enumerate(sorted(statuses))}
+        async with self._db.session() as session:
+            result = await session.execute(
+                text(
+                    "SELECT payload FROM core.case_records "
+                    f"WHERE status IN ({placeholders}) ORDER BY updated_at DESC"
+                ),
+                params,
+            )
+            payloads = result.scalars().all()
+        return [CaseRecord.model_validate(payload) for payload in payloads]
+
+    async def find_by_dedupe(
+        self,
+        user_id: str,
+        dedupe_key: str,
+        session_id: str | None,
+        statuses: set[str],
+    ):
+        from core.cases.service import CaseRecord
+
+        if not statuses:
+            return None
+        placeholders = ", ".join(f":status_{index}" for index in range(len(statuses)))
+        params: dict[str, Any] = {
+            "user_id": user_id,
+            "dedupe_key": dedupe_key,
+        }
+        params.update({f"status_{index}": status for index, status in enumerate(sorted(statuses))})
+        session_clause = " AND session_id = :session_id" if session_id is not None else ""
+        if session_id is not None:
+            params["session_id"] = session_id
+        async with self._db.session() as session:
+            result = await session.execute(
+                text(
+                    "SELECT payload FROM core.case_records "
+                    "WHERE user_id = :user_id "
+                    "AND payload ->> 'dedupe_key' = :dedupe_key "
+                    f"AND status IN ({placeholders}){session_clause} "
+                    "ORDER BY updated_at DESC LIMIT 1"
+                ),
+                params,
+            )
+            payload = result.scalar_one_or_none()
+        return CaseRecord.model_validate(payload) if payload else None
+
 
 __all__ = ["PostgresCaseStore"]

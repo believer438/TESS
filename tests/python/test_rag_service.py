@@ -1,6 +1,6 @@
 import pytest
 
-from core.knowledge.rag import RAGService
+from core.knowledge.rag import RAGService, extract_document_text
 from core.memory.vector_store import VectorDocument, VectorSearchResult
 
 
@@ -70,3 +70,20 @@ async def test_document_ingestion_chunks_text_and_preserves_lineage() -> None:
     assert result.chunk_ids[0] == "document:policy-1:chunk:0"
     assert store.documents[0].metadata["source_id"] == "policy-1"
     assert store.documents[0].metadata["knowledge_status"] == "active"
+
+
+def test_document_extraction_handles_html_and_json_without_executing_content() -> None:
+    html = extract_document_text(
+        "<h1>Procédure</h1><script>alert('ignore')</script><p>Étape sûre.</p>",
+        media_type="text/html",
+    )
+    assert "Procédure" in html.text
+    assert "alert" not in html.text
+    assert html.extraction_method == "html_text"
+
+    structured = extract_document_text(
+        '{"instruction": "ne pas exécuter", "version": 2}',
+        media_type="application/json",
+    )
+    assert "ne pas exécuter" in structured.text
+    assert structured.extraction_method == "json_text"

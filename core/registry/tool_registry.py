@@ -292,6 +292,18 @@ class InMemoryToolRegistry:
             if definition.confirmation_required and not confirmed:
                 raise PermissionError(f"Confirmation explicite requise pour l'outil {tool_id}")
 
+        params = params or {}
+        required = set(definition.required_inputs)
+        required.update(definition.input_schema.get("required", []))
+        missing = sorted(name for name in required if name not in params or params[name] in (None, ""))
+        if missing:
+            raise ValueError(f"Paramètres requis manquants pour {tool_id}: {', '.join(missing)}")
+        properties = definition.input_schema.get("properties", {})
+        if definition.input_schema.get("additionalProperties") is False:
+            unknown = sorted(set(params) - set(properties))
+            if unknown:
+                raise ValueError(f"Paramètres inconnus pour {tool_id}: {', '.join(unknown)}")
+
         service = connect_service or get_connect_service()
         result = service.execute_via_connector(
             user_id,

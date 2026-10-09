@@ -36,7 +36,15 @@ class ContactChannel(BaseModel):
     address: str = Field(min_length=1, max_length=512)
     verified: bool = False
     available: bool = True
+    source: str | None = None
+    verified_at: datetime | None = None
+    expires_at: datetime | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def currently_verified(self) -> bool:
+        now = datetime.now(UTC)
+        return self.verified and self.available and (self.expires_at is None or self.expires_at > now)
 
 
 class ResponsibilityAssignment(BaseModel):
@@ -189,7 +197,7 @@ class EcosystemRegistry:
                 item.casefold() for item in organization.territory_ids
             }:
                 return False
-            return any(channel.available and channel.verified for channel in organization.channels)
+            return any(channel.currently_verified for channel in organization.channels)
 
         return [organization for organization in organizations if matches(organization)]
 
@@ -297,7 +305,7 @@ class EcosystemRegistry:
             organization
             for organization in organizations
             if organization.status in {ActorStatus.VERIFIED, ActorStatus.ACTIVE}
-            and any(channel.available and channel.verified for channel in organization.channels)
+            and any(channel.currently_verified for channel in organization.channels)
         ]
         return {
             "registry_available": True,
@@ -357,7 +365,7 @@ class EcosystemRegistry:
                 return False
             if territory and territory.lower() not in {x.lower() for x in actor.territories}:
                 return False
-            return any(channel.available and channel.verified for channel in actor.channels)
+            return any(channel.currently_verified for channel in actor.channels)
         return [actor for actor in actors if matches(actor)]
 
     async def ensure_service_gap(
@@ -408,7 +416,7 @@ class EcosystemRegistry:
         """Close open gaps when a verified organization becomes usable."""
         if organization.status not in {ActorStatus.VERIFIED, ActorStatus.ACTIVE}:
             return
-        if not any(channel.available and channel.verified for channel in organization.channels):
+        if not any(channel.currently_verified for channel in organization.channels):
             return
         gaps = await self.list_gaps(organization.tenant_id, ServiceGapStatus.OPEN.value)
         capabilities = {item.casefold() for item in organization.capabilities}

@@ -158,3 +158,9 @@ class ToolDefinition(BaseModel):
     # prérequis à l'exécution.
     keywords: list[str] = Field(default_factory=list)
     required_inputs: list[str] = Field(default_factory=list)
+    effects: list[str] = Field(default_factory=list)
+    error_codes: list[str] = Field(default_factory=list)
+    result_states: list[str] = Field(default_factory=list)
+    timeout_ms: int = Field(default=10000, ge=100, le=300000)
+    verification_required: bool = False
+    idempotency_supported: bool = False

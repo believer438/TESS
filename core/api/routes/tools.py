@@ -50,6 +50,12 @@ async def register_tool(
                 confirmation_required=body.confirmation_required,
                 input_schema=body.input_schema,
                 output_schema=body.output_schema,
+                effects=body.effects,
+                error_codes=body.error_codes,
+                result_states=body.result_states,
+                timeout_ms=body.timeout_ms,
+                verification_required=body.verification_required,
+                idempotency_supported=body.idempotency_supported,
             )
         )
     except ValueError as exc:

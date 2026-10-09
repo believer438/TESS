@@ -41,6 +41,7 @@ class CaseRecord(BaseModel):
     session_id: str
     type: str = "incident"
     domain: str = "general"
+    category: str | None = None
     priority: str = "P2"
     title: str | None = None
     document_type: str = "incident_report"
@@ -70,6 +71,12 @@ class CaseRecord(BaseModel):
     assigned_to: str | None = None
     assigned_service: str | None = None
     resolution_summary: str | None = None
+    resolution_conditions: list[str] = Field(default_factory=list)
+    resolution_verified: bool = False
+    dedupe_key: str | None = None
+    source_message_ids: list[str] = Field(default_factory=list)
+    attempted_actions: list[dict[str, Any]] = Field(default_factory=list)
+    notifications: list[dict[str, Any]] = Field(default_factory=list)
     intended_recipients: list[str] = Field(default_factory=list)
     collected: dict[str, Any] = Field(default_factory=dict)
     events: list[dict[str, Any]] = Field(default_factory=list)
@@ -155,6 +162,11 @@ class CaseService:
         event: dict[str, Any] | None = None,
     ) -> CaseRecord:
         now = datetime.now(UTC)
+        if existing is None and values.get("dedupe_key"):
+            existing = await self.find_by_dedupe(
+                user_id=user_id,
+                dedupe_key=str(values["dedupe_key"]),
+            )
         base = existing.model_dump(mode="python") if existing else {
             "case_id": f"case_{uuid4().hex[:12]}",
             "user_id": user_id,
@@ -174,6 +186,44 @@ class CaseService:
         if event:
             base.setdefault("events", []).append({"at": now.isoformat(), **event})
         return await self.upsert(CaseRecord.model_validate(base))
+
+    async def find_by_dedupe(
+        self,
+        *,
+        user_id: str,
+        dedupe_key: str,
+        session_id: str | None = None,
+    ) -> CaseRecord | None:
+        """Find an unresolved incident with an explicit caller-provided key."""
+        if not dedupe_key.strip():
+            return None
+        open_statuses = {
+            CaseStatus.DRAFT.value,
+            CaseStatus.NEEDS_INFORMATION.value,
+            CaseStatus.AWAITING_CONFIRMATION.value,
+            CaseStatus.ASSIGNED.value,
+            CaseStatus.ESCALATED.value,
+            CaseStatus.REOPENED.value,
+            CaseStatus.RUNNING.value,
+            CaseStatus.UNAVAILABLE.value,
+            CaseStatus.FAILED.value,
+        }
+        async with self._lock:
+            if self.store is not None:
+                method = getattr(self.store, "find_by_dedupe", None)
+                if callable(method):
+                    return await method(user_id, dedupe_key, session_id, open_statuses)
+                return None
+            matches = [
+                self._parse(value)
+                for value in self._records.values()
+                if value.get("user_id") == user_id
+                and value.get("dedupe_key") == dedupe_key
+                and value.get("status") in open_statuses
+                and (session_id is None or value.get("session_id") == session_id)
+            ]
+            valid = [item for item in matches if item is not None]
+            return max(valid, key=lambda item: item.updated_at) if valid else None
 
     async def get(self, case_id: str, user_id: str) -> CaseRecord | None:
         async with self._lock:
@@ -197,6 +247,34 @@ class CaseService:
                 if item is not None
             ]
             return sorted(records, key=lambda item: item.updated_at, reverse=True)
+
+    async def list_for_operator(self, *, statuses: set[CaseStatus] | None = None) -> list[CaseRecord]:
+        """Return the operational queue; caller must enforce operator policy."""
+        wanted = statuses or {
+            CaseStatus.DRAFT,
+            CaseStatus.NEEDS_INFORMATION,
+            CaseStatus.AWAITING_CONFIRMATION,
+            CaseStatus.ASSIGNED,
+            CaseStatus.ESCALATED,
+            CaseStatus.REOPENED,
+            CaseStatus.RUNNING,
+            CaseStatus.UNAVAILABLE,
+            CaseStatus.FAILED,
+        }
+        async with self._lock:
+            if self.store is not None:
+                method = getattr(self.store, "list_for_operator", None)
+                if callable(method):
+                    return await method({status.value for status in wanted})
+                return []
+            records = [
+                item
+                for value in self._records.values()
+                if value.get("status") in {status.value for status in wanted}
+                for item in [self._parse(value)]
+                if item is not None
+            ]
+            return sorted(records, key=lambda item: (item.priority, item.updated_at), reverse=False)
 
     async def append_event(
         self,
@@ -283,13 +361,17 @@ class CaseService:
         case_id: str,
         user_id: str,
         summary: str,
+        verified: bool = False,
         idempotency_key: str | None = None,
     ) -> CaseRecord | None:
         case = await self.get(case_id, user_id)
         if case is None:
             return None
+        if case.resolution_conditions and not verified:
+            raise ValueError("Les conditions de résolution doivent être vérifiées")
         case.status = CaseStatus.RESOLVED
         case.resolution_summary = summary
+        case.resolution_verified = verified or not case.resolution_conditions
         return await self._save_lifecycle_event(case, "RESOLVED", {"summary": summary}, idempotency_key)
 
     async def reopen(

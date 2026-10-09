@@ -129,8 +129,8 @@ class CoordinationService:
                 actor_id=actor.actor_id,
                 display_name=actor.display_name,
                 capability=capability,
-                channels=[channel.channel for channel in actor.channels if channel.verified and channel.available],
-                channel_addresses={channel.channel: channel.address for channel in actor.channels if channel.verified and channel.available},
+                channels=[channel.channel for channel in actor.channels if channel.currently_verified],
+                channel_addresses={channel.channel: channel.address for channel in actor.channels if channel.currently_verified},
             )
             for actor in actors
         ]

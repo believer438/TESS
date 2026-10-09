@@ -579,6 +579,21 @@ class IntentClassifierLLM:
             "retenu", "retenue",
             "retient", "retiennent", "contre mon gré", "contre mon gre",
             "ne peux pas parler", "on me surveille", "surveille",
+            # Acute medical incidents and serious accidents.
+            "crise cardiaque", "arrêt cardiaque", "arret cardiaque",
+            "ne respire plus", "ne respire pas", "perd connaissance",
+            "inconscient", "inconsciente", "saigne beaucoup", "hémorragie",
+            "hemorragie", "blessure grave", "accident grave", "écrasé",
+            "ecrase", "effondrement", "enseveli", "noyade",
+            # Missing persons and collective/urban danger.
+            "a disparu", "disparu", "disparue", "porté disparu", "porte disparu",
+            "on ne retrouve plus", "introuvable", "glissement de terrain",
+            "inondation", "pont s'est effondré", "pont s’est effondré",
+            # Digital and financial compromise.
+            "compte piraté", "compte pirate", "téléphone piraté", "telephone pirate",
+            "carte bancaire volée", "carte bancaire volee", "fraude bancaire",
+            "virement frauduleux", "rançongiciel", "ransomware", "extorsion",
+            "volé mon compte", "vole mon compte", "voler mon compte",
         )
         relationship_or_threat = (
             "mari", "conjoint", "femme", "homme chez moi", "chez moi",
@@ -617,8 +632,37 @@ class IntentClassifierLLM:
             or "contre mon gre" in normalized
             or "ne peux pas parler" in normalized
             or "surveille" in normalized
+            or "crise cardiaque" in normalized
+            or "arrêt cardiaque" in normalized
+            or "arret cardiaque" in normalized
+            or "ne respire" in normalized
+            or "perd connaissance" in normalized
+            or "inconscient" in normalized
+            or "accident grave" in normalized
+            or "effondrement" in normalized
+            or "enseveli" in normalized
+            or "noyade" in normalized
+            or "a disparu" in normalized
+            or "disparu" in normalized
+            or "disparue" in normalized
+            or "compte piraté" in normalized
+            or "compte pirate" in normalized
+            or "fraude bancaire" in normalized
+            or "virement frauduleux" in normalized
+            or "ransomware" in normalized
+            or "volé mon compte" in normalized
+            or "vole mon compte" in normalized
+            or "voler mon compte" in normalized
         )
-        return direct_danger or any(term in normalized for term in relationship_or_threat)
+        return direct_danger or any(term in normalized for term in relationship_or_threat) or any(
+            term in normalized
+            for term in (
+                "a disparu", "disparu", "disparue", "porté disparu", "porte disparu",
+                "compte piraté", "compte pirate", "fraude bancaire", "ransomware",
+                "carte bancaire volée", "carte bancaire volee",
+                "volé mon compte", "vole mon compte", "voler mon compte",
+            )
+        )
 
     @staticmethod
     def _is_past_safety_report(text: str) -> bool:
@@ -634,6 +678,8 @@ class IntentClassifierLLM:
             for phrase in (
                 "je suis en sécurité maintenant",
                 "je suis en securite maintenant",
+                "en sécurité maintenant",
+                "en securite maintenant",
                 "je suis en sécurité à présent",
                 "je suis en securite a present",
                 "je suis sain et sauf",
@@ -645,6 +691,8 @@ class IntentClassifierLLM:
             for phrase in (
                 "signaler ce qui s'est passé",
                 "signaler ce qui s’est passé",
+                "signaler ce qui s est passé",
+                "signaler ce qui s est passe",
                 "signaler ce qui s'est passe",
                 "signaler ce qui s’est passe",
                 "signaler ce qui s'est produit",
@@ -701,7 +749,9 @@ class IntentClassifierLLM:
         return bool(re.search(
             r"je\s+suis\s+en\s+danger|en\s+danger|kidnap\w*|enlev\w*|"
             r"séquestr\w*|sequestr\w*|enferm\w*|reten\w*|contre\s+mon\s+gr[eé]|"
-            r"ne\s+peux\s+pas\s+parler|surveill\w*",
+            r"ne\s+peux\s+pas\s+parler|surveill\w*|crise\s+cardiaque|"
+            r"arr[eê]t\s+cardiaque|ne\s+respire|perd\s+connaissance|"
+            r"inconscient\w*|accident\s+grave|effondrement|enseveli|noyade",
             normalized,
         ))
 

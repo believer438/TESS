@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+from io import BytesIO
 import re
 from typing import Any
 
@@ -32,6 +34,52 @@ class IngestedDocument:
     document_id: str
     chunk_ids: tuple[str, ...]
     chunk_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractedDocument:
+    """Text extrait sans interprétation ni instruction exécutable."""
+
+    text: str
+    media_type: str
+    extraction_method: str
+
+
+def extract_document_text(
+    content: str | bytes,
+    *,
+    media_type: str | None = None,
+    filename: str | None = None,
+) -> ExtractedDocument:
+    """Extract supported document text before provider-independent chunking."""
+    resolved_type = (media_type or "").split(";", 1)[0].casefold().strip()
+    suffix = (filename or "").casefold().rsplit(".", 1)[-1] if filename and "." in filename else ""
+    if not resolved_type:
+        resolved_type = {"html": "text/html", "htm": "text/html", "json": "application/json", "pdf": "application/pdf"}.get(suffix, "text/plain")
+    if resolved_type == "application/pdf":
+        try:
+            from pypdf import PdfReader  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise RuntimeError("Extraction PDF indisponible: installez pypdf") from exc
+        reader = PdfReader(BytesIO(content if isinstance(content, bytes) else content.encode()))
+        return ExtractedDocument(
+            text="\n".join(page.extract_text() or "" for page in reader.pages),
+            media_type=resolved_type,
+            extraction_method="pypdf",
+        )
+    text = content.decode("utf-8", errors="replace") if isinstance(content, bytes) else str(content)
+    if resolved_type in {"text/html", "application/xhtml+xml"}:
+        text = re.sub(r"<script\b[^>]*>.*?</script>", " ", text, flags=re.IGNORECASE | re.DOTALL)
+        text = re.sub(r"<style\b[^>]*>.*?</style>", " ", text, flags=re.IGNORECASE | re.DOTALL)
+        text = re.sub(r"<[^>]+>", " ", text)
+        return ExtractedDocument(text=text, media_type=resolved_type, extraction_method="html_text")
+    if resolved_type == "application/json":
+        try:
+            text = json.dumps(json.loads(text), ensure_ascii=False, indent=2)
+        except json.JSONDecodeError:
+            pass
+        return ExtractedDocument(text=text, media_type=resolved_type, extraction_method="json_text")
+    return ExtractedDocument(text=text, media_type=resolved_type, extraction_method="plain_text")
 
 
 def chunk_document_text(
@@ -97,10 +145,13 @@ class RAGService:
         *,
         tenant_id: str,
         document_id: str,
-        content: str,
+        content: str | bytes,
         source_type: str,
         citation: str,
         metadata: dict[str, Any] | None = None,
+        media_type: str | None = None,
+        filename: str | None = None,
+        version: int = 1,
         max_chars: int = 1400,
         overlap_chars: int = 160,
     ) -> IngestedDocument:
@@ -115,8 +166,9 @@ class RAGService:
             raise ValueError("tenant_id requis pour l'ingestion")
         if not document_id.strip():
             raise ValueError("document_id requis pour l'ingestion")
+        extracted = extract_document_text(content, media_type=media_type, filename=filename)
         chunks = chunk_document_text(
-            content,
+            extracted.text,
             max_chars=max_chars,
             overlap_chars=overlap_chars,
         )
@@ -124,7 +176,8 @@ class RAGService:
         reserved_metadata = {
             "source_id", "document_id", "source_type", "citation",
             "knowledge_status", "chunk_index", "chunk_count",
-            "char_start", "char_end",
+            "char_start", "char_end", "document_version",
+            "extraction_method", "media_type",
         }
         extra_metadata = {
             key: value
@@ -138,7 +191,13 @@ class RAGService:
             "source_type": source_type,
             "citation": citation,
             "knowledge_status": "active",
+            "document_version": version,
+            "extraction_method": extracted.extraction_method,
+            "media_type": extracted.media_type,
         }
+        delete_document = getattr(self.store, "delete_document", None)
+        if callable(delete_document):
+            await delete_document(document_id, namespace=f"tenant:{tenant_id}")
         for index, (chunk, start, end) in enumerate(chunks):
             chunk_id = f"document:{document_id}:chunk:{index}"
             chunk_ids.append(
@@ -197,11 +256,12 @@ class RAGService:
         )
 
     async def retrieve(self, *, tenant_id: str, query: str, top_k: int = 5) -> list[KnowledgeChunk]:
+        search_k = max(top_k * 4, top_k)
         tenant_results = await self.store.search(
-            query, namespace=f"tenant:{tenant_id}", top_k=top_k, min_score=0.05
+            query, namespace=f"tenant:{tenant_id}", top_k=search_k, min_score=0.05
         )
         public_results = await self.store.search(
-            query, namespace="knowledge:public", top_k=top_k, min_score=0.05
+            query, namespace="knowledge:public", top_k=search_k, min_score=0.05
         )
         results = sorted(
             [
@@ -209,7 +269,7 @@ class RAGService:
                 for result in [*tenant_results, *public_results]
                 if result.document.metadata.get("knowledge_status", "active") == "active"
             ],
-            key=lambda result: result.score,
+            key=lambda result: _hybrid_score(query, result),
             reverse=True,
         )[:top_k]
         canonical_ids = {
@@ -267,8 +327,16 @@ class RAGService:
                     for result, _ in priority_winners:
                         result.document.metadata["conflict_status"] = "disputed"
             results = reconciled[:top_k]
-        return [KnowledgeChunk(content=result.document.content, source_id=str(result.document.metadata.get("source_id", result.document.id)), source_type=str(result.document.metadata.get("source_type", "unknown")), citation=str(result.document.metadata.get("citation", "")), metadata={**result.document.metadata, "score": result.score}) for result in results]
+        return [KnowledgeChunk(content=result.document.content, source_id=str(result.document.metadata.get("source_id", result.document.id)), source_type=str(result.document.metadata.get("source_type", "unknown")), citation=str(result.document.metadata.get("citation", "")), metadata={**result.document.metadata, "score": _hybrid_score(query, result)}) for result in results]
 
     async def grounded_context(self, *, tenant_id: str, query: str, top_k: int = 5) -> dict[str, Any]:
         chunks = await self.retrieve(tenant_id=tenant_id, query=query, top_k=top_k)
         return {"context": "\n\n".join(chunk.content for chunk in chunks), "citations": [chunk.citation for chunk in chunks], "sources": [chunk.source_id for chunk in chunks]}
+
+
+def _hybrid_score(query: str, result: VectorSearchResult) -> float:
+    """Blend semantic similarity with bounded lexical overlap."""
+    query_terms = set(re.findall(r"[\wÀ-ÿ]{3,}", query.casefold()))
+    content_terms = set(re.findall(r"[\wÀ-ÿ]{3,}", result.document.content.casefold()))
+    lexical = len(query_terms & content_terms) / max(1, len(query_terms))
+    return min(1.0, max(0.0, 0.75 * result.score + 0.25 * lexical))

@@ -154,6 +154,12 @@ def tool_definition_to_schema(tool: ToolDefinition) -> ToolDefinitionSchema:
         risk_level=core_risk_to_api(tool.risk_level),
         confirmation_required=tool.confirmation_required,
         agent_ids=list(tool.agent_ids),
+        effects=list(tool.effects),
+        error_codes=list(tool.error_codes),
+        result_states=list(tool.result_states),
+        timeout_ms=tool.timeout_ms,
+        verification_required=tool.verification_required,
+        idempotency_supported=tool.idempotency_supported,
     )
 
 

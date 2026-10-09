@@ -115,6 +115,18 @@ class InMemoryVectorStore(VectorStore):
             return True
         return False
 
+    async def delete_document(self, document_id: str, *, namespace: str | None = None) -> int:
+        """Delete all versioned chunks belonging to one source document."""
+        ids = [
+            item_id
+            for item_id, stored in self._items.items()
+            if stored.document.metadata.get("document_id") == document_id
+            and (namespace is None or stored.document.namespace == namespace)
+        ]
+        for item_id in ids:
+            self._items.pop(item_id, None)
+        return len(ids)
+
     async def count(self, namespace: str | None = None) -> int:
         if namespace is None:
             return len(self._items)
@@ -265,6 +277,20 @@ class PgVectorStore(VectorStore):
                 {"id": document_id},
             )
         return result.rowcount > 0
+
+    async def delete_document(self, document_id: str, *, namespace: str | None = None) -> int:
+        await self._ensure_ready()
+        clauses = ["metadata ->> 'document_id' = :document_id"]
+        params: dict[str, Any] = {"document_id": document_id}
+        if namespace is not None:
+            clauses.append("namespace = :namespace")
+            params["namespace"] = namespace
+        async with db_manager.session() as session:
+            result = await session.execute(
+                text(f"DELETE FROM {self._table} WHERE {' AND '.join(clauses)}"),
+                params,
+            )
+        return int(result.rowcount or 0)
 
     async def count(self, namespace: str | None = None) -> int:
         await self._ensure_ready()

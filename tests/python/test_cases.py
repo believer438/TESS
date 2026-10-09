@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+import pytest
+
 from core.cases import CaseRecord, CaseService, CaseStatus
 from core.api.services.orchestrator import OrchestratorService
 
@@ -83,6 +85,40 @@ async def test_case_lifecycle_is_persistent_and_idempotent(tmp_path):
     assert reopened is not None
     assert reopened.status == CaseStatus.REOPENED
     assert (await CaseService(path=tmp_path / "cases.json").get(case.case_id, "user-1")).status == CaseStatus.REOPENED
+
+
+async def test_case_dedupe_key_reuses_only_same_open_incident(tmp_path):
+    service = CaseService(path=tmp_path / "cases.json")
+    first = await service.create_or_update(
+        user_id="user-1", session_id="session-1",
+        values={"dedupe_key": "incident:fire:place-1", "status": CaseStatus.NEEDS_INFORMATION},
+    )
+    repeated = await service.create_or_update(
+        user_id="user-1", session_id="session-2",
+        values={"dedupe_key": "incident:fire:place-1", "description": "même feu"},
+    )
+    assert repeated.case_id == first.case_id
+    other_user = await service.create_or_update(
+        user_id="user-2", session_id="session-2",
+        values={"dedupe_key": "incident:fire:place-1"},
+    )
+    assert other_user.case_id != first.case_id
+
+
+async def test_case_resolution_requires_conditions_to_be_verified(tmp_path):
+    service = CaseService(path=tmp_path / "cases.json")
+    case = await service.create_or_update(
+        user_id="user-1", session_id="session-1",
+        values={"resolution_conditions": ["accuse reçu"]},
+    )
+    with pytest.raises(ValueError, match="conditions"):
+        await service.resolve(case_id=case.case_id, user_id="user-1", summary="terminé")
+    resolved = await service.resolve(
+        case_id=case.case_id, user_id="user-1", summary="terminé", verified=True,
+    )
+    assert resolved is not None
+    assert resolved.status == CaseStatus.RESOLVED
+    assert resolved.resolution_verified is True
 
 
 async def test_case_updates_keep_the_same_identity(tmp_path):

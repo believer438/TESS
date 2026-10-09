@@ -189,6 +189,12 @@ class ToolDefinitionSchema(BaseModel):
     risk_level: RiskLevel
     confirmation_required: bool = False
     agent_ids: list[str] = Field(default_factory=list)
+    effects: list[str] = Field(default_factory=list)
+    error_codes: list[str] = Field(default_factory=list)
+    result_states: list[str] = Field(default_factory=list)
+    timeout_ms: int = 10000
+    verification_required: bool = False
+    idempotency_supported: bool = False
 
 
 class ToolRegistrationRequest(BaseModel):
@@ -203,6 +209,12 @@ class ToolRegistrationRequest(BaseModel):
     confirmation_required: bool = False
     input_schema: dict[str, Any] = Field(default_factory=dict)
     output_schema: dict[str, Any] = Field(default_factory=dict)
+    effects: list[str] = Field(default_factory=list, max_length=32)
+    error_codes: list[str] = Field(default_factory=list, max_length=32)
+    result_states: list[str] = Field(default_factory=list, max_length=32)
+    timeout_ms: int = Field(default=10000, ge=100, le=300000)
+    verification_required: bool = False
+    idempotency_supported: bool = False
 
 
 class ToolInvokeRequest(BaseModel):

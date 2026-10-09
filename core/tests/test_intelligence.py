@@ -399,6 +399,21 @@ class TestIntentClassifierLLM:
         assert classified.metadata["post_incident_report"] is True
         assert "danger_immediate" not in classified.missing_information
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Je fais une crise cardiaque",
+            "Mon frère a disparu",
+            "On m'a volé mon compte bancaire",
+            "Il y a un accident grave",
+        ],
+    )
+    async def test_critical_incident_categories_use_safety_intake_in_degraded_mode(self, text: str) -> None:
+        classified = await IntentClassifierLLM(llm=HeuristicLLMProvider()).classify(text)
+
+        assert classified.classified_domain == "safety"
+        assert classified.metadata["dialogue_state"] == "safety_intake"
+
     @pytest.mark.asyncio
     async def test_semantic_indirect_confinement_enters_safety_intake(self) -> None:
         class SemanticSafetyLLM:

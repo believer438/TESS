@@ -33,6 +33,7 @@ class CaseReasonRequest(BaseModel):
 
 class CaseResolveRequest(BaseModel):
     summary: str = Field(min_length=1, max_length=2000)
+    verified: bool = False
     idempotency_key: str | None = Field(default=None, max_length=128)
 
 
@@ -43,8 +44,24 @@ def _case_service(request: Request):
     return service
 
 
+def _require_operator(user) -> None:
+    allowed = (
+        "admin" in user.roles
+        or "operator" in user.roles
+        or "emergency_operator" in user.roles
+        or "case:operate" in user.permissions
+        or "admin:*" in user.permissions
+        or "*" in user.permissions
+    )
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Permission case:operate requise")
+
+
 async def _mutate(request: Request, case_id: str, user_id: str, operation):
-    case = await operation(_case_service(request), case_id, user_id)
+    try:
+        case = await operation(_case_service(request), case_id, user_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if case is None:
         raise HTTPException(status_code=404, detail="Dossier introuvable")
     return case
@@ -54,6 +71,29 @@ async def _mutate(request: Request, case_id: str, user_id: str, operation):
 async def list_cases(request: Request, user: UserDep) -> list[dict]:
     """Liste les dossiers de l'utilisateur courant, jamais ceux d'un tiers."""
     return await _orchestrator(request).list_cases(user.user_id)
+
+
+@router.get("/operations/queue")
+async def operations_queue(request: Request, user: UserDep) -> dict:
+    """Queue opérateur : aucun dossier d'un tiers n'est exposé aux usagers."""
+    _require_operator(user)
+    cases = await _case_service(request).list_for_operator()
+    payload = [case.model_dump(mode="json") for case in cases]
+    return {
+        "cases": payload,
+        "open_count": len(payload),
+        "escalated_count": sum(case["status"] == "ESCALATED" for case in payload),
+        "failed_or_unavailable_count": sum(
+            case["status"] in {"FAILED", "UNAVAILABLE"} for case in payload
+        ),
+        "unacknowledged_alert_count": sum(
+            any(
+                communication.get("status") in {"PREPARED", "SENT", "DELIVERED"}
+                for communication in case.get("communications", [])
+            )
+            for case in payload
+        ),
+    }
 
 
 @router.get("/{case_id}")
@@ -114,7 +154,7 @@ async def resolve_case(case_id: str, body: CaseResolveRequest, request: Request,
     return await _mutate(
         request, case_id, user.user_id,
         lambda service, cid, uid: service.resolve(
-            case_id=cid, user_id=uid, summary=body.summary,
+            case_id=cid, user_id=uid, summary=body.summary, verified=body.verified,
             idempotency_key=body.idempotency_key,
         ),
     )
