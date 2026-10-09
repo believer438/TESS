@@ -113,7 +113,7 @@ def build_self_knowledge(
 
     capabilities: list[dict[str, Any]] = []
     if expose_capabilities:
-        for section in ("agents", "tools", "workflows"):
+        for section in ("platform_capabilities", "agents", "tools", "workflows"):
             items = catalog.get(section)
             if not isinstance(items, list):
                 continue

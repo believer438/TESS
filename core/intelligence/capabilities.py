@@ -82,6 +82,18 @@ def compact_capability_catalog(
     if query.strip():
         tools.sort(key=lambda item: _relevance_score(item, query, domain), reverse=True)
     return {
+        "platform_capabilities": [
+            {
+                key: item.get(key)
+                for key in (
+                    "id", "name", "description", "status",
+                    "available_for_real_execution",
+                )
+                if item.get(key) not in (None, "", [])
+            }
+            for item in list(catalog.get("platform_capabilities", []))[:12]
+            if isinstance(item, dict) and item.get("available_for_real_execution") is True
+        ],
         "agents": [
             {key: item.get(key) for key in ("id", "name", "description", "domains", "capabilities", "tools", "permissions", "risk_level", "status", "available_for_real_execution") if key in item}
             for item in agents
@@ -161,6 +173,7 @@ def build_capability_catalog(
     tool_registry: Any | None = None,
     connect_service: Any | None = None,
     user_id: str | None = None,
+    platform_capabilities: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Construit un catalogue JSON-safe et sans secrets pour une requête."""
     agents: list[dict[str, Any]] = []
@@ -238,6 +251,10 @@ def build_capability_catalog(
             )
 
     return {
+        "platform_capabilities": [
+            item for item in (platform_capabilities or [])
+            if isinstance(item, dict)
+        ],
         "agents": agents,
         "tools": tools,
         "services": services,

@@ -797,6 +797,29 @@ class OrchestratorService:
                 tool_registry=self._orchestrator.tool_registry,
                 connect_service=self._connect_service,
                 user_id=user.user_id,
+                platform_capabilities=[
+                    {
+                        "id": "conversation",
+                        "name": "Conversation TESS",
+                        "description": "Répondre à l'utilisateur avec le fournisseur LLM runtime.",
+                        "status": "ONLINE" if llm_cognition_enabled else "UNAVAILABLE",
+                        "available_for_real_execution": llm_cognition_enabled,
+                    },
+                    {
+                        "id": "case_tracking",
+                        "name": "Dossiers de suivi",
+                        "description": "Créer et conserver un dossier de suivi vérifié dans CaseService.",
+                        "status": "ONLINE",
+                        "available_for_real_execution": True,
+                    },
+                    {
+                        "id": "knowledge_retrieval",
+                        "name": "Recherche de connaissances",
+                        "description": "Rechercher des informations vérifiées dans la mémoire/RAG lorsque le contexte le nécessite.",
+                        "status": "ONLINE" if callable(retrieve_memory) else "UNAVAILABLE",
+                        "available_for_real_execution": callable(retrieve_memory),
+                    },
+                ],
             ), domain=result.intent.classified_domain, query=text)
             requested_capability = str(
                 result.intent.entities.get("requested_action") or ""
