@@ -20,6 +20,8 @@ _GROUNDING_MARKERS = (
     "déployé", "deploye", "architecture", "base de données", "database",
     "postgres", "supabase", "redis", "openrouter", "agent", "outil",
     "workflow", "capacité", "capacite",
+    "base de connaissances", "connaissances internes", "documentation interne",
+    "capacités documentées", "capacites documentees",
     "est-ce que .* existe", "est ce que .* existe", "qui es-tu", "qui es tu",
     "ton créateur", "ton createur", "ta mission", "tes limites",
 )
@@ -29,7 +31,7 @@ _TOPIC_LABELS = (
     ("configuration/runtime", ("version", "port", "endpoint", "configuration", "configuré", "deploy", "actuellement")),
     ("architecture", ("architecture", "base de données", "database", "postgres", "supabase", "redis")),
     ("agents et outils", ("agent", "outil", "workflow", "capacité", "capacite")),
-    ("identité de T.E.S.S.", ("qui es-tu", "qui es tu", "créateur", "createur", "mission", "limites")),
+    ("identité de T.E.S.S.", ("qui es-tu", "qui es tu", "créateur", "createur", "mission", "limites", "définition", "definition", "responsabilités", "responsabilites")),
 )
 
 _TOPIC_CATEGORIES = {

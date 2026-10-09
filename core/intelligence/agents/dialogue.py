@@ -127,8 +127,11 @@ promesse générique et n'invente aucune capacité.
 
 _CAPABILITY_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS et tu réponds à une question
 sur ton identité, tes capacités et ce qui est réellement disponible maintenant.
-Réponds directement en français, en quelques phrases ou puces courtes. Utilise
-uniquement l'état runtime et le catalogue fournis. Distingue ce que TESS peut
+Réponds directement en français, en quelques phrases ou puces courtes. Pour la
+définition, la mission, les responsabilités, les limites ou les capacités
+documentées, utilise uniquement les éléments de relevant_memory dont la
+vérification est explicitement établie. Pour ce qui est disponible maintenant,
+utilise l'état runtime et le catalogue fournis. Distingue ce que TESS peut
 faire, ce qui est disponible maintenant et ce qui reste indisponible. Ne
 mentionne pas les identifiants internes sauf si la personne demande les détails
 techniques. N'invente aucune capacité et ne prétends avoir exécuté une action.
@@ -383,6 +386,7 @@ class DialogueLLMAgent:
             and not any((outcome.get("verified_results") or {}).values())
             and not outcome.get("capability_question")
             and not outcome.get("informational_request")
+            and not (outcome.get("knowledge_gate") or {}).get("requires_grounding")
         )
         capability_dialogue = bool(
             not local_dialogue
@@ -395,6 +399,12 @@ class DialogueLLMAgent:
                 "self_knowledge": outcome.get("self_knowledge") or {},
                 "capabilities": capabilities or {},
                 "action_state": outcome.get("execution_state") or {},
+                # Une question de capacité peut aussi demander la définition
+                # documentaire de TESS. Les documents vérifiés sont alors
+                # transmis au modèle avec l'état runtime, sans lui permettre
+                # de les remplacer par une affirmation inventée.
+                "relevant_memory": outcome.get("relevant_memory") or [],
+                "knowledge_gate": outcome.get("knowledge_gate") or {},
             }
             try:
                 response = await self._llm.complete(

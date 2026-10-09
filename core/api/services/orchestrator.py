@@ -287,7 +287,11 @@ class OrchestratorService:
         )
         tess_ctx = self._context_engine.assemble(user.session_id)
         retrieve_memory = getattr(self._orchestrator, "_retrieve_relevant_memory", None)
-        if lightweight_dialogue or safety_follow_up:
+        # Un message court peut tout de même demander explicitement la base
+        # documentaire interne. Dans ce cas, le mode « léger » ne doit pas
+        # court-circuiter la recherche PgVector/Supabase.
+        grounding_requested = requires_grounding(text)
+        if (lightweight_dialogue or safety_follow_up) and not grounding_requested:
             # The active safety case is the authoritative context for this
             # turn. Do not spend an embedding lookup or load unrelated memory
             # while the user is answering the case questions.
