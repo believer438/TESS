@@ -370,6 +370,8 @@ class DialogueLLMAgent:
                             safety_user=safety_user,
                         ) or answer
                         answer = self._remove_generic_safety_opening(answer)
+                    if self._safety_answer_requests_known_field(answer, safety_user):
+                        return self._safety_intake_fallback(context)
                     return DialogueDecision(
                         kind="INCOMPLETE_REPORT",
                         intent="safety_intake",
@@ -938,7 +940,15 @@ class DialogueLLMAgent:
         for field, aliases, markers in (
             ("contact_phone", {"contact_phone", "phone", "telephone"}, ("téléphone", "telephone", "contact")),
             ("location", {"location", "city", "city_or_location"}, ("adresse", "quartier", "avenue", "rue")),
-            ("danger_immediate", {"danger_immediate"}, ("danger immédiat", "danger immediat")),
+            (
+                "danger_immediate",
+                {"danger_immediate"},
+                (
+                    "danger immédiat", "danger immediat", "êtes-vous en danger",
+                    "etes-vous en danger", "si vous êtes en danger",
+                    "si vous etes en danger", "danger maintenant",
+                ),
+            ),
             ("people_affected", {"people_affected"}, ("personnes exposées", "personnes exposees", "qui est avec")),
             ("requested_action", {"requested_action"}, ("documenter", "coordination")),
         ):

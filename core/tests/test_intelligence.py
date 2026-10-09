@@ -379,6 +379,37 @@ class TestIntentClassifierLLM:
         assert classified.action_requested is False
 
     @pytest.mark.asyncio
+    async def test_semantic_indirect_confinement_enters_safety_intake(self) -> None:
+        class SemanticSafetyLLM:
+            async def complete_json(self, messages, **kwargs):
+                from core.intelligence.types import LLMResponse
+
+                return LLMResponse(
+                    content="{}",
+                    structured={
+                        "intent_type": "general_query",
+                        "domain": "general",
+                        "risk_level": "LOW",
+                        "confidence": 0.91,
+                        "action_requested": False,
+                        "required_agents": [],
+                        "missing_information": [],
+                        "potential_safety_risk": True,
+                    },
+                    model="semantic-test",
+                    provider="test",
+                )
+
+        classified = await IntentClassifierLLM(
+            intent_engine=IntentEngine(agent_registry=AgentRegistry([])),
+            llm=SemanticSafetyLLM(),
+        ).classify("Ils me retiennent et je ne peux pas parler")
+        assert classified.metadata["semantic_safety_risk"] is True
+        assert classified.metadata["dialogue_state"] == "safety_intake"
+        assert classified.classified_domain == "safety"
+        assert classified.action_requested is False
+
+    @pytest.mark.asyncio
     async def test_casual_conversation_cannot_become_a_mission(self) -> None:
         class HallucinatingLLM:
             async def complete_json(self, messages):

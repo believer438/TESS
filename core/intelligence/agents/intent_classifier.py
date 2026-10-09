@@ -29,7 +29,8 @@ confidence (0-1), reasoning (courte phrase), action_requested (booléen),
  needs_clarification (booléen), missing_information (liste), required_agents
  (liste d'identifiants choisis uniquement dans le catalogue), suggested_workflow
  (identifiant du workflow ou null), conversation_answer (chaîne ou null),
- clarification_answer (chaîne ou null), case_lookup (booléen).
+ clarification_answer (chaîne ou null), case_lookup (booléen),
+ potential_safety_risk (booléen).
 Pour intent_type=general_query, renseigne conversation_answer avec une réponse
 naturelle et concise directement adressée à l'utilisateur. Pour une demande
 opérationnelle, laisse conversation_answer à null. Pour une clarification,
@@ -315,6 +316,30 @@ class IntentClassifierLLM:
             if structured_result is not None
             else decision_baseline
         )
+        if model_backed and merged.metadata.get("potential_safety_risk"):
+            # Semantic risk is proposed by the model; this branch only forces
+            # the deterministic safety intake and never authorizes an action.
+            merged = merged.model_copy(update={
+                "intent_type": "clarification_required",
+                "classified_domain": "safety",
+                "risk_level": RiskLevel.CRITICAL if merged.risk_level == RiskLevel.CRITICAL else RiskLevel.HIGH,
+                "severity": IntentSeverity.EMERGENCY if merged.risk_level == RiskLevel.CRITICAL else IntentSeverity.URGENT,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "action_requested": False,
+                "requested_action": "collect_safety_report",
+                "missing_information": [
+                    "description", "location", "people_affected", "requested_action",
+                ],
+                "metadata": {
+                    **merged.metadata,
+                    "dialogue_state": "safety_intake",
+                    "case_domain": "safety",
+                    "document_type": "safety_report",
+                    "safety_disclosure": True,
+                    "semantic_safety_risk": True,
+                },
+            })
         # A structured response that says both ``general_query`` and
         # ``action_requested=true`` is internally contradictory. Preserve the
         # operational lane established by the validated baseline so a request
@@ -883,6 +908,7 @@ class IntentClassifierLLM:
         if isinstance(clarification_answer, str) and clarification_answer.strip():
             metadata["clarification_answer"] = clarification_answer.strip()
         metadata["case_lookup"] = bool(llm_data.get("case_lookup", False))
+        metadata["potential_safety_risk"] = bool(llm_data.get("potential_safety_risk", False))
         requested_action = llm_data.get("requested_action") or llm_data.get("action")
         missing_information = llm_data.get("missing_information", baseline.missing_information)
         if not isinstance(missing_information, list):
