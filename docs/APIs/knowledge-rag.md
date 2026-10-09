@@ -1,5 +1,19 @@
 # Recherche RAG T.E.S.S.
 
+## Routage sémantique des sources
+
+Le déclenchement d'une recherche ne dépend pas d'une liste exhaustive de
+formulations. Le classifieur cognitif produit un plan borné dans
+`IntentResult.metadata` : `information_need` vaut `none`, `knowledge`,
+`memory` ou `capability`, et `information_query` contient la reformulation
+courte du besoin. L'orchestrateur valide ce plan puis choisit les sources
+enregistrées : connaissances documentaires versionnées pour `knowledge`,
+mémoire scoped pour `memory`, et état des registres/runtime pour `capability`.
+
+Le modèle propose ; le Core décide. Une sortie LLM inconnue ou mal formée est
+ramenée à `none`, aucune source imaginaire n'est ajoutée et une recherche sans
+preuve suffisante reste explicitement inconnue.
+
 ## Contrat
 
 La table canonique `core.knowledge_records` est la source de vérité. La table

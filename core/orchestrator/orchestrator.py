@@ -183,14 +183,11 @@ class TessOrchestrator:
         )
         tess_ctx = self.context_engine.assemble(input_data.session_id)
         supplied_memory = input_data.context.get("relevant_memory") if isinstance(input_data.context, dict) else None
-        relevant_memory = list(supplied_memory) if isinstance(supplied_memory, list) else (
-            await self._retrieve_relevant_memory(
-                user_id=input_data.user_id,
-                query=input_data.text,
-            )
-            if self._should_retrieve_memory(input_data.text)
-            else []
-        )
+        # An empty preloaded list is not evidence that retrieval was decided
+        # against: the semantic classifier still has to choose the source
+        # after understanding the request. Non-empty input is authoritative
+        # and avoids a duplicate lookup from the API facade.
+        relevant_memory = list(supplied_memory) if isinstance(supplied_memory, list) and supplied_memory else []
         request_context = input_data.context.get("request_context", {}) if isinstance(input_data.context, dict) else {}
         pending_case = request_context.get("pending_case") if isinstance(request_context, dict) else None
 
@@ -212,6 +209,13 @@ class TessOrchestrator:
                 or request_context.get("long_thinking")
             ),
         )
+        information_need = str(intent_result.metadata.get("information_need") or "none").casefold()
+        if not relevant_memory and information_need in {"knowledge", "memory", "capability"}:
+            relevant_memory = await self._retrieve_relevant_memory(
+                user_id=input_data.user_id,
+                query=str(intent_result.metadata.get("information_query") or input_data.text),
+                force_runtime_knowledge=information_need == "capability",
+            )
         guest_mode = bool(request_context.get("guest_mode")) or (
             input_data.user_id.startswith("guest_")
             or input_data.session_id.startswith("guest_")
@@ -321,6 +325,8 @@ class TessOrchestrator:
                     "informational_question": bool(intent_result.metadata.get("informational_question")),
                     "informational_request": bool(intent_result.metadata.get("informational_request")),
                     "capability_question": bool(intent_result.metadata.get("capability_question")),
+                    "information_need": information_need,
+                    "relevant_memory": relevant_memory,
                 },
             )
 
@@ -1560,6 +1566,8 @@ class TessOrchestrator:
                 "case_lookup": bool(intent_result.metadata.get("case_lookup")),
                 "semantic_safety_risk": bool(intent_result.metadata.get("semantic_safety_risk")),
                 "post_incident_report": bool(intent_result.metadata.get("post_incident_report")),
+                "information_need": intent_result.metadata.get("information_need", "none"),
+                "information_query": intent_result.metadata.get("information_query"),
                 "action_requested": intent_result.action_requested,
                 "requested_action": intent_result.requested_action,
             },
@@ -1619,6 +1627,7 @@ class TessOrchestrator:
         user_id: str,
         query: str,
         top_k: int = 5,
+        force_runtime_knowledge: bool = False,
     ) -> list[dict[str, Any]]:
         """Retrieve scoped semantic memory for the LLM context envelope.
 
@@ -1644,7 +1653,7 @@ class TessOrchestrator:
                 tool_registry=self.tool_registry,
                 workflow_engine=self.workflow_engine,
             )
-            if self._should_include_runtime_knowledge(query)
+            if force_runtime_knowledge or self._should_include_runtime_knowledge(query)
             else []
         )
         try:

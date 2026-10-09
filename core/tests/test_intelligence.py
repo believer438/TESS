@@ -618,6 +618,34 @@ class TestIntentClassifierLLM:
         assert result.metadata.get("conversation_only") is None
 
     @pytest.mark.asyncio
+    async def test_model_backed_classifier_exposes_semantic_knowledge_plan(self) -> None:
+        class SemanticLLM:
+            provider_name = "groq"
+            primary_provider_name = "groq"
+
+            async def complete_json(self, messages, **kwargs):
+                return LLMResponse(
+                    content="{}",
+                    model="test-model",
+                    provider="groq",
+                    structured={
+                        "intent_type": "general_query",
+                        "domain": "general",
+                        "risk_level": "LOW",
+                        "action_requested": False,
+                        "information_need": "knowledge",
+                        "information_query": "identité et mission de TESS",
+                        "conversation_answer": "Je vais vérifier mon identité et ma mission.",
+                    },
+                )
+
+        result = await IntentClassifierLLM(llm=SemanticLLM()).classify(
+            "Présente-moi ta nature et ton rôle"
+        )
+        assert result.metadata["information_need"] == "knowledge"
+        assert result.metadata["information_query"] == "identité et mission de TESS"
+
+    @pytest.mark.asyncio
     async def test_capability_question_cannot_become_a_mission(self) -> None:
         class HallucinatingLLM:
             async def complete_json(self, messages):

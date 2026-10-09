@@ -37,3 +37,24 @@ def test_missing_evidence_forces_honest_unknown_answer():
     result = assess_grounding("Quel port utilise TESS ?", [])
     assert result.must_admit_unknown
     assert "ne peux pas confirmer" in safe_unknown_answer(result)
+
+
+def test_semantic_knowledge_plan_can_ground_a_novel_identity_question():
+    result = assess_grounding(
+        "Présente-moi ta nature et ton rôle",
+        [{
+            "id": "runtime-identity",
+            "content": "TESS est une plateforme IA conversationnelle.",
+            "metadata": {
+                "knowledge_id": "tess.identity.public_vision",
+                "category": "identity",
+                "source_type": "creator_declaration",
+                "verification_status": "verified",
+                "knowledge_status": "active",
+            },
+        }],
+        semantic_need="knowledge",
+    )
+    assert result.requires_grounding is True
+    assert result.has_authoritative_evidence is True
+    assert result.must_admit_unknown is False

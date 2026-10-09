@@ -438,6 +438,13 @@ class OrchestratorService:
         }
 
         report = result.report or {}
+        if isinstance(report.get("relevant_memory"), list):
+            relevant_memory = report["relevant_memory"]
+            knowledge_gate = assess_grounding(
+                text,
+                relevant_memory,
+                semantic_need=result.intent.entities.get("information_need"),
+            )
         status = report.get("status", "UNKNOWN")
         execution_results = report.get("execution_results", [])
         if status == "FAILED" and self._report_is_unavailable(execution_results):

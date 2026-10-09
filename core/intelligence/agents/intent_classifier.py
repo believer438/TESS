@@ -25,7 +25,9 @@ _INTENT_SYSTEM_PROMPT = """Tu es le classificateur d'intentions de TESS.
 Analyse le message et son contexte sans supposer le pays, la ville ou une
 capacité externe. Réponds UNIQUEMENT en JSON avec:
 intent_type, domain, risk_level (LOW|MEDIUM|HIGH|CRITICAL), entities (liste),
-confidence (0-1), reasoning (courte phrase), action_requested (booléen),
+confidence (0-1), reasoning (courte phrase), information_need
+(none|knowledge|memory|capability), information_query (chaîne ou null),
+action_requested (booléen),
  needs_clarification (booléen), missing_information (liste), required_agents
  (liste d'identifiants choisis uniquement dans le catalogue), suggested_workflow
  (identifiant du workflow ou null), conversation_answer (chaîne ou null),
@@ -35,7 +37,11 @@ Pour intent_type=general_query, renseigne conversation_answer avec une réponse
 naturelle et concise directement adressée à l'utilisateur. Pour une demande
 opérationnelle, laisse conversation_answer à null. Pour une clarification,
 renseigne clarification_answer avec une question concrète fondée sur
-missing_information.
+missing_information. Pour une demande de faits documentés, d'identité,
+d'architecture ou d'état des capacités, utilise information_need=knowledge ou
+capability et information_query avec le besoin réel. Pour une référence à un
+échange antérieur, utilise memory ; sinon none. Comprends le sens global et le
+contexte, sans décider à partir d'un mot isolé.
 Une question sur une action n'est pas une demande d'exécution. Un signalement
 incomplet doit rester une demande de précisions. Ne propose et n'annonce
 jamais d'action exécutée : tu fais uniquement la classification.
@@ -58,7 +64,8 @@ et ne parle pas d'indisponibilité."""
 
 _LOCAL_ROUTER_SYSTEM_PROMPT = """Fast Router TESS. Tu ne fais aucune action.
 Réponds sur UNE SEULE LIGNE avec un JSON très court contenant exactement :
-intent_type, domain, action_requested, conversation_answer.
+intent_type, domain, action_requested, information_need, information_query,
+conversation_answer.
 Pour une conversation, action_requested doit être le booléen false (jamais une
 chaîne), intent_type=general_query, domain=general et conversation_answer doit
 être une réponse courte non nulle. Exemple pour « salut » : {"intent_type":"general_query","domain":"general","action_requested":false,"conversation_answer":"Bonjour ! Comment puis-je vous aider ?"}.
@@ -121,7 +128,7 @@ class IntentClassifierLLM:
         # disclosure is detected, establish the minimal safety state locally
         # and let the dialogue LLM formulate the next question. A second LLM
         # classifier would spend the request budget before the actual answer.
-        if capability_question:
+        if capability_question and not model_backed:
             return baseline.model_copy(update={
                 "intent_type": "general_query",
                 "classified_domain": "general",
@@ -178,7 +185,7 @@ class IntentClassifierLLM:
             and (
                 self._is_casual_conversation(text)
                 or self._is_explanation_follow_up(text)
-                or ordinary_local_dialogue
+            or (ordinary_local_dialogue and self._is_casual_conversation(text))
             )
         )
         llm_result = None
@@ -204,7 +211,7 @@ class IntentClassifierLLM:
                 },
             })
         if (
-            capability_question
+            (capability_question and not model_backed)
             or informational_question
             or informational_request
         ):
@@ -1112,6 +1119,13 @@ class IntentClassifierLLM:
         metadata["llm_fallback"] = fallback
         metadata["llm_reasoning"] = llm_data.get("reasoning")
         metadata["llm_entities"] = llm_data.get("entities", [])
+        information_need = str(llm_data.get("information_need") or "none").strip().casefold()
+        if information_need not in {"none", "knowledge", "memory", "capability"}:
+            information_need = "none"
+        metadata["information_need"] = information_need
+        information_query = llm_data.get("information_query")
+        if isinstance(information_query, str) and information_query.strip():
+            metadata["information_query"] = information_query.strip()[:500]
         conversation_answer = llm_data.get("conversation_answer")
         if isinstance(conversation_answer, str) and conversation_answer.strip():
             metadata["conversation_answer"] = conversation_answer.strip()

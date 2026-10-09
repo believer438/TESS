@@ -87,9 +87,12 @@ def requires_grounding(text: str) -> bool:
 def assess_grounding(
     text: str,
     relevant_memory: list[dict[str, Any]] | None,
+    *,
+    semantic_need: str | None = None,
 ) -> KnowledgeGateResult:
     """Assess only provenance, never semantic truth from the LLM itself."""
-    if not requires_grounding(text):
+    semantic_need = str(semantic_need or "none").casefold()
+    if not requires_grounding(text) and semantic_need not in {"knowledge", "capability"}:
         return KnowledgeGateResult(False, False, False)
     normalized = text.casefold()
     requested_topics = tuple(
@@ -97,7 +100,9 @@ def assess_grounding(
         for label, markers in _TOPIC_LABELS
         if any(marker in normalized for marker in markers)
     )
-    if not requested_topics:
+    if not requested_topics and semantic_need in {"knowledge", "capability"}:
+        requested_topics = ("identité de T.E.S.S.",)
+    elif not requested_topics:
         requested_topics = ("cette information technique",)
 
     evidence_ids: list[str] = []
@@ -117,6 +122,8 @@ def assess_grounding(
         if not evidence_is_relevant:
             for topic in requested_topics:
                 topic_tokens = _TOPIC_CATEGORIES.get(topic, set())
+                if topic == "identité de T.E.S.S.":
+                    topic_tokens = {"identity", "self_knowledge", "mission", "architecture", "capabilities"}
                 if category in topic_tokens or any(token in knowledge_id for token in topic_tokens):
                     evidence_is_relevant = True
                     break
