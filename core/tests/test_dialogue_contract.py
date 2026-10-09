@@ -500,3 +500,11 @@ async def test_safety_intake_keeps_concrete_questions_when_llm_is_unavailable() 
     assert "où" in decision.answer
     assert "danger" in decision.answer
     assert "plus de détails" not in decision.answer
+    assert "Je comprends" not in decision.answer
+
+
+def test_safety_opening_removes_repetitive_empathy_formula() -> None:
+    answer = DialogueLLMAgent._remove_generic_safety_opening(
+        "Je comprends que vous êtes en danger. Où êtes-vous maintenant ?"
+    )
+    assert answer == "Où êtes-vous maintenant ?"

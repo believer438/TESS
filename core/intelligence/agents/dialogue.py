@@ -120,6 +120,9 @@ n'invente aucune préférence, aucun fait personnel ou besoin de l'utilisateur.
 Pour une situation sensible, reconnais le danger et pose une question
 concrète sur le lieu, le danger immédiat, les personnes exposées ou le besoin
 de documenter. Pour une question ordinaire, réponds naturellement.
+Évite les formules répétitives comme « Je comprends que… » ou « C’est une
+situation stressante ». Ne reformule pas tout le récit : va directement à la
+question utile et adapte la phrase au dernier élément communiqué.
 Si le contexte indique capability_question, décris uniquement les agents et
 outils présents dans capabilities ; ne remplace pas cet inventaire par une
 promesse générique et n'invente aucune capacité.
@@ -557,6 +560,8 @@ class DialogueLLMAgent:
             answer = answer if use_native_stream else response.content.strip()
             if not answer or (response is not None and response.fallback):
                 return None
+            if safety_intake:
+                answer = self._remove_generic_safety_opening(answer)
             if safety_intake and (
                 "?" not in answer
                 or "situation ordinaire" in answer.casefold()
@@ -595,7 +600,7 @@ class DialogueLLMAgent:
                         and "?" in repaired_answer
                         and "situation ordinaire" not in repaired_answer.casefold()
                     ):
-                        answer = repaired_answer
+                        answer = self._remove_generic_safety_opening(repaired_answer)
                 except Exception as exc:
                     logger.warning("Reformulation locale de sécurité indisponible: %s", exc)
             if safety_intake and (
@@ -1027,7 +1032,10 @@ class DialogueLLMAgent:
         # questionnaire générique. La liste vient de l'état du dossier ; elle
         # n'est pas reconstruite à partir de mots-clés du message courant.
         if {"location", "country", "city_or_location"} & missing:
-            answer = "Pour vous aider sans perdre de temps, où vous trouvez-vous exactement ?"
+            if "danger_immediate" in missing:
+                answer = "D'abord, où êtes-vous exactement ? Le danger est-il immédiat maintenant ?"
+            else:
+                answer = "D'abord, où êtes-vous exactement ?"
         elif "danger_immediate" in missing:
             answer = "Le danger est-il immédiat maintenant ?"
         elif "people_affected" in missing:
@@ -1067,8 +1075,14 @@ class DialogueLLMAgent:
             kind="INCOMPLETE_REPORT",
             intent="safety_intake",
             needs_clarification=True,
-            answer="Je comprends que la situation peut être dangereuse. " + answer,
+            answer=answer,
         )
+
+    @staticmethod
+    def _remove_generic_safety_opening(answer: str) -> str:
+        """Keep safety replies direct instead of repeating an empathy template."""
+        cleaned = re.sub(r"^\s*(?:je comprends(?: que)?|c'est une situation)[^.?!]*[.?!]\s*", "", answer, count=1, flags=re.IGNORECASE)
+        return cleaned.strip() or answer.strip()
 
     @staticmethod
     def _mentions_unverified_contact(answer: str, outcome: dict[str, Any]) -> bool:
