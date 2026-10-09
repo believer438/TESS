@@ -473,6 +473,15 @@ class IntentClassifierLLM:
                 "metadata": conversation_metadata,
             })
         elif informational_question or informational_request or capability_question:
+            semantic_information_need = (
+                "capability" if capability_question else str(
+                    merged.metadata.get("information_need") or "none"
+                ).casefold()
+            )
+            semantic_information_query = (
+                merged.metadata.get("information_query")
+                or (text if capability_question else None)
+            )
             merged = merged.model_copy(update={
                 "intent_type": "general_query",
                 "classified_domain": "general",
@@ -487,6 +496,8 @@ class IntentClassifierLLM:
                     "informational_question": informational_question,
                     "informational_request": informational_request or capability_question,
                     "capability_question": capability_question,
+                    "information_need": semantic_information_need,
+                    "information_query": semantic_information_query,
                     "action_not_requested": True,
                 },
             })

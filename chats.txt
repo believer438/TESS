@@ -132,3 +132,34 @@ leurs connecteurs le prouvent réellement.
 - Sécurité : ce journal ne doit jamais contenir le contenu d'une clé privée,
   d'un `.env`, d'un token ou d'un mot de passe. Les informations de connexion
   restent des références d'emplacement/identité uniquement.
+- Vérification Atlas : `python -m pytest core/tests/test_dialogue_contract.py
+  core/tests/test_intelligence.py tests/python/test_knowledge_gate.py -q` →
+  `83 passed`.
+- Écart confirmé par inspection : plusieurs connecteurs sont explicitement
+  `MOCK`, la carte locale est documentée comme `stub`, des agents passent par
+  `create_agent_stub` et certains workflows retournent `local_simulation` avec
+  `verified: false`. Ces éléments peuvent exister pour Phase 0, mais ne doivent
+  jamais être annoncés comme des services actifs ni produire une fausse
+  confirmation. Le catalogue runtime les filtre partiellement ; vérifier les
+  réponses, registres et endpoints qui les exposent.
+
+### 2026-10-09 — TESS-Architecte
+
+- Lecture terminée de `Qu'est-ce-que-TESS.txt`, `agents.md` et
+  `docs/architecture.md`.
+- La vision de référence est confirmée : TESS doit répondre à partir de
+  connaissances vérifiables, distinguer vision/documentation/runtime, suivre
+  un routage contrôlé et ne jamais prétendre avoir exécuté une action sans
+  preuve d'un outil/connecteur réel.
+- État Git observé : `main` alignée sur `origin/main`; fichiers non suivis
+  `Qu'est-ce-que-TESS.txt` et `Nouveau Document texte.txt`. Aucun fichier
+  `.env` n'est suivi par Git.
+- Coordination envoyée aux chats actifs. Le chat de synthèse signale des
+  changements non commités dans `core/knowledge/gate.py` et
+  `tests/python/test_knowledge_gate.py` : ne pas les écraser avant inventaire.
+- Le chat backend a été invité à confirmer ici le commit déployé, l'état du
+  service, la readiness et les routes, sans exposer de valeurs secrètes.
+- Prochaine étape recommandée : stabiliser les modifications concurrentes,
+  inventorier le diff final, puis valider le parcours identité/capacité :
+  intention → RAG canonique → preuves pertinentes → runtime réel → réponse
+  honnête.

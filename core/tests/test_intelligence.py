@@ -667,6 +667,8 @@ class TestIntentClassifierLLM:
         assert result.intent_type == "general_query"
         assert result.classified_domain == "general"
         assert result.risk_level == RiskLevel.LOW
+        assert result.metadata["information_need"] == "capability"
+        assert result.metadata["information_query"] == "qu'est-ce que tu peux faire concrètement ?"
 
     @pytest.mark.asyncio
     async def test_llm_cannot_emit_contradictory_general_action_state(self) -> None:
