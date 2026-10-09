@@ -203,6 +203,14 @@ class OrchestratorService:
             else []
         )
         conversation_history = (guest_history + supplied_history)[-8:]
+        if conversation_history and not self._history_is_requested(text):
+            # L'historique est un contexte à la demande. Injecter tout le
+            # passé dans chaque tour permettait à une ancienne demande (par
+            # exemple une route) de contaminer une nouvelle question bancaire.
+            # Les références explicites restent résolues par le contexte et le
+            # dossier actif, sans supprimer la mémoire réellement demandée.
+            conversation_history = []
+            conversation_summary = ""
         history_dependent = bool(conversation_history or conversation_summary)
         pending_case = (
             self._guest_cases.get(guest_case_key)
@@ -1541,6 +1549,18 @@ class OrchestratorService:
             )
         except Exception as exc:
             logger.warning("Persistance mémoire vectorielle différée échouée: %s", exc)
+
+    @staticmethod
+    def _history_is_requested(text: str) -> bool:
+        """Détecte une référence conversationnelle explicite, pas une intention."""
+        normalized = " ".join(str(text or "").casefold().split())
+        return bool(re.search(
+            r"\b(?:rappelle|historique|notre conversation|ce sujet|ce qu'on|"
+            r"ce que l'on|cela|ça|ca|venions|précédent|precedent|plus haut|"
+            r"de quoi|pourquoi|et maintenant|et après|et apres|dossier|"
+            r"signalement|faits vérifiés|faits verifies)\b",
+            normalized,
+        ))
 
     @staticmethod
     def _case_status_for_report(status: str) -> CaseStatus:
