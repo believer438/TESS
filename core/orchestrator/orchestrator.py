@@ -1323,6 +1323,19 @@ class TessOrchestrator:
 
         return IntentClassifierLLM._is_capability_question(text)
 
+    @staticmethod
+    def _is_neutral_wake_or_identity_message(text: str) -> bool:
+        """Keep a wake word or identity question out of a pending safety case."""
+        normalized = " ".join(text.casefold().split()).strip(" .,!?;:¿¡")
+        return normalized in {
+            "tess",
+            "tess signifie quoi",
+            "que signifie tess",
+            "c'est quoi tess",
+            "c’est quoi tess",
+            "qui est tess",
+        }
+
     async def _classify_intent(
         self,
         text: str,
@@ -1345,6 +1358,7 @@ class TessOrchestrator:
             and pending_case.get("domain") in {"safety", "emergency"}
             and pending_case.get("status") == "NEEDS_INFORMATION"
             and self._intent_classifier is None
+            and not self._is_neutral_wake_or_identity_message(text)
         ):
             collected = pending_case.get("collected") or {}
             missing = list(
