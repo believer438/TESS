@@ -138,6 +138,9 @@ class IntentClassifierLLM:
                     "action_not_requested": True,
                 },
             })
+        if self._is_digital_compromise(text):
+            guarded = self._safety_intake_result(baseline, text=text, digital=True)
+            return self._mark_alert_intake(guarded, text) if alert_mode else guarded
         if self._is_sensitive_situation(text) or self._is_past_safety_report(text):
             guarded = self._safety_intake_result(
                 baseline,
@@ -706,22 +709,37 @@ class IntentClassifierLLM:
         return safe_now and report
 
     @staticmethod
+    def _is_digital_compromise(text: str) -> bool:
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        return any(
+            phrase in normalized
+            for phrase in (
+                "compte piraté", "compte pirate", "volé mon compte", "vole mon compte",
+                "voler mon compte", "carte bancaire volée", "carte bancaire volee",
+                "fraude bancaire", "virement frauduleux", "ransomware", "rançongiciel",
+                "téléphone piraté", "telephone pirate", "compte compromis",
+            )
+        )
+
+    @staticmethod
     def _safety_intake_result(
         baseline: IntentResult,
         *,
         text: str = "",
         post_incident: bool = False,
+        digital: bool = False,
     ) -> IntentResult:
         """Create the minimum verified safety state before dialogue generation."""
-        missing_information = [
-            "description", "location", "danger_immediate",
-            "people_affected", "requested_action",
-        ]
+        missing_information = (
+            ["description", "account_or_service", "when", "requested_action"]
+            if digital
+            else ["description", "location", "danger_immediate", "people_affected", "requested_action"]
+        )
         if IntentClassifierLLM._explicit_danger_claim(text) or post_incident:
             missing_information.remove("danger_immediate")
         return baseline.model_copy(update={
             "intent_type": "clarification_required",
-            "classified_domain": "safety",
+            "classified_domain": "finance" if digital else "safety",
             "risk_level": RiskLevel.CRITICAL if baseline.risk_level == RiskLevel.CRITICAL else RiskLevel.HIGH,
             "severity": IntentSeverity.ELEVATED,
             "required_agents": [],
@@ -732,13 +750,14 @@ class IntentClassifierLLM:
             "metadata": {
                 **baseline.metadata,
                 "dialogue_state": "safety_intake",
-                "case_domain": "safety",
-                "document_type": "safety_report",
-                "requested_action": "collect_safety_report",
+                "case_domain": "finance" if digital else "safety",
+                "document_type": "security_report" if digital else "safety_report",
+                "requested_action": "collect_financial_security_report" if digital else "collect_safety_report",
                 "safety_disclosure": True,
-                "danger_immediate_claimed": "danger_immediate" not in missing_information,
+                "danger_immediate_claimed": ("danger_immediate" not in missing_information) and not digital,
                 "post_incident_report": post_incident,
                 "danger_immediate_value": False if post_incident else None,
+                "digital_compromise": digital,
             },
         })
 

@@ -1077,7 +1077,11 @@ class DialogueLLMAgent:
         # En mode dégradé, une seule question critique vaut mieux qu'un
         # questionnaire générique. La liste vient de l'état du dossier ; elle
         # n'est pas reconstruite à partir de mots-clés du message courant.
-        if {"location", "country", "city_or_location"} & missing:
+        if "account_or_service" in missing:
+            answer = "Quel compte ou service est concerné ? Ne partagez ni mot de passe ni code de validation."
+        elif "when" in missing:
+            answer = "Quand avez-vous constaté le problème, même approximativement ?"
+        elif {"location", "country", "city_or_location"} & missing:
             if "danger_immediate" in missing:
                 answer = "D'abord, où êtes-vous exactement ? Le danger est-il immédiat maintenant ?"
             else:

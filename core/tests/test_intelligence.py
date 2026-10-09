@@ -404,7 +404,6 @@ class TestIntentClassifierLLM:
         [
             "Je fais une crise cardiaque",
             "Mon frère a disparu",
-            "On m'a volé mon compte bancaire",
             "Il y a un accident grave",
         ],
     )
@@ -413,6 +412,17 @@ class TestIntentClassifierLLM:
 
         assert classified.classified_domain == "safety"
         assert classified.metadata["dialogue_state"] == "safety_intake"
+
+    async def test_financial_compromise_uses_security_fields_not_physical_danger_fields(self) -> None:
+        classified = await IntentClassifierLLM(llm=HeuristicLLMProvider()).classify(
+            "On m'a volé mon compte bancaire"
+        )
+
+        assert classified.classified_domain == "finance"
+        assert classified.metadata["digital_compromise"] is True
+        assert "location" not in classified.missing_information
+        assert "danger_immediate" not in classified.missing_information
+        assert "account_or_service" in classified.missing_information
 
     @pytest.mark.asyncio
     async def test_semantic_indirect_confinement_enters_safety_intake(self) -> None:
