@@ -21,6 +21,13 @@ connaissances publiques vérifiées, ainsi que `source_id`, `source_type`,
 `citation` et les métadonnées de provenance. Le backend ne mélange jamais les
 espaces mémoire privés entre utilisateurs.
 
+Les imports internes passent par `RAGService.ingest_document()`. Cette entrée
+découpe le texte en chunks bornés avec chevauchement, conserve
+`document_id`, `chunk_index`, `chunk_count`, les offsets, la citation et les
+métadonnées de version, puis crée un embedding par chunk dans le namespace du
+tenant. Elle ne remplace pas l'enregistrement canonique : les versions et le
+statut de vérité restent gouvernés par `KnowledgeRecord`.
+
 ## Règles
 
 - La recherche lit l'index pgvector configuré par TESS.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any
 
 from core.memory.vector_store import (
@@ -24,6 +25,61 @@ class KnowledgeChunk:
     metadata: dict[str, Any]
 
 
+@dataclass(frozen=True, slots=True)
+class IngestedDocument:
+    """Résultat vérifiable d'une ingestion document découpée."""
+
+    document_id: str
+    chunk_ids: tuple[str, ...]
+    chunk_count: int
+
+
+def chunk_document_text(
+    content: str,
+    *,
+    max_chars: int = 1400,
+    overlap_chars: int = 160,
+) -> list[tuple[str, int, int]]:
+    """Découpe un document texte en fenêtres bornées avec provenance locale.
+
+    Le découpage est indépendant du fournisseur LLM et de l'embedder. Il
+    privilégie les fins de paragraphe/phrase, tout en garantissant une taille
+    maximale et une progression monotone pour les documents sans ponctuation.
+    """
+    if max_chars < 64:
+        raise ValueError("max_chars doit être au moins 64")
+    if overlap_chars < 0 or overlap_chars >= max_chars:
+        raise ValueError("overlap_chars doit être positif et inférieur à max_chars")
+    normalized = re.sub(r"\s+", " ", str(content or "")).strip()
+    if not normalized:
+        return []
+    chunks: list[tuple[str, int, int]] = []
+    start = 0
+    length = len(normalized)
+    while start < length:
+        hard_end = min(length, start + max_chars)
+        end = hard_end
+        if hard_end < length:
+            boundary = max(
+                normalized.rfind(". ", start + 64, hard_end),
+                normalized.rfind("; ", start + 64, hard_end),
+                normalized.rfind(", ", start + 64, hard_end),
+                normalized.rfind(" ", start + 64, hard_end),
+            )
+            if boundary > start:
+                end = boundary + 1
+        text = normalized[start:end].strip()
+        if text:
+            actual_start = start
+            actual_end = start + len(text)
+            chunks.append((text, actual_start, actual_end))
+        if end >= length:
+            break
+        next_start = max(start + 1, end - overlap_chars)
+        start = next_start
+    return chunks
+
+
 class RAGService:
     def __init__(self, store: VectorStore | Any | None = None) -> None:
         # Production follows the configured TESS vector backend (Supabase
@@ -35,6 +91,67 @@ class RAGService:
 
     async def ingest(self, *, tenant_id: str, source_id: str, content: str, source_type: str, citation: str, metadata: dict[str, Any] | None = None) -> str:
         return await self.store.upsert(VectorDocument(content=content, namespace=f"tenant:{tenant_id}", metadata={"source_id": source_id, "source_type": source_type, "citation": citation, **(metadata or {})}))
+
+    async def ingest_document(
+        self,
+        *,
+        tenant_id: str,
+        document_id: str,
+        content: str,
+        source_type: str,
+        citation: str,
+        metadata: dict[str, Any] | None = None,
+        max_chars: int = 1400,
+        overlap_chars: int = 160,
+    ) -> IngestedDocument:
+        """Ingère un document texte en chunks traçables dans un namespace.
+
+        Chaque embedding conserve l'identité du document, son index, ses
+        offsets, sa source et les métadonnées de version fournies par l'appelant.
+        L'absence de contenu est un résultat vide explicite, jamais une écriture
+        de texte inventé.
+        """
+        if not tenant_id.strip():
+            raise ValueError("tenant_id requis pour l'ingestion")
+        if not document_id.strip():
+            raise ValueError("document_id requis pour l'ingestion")
+        chunks = chunk_document_text(
+            content,
+            max_chars=max_chars,
+            overlap_chars=overlap_chars,
+        )
+        chunk_ids: list[str] = []
+        base_metadata = {
+            "source_id": document_id,
+            "document_id": document_id,
+            "source_type": source_type,
+            "citation": citation,
+            "knowledge_status": "active",
+            **(metadata or {}),
+        }
+        for index, (chunk, start, end) in enumerate(chunks):
+            chunk_id = f"document:{document_id}:chunk:{index}"
+            chunk_ids.append(
+                await self.store.upsert(
+                    VectorDocument(
+                        id=chunk_id,
+                        content=chunk,
+                        namespace=f"tenant:{tenant_id}",
+                        metadata={
+                            **base_metadata,
+                            "chunk_index": index,
+                            "chunk_count": len(chunks),
+                            "char_start": start,
+                            "char_end": end,
+                        },
+                    )
+                )
+            )
+        return IngestedDocument(
+            document_id=document_id,
+            chunk_ids=tuple(chunk_ids),
+            chunk_count=len(chunk_ids),
+        )
 
     async def ingest_canonical(self, record: KnowledgeRecord) -> str:
         """Persist a canonical record, then index exactly that version."""

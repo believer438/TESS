@@ -29,6 +29,9 @@ class FakeVectorStore:
             )
         ][:top_k]
 
+    async def upsert(self, document):
+        return document.id
+
 
 @pytest.mark.asyncio
 async def test_rag_retrieval_is_tenant_scoped_and_preserves_provenance():
@@ -41,3 +44,25 @@ async def test_rag_retrieval_is_tenant_scoped_and_preserves_provenance():
     assert chunks[0].source_id == "source-1"
     assert chunks[0].source_type == "human_review"
     assert chunks[0].citation == "registre interne"
+
+
+@pytest.mark.asyncio
+async def test_document_ingestion_chunks_text_and_preserves_lineage() -> None:
+    store = FakeVectorStore()
+    service = RAGService(store=store)
+
+    result = await service.ingest_document(
+        tenant_id="user-1",
+        document_id="policy-1",
+        content="Première phrase de la politique. Deuxième phrase avec une règle importante. "
+        "Troisième phrase de référence.",
+        source_type="policy",
+        citation="policy-1#page-1",
+        metadata={"knowledge_version": 3, "verification_status": "verified"},
+        max_chars=64,
+        overlap_chars=8,
+    )
+
+    assert result.document_id == "policy-1"
+    assert result.chunk_count >= 2
+    assert result.chunk_ids[0] == "document:policy-1:chunk:0"
