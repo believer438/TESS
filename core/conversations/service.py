@@ -17,6 +17,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, Field
+from core.intelligence.preprocessor import is_casual_conversation
 
 
 class ConversationMessage(BaseModel):
@@ -160,12 +161,22 @@ class ConversationService:
         if not older:
             return recent, ""
 
+        # Une salutation ou une question sociale ne nécessite pas de charger
+        # un résumé historique. Cela garde le chemin léger et évite d'injecter
+        # un contexte sans rapport dans une réponse simple.
+        normalized_query = " ".join(query.casefold().split())
+        if normalized_query in {"bonjour", "salut", "bonsoir", "coucou", "hello", "hi"}:
+            return recent, ""
+        if query.strip() and is_casual_conversation(query):
+            return recent, ""
+
         # Une formulation nouvelle peut dépendre d'un dossier ancien. On
         # transmet donc une petite fenêtre récente de l'historique ancien,
         # sans tenter de comprendre la demande avec des marqueurs lexicaux.
         # La limite de caractères reste la protection contre un prompt lourd.
-        selected = older[-4:]
-        selected.sort(key=lambda turn: turns.index(turn))
+        # Garder l'ouverture du sujet permet de retrouver le thème initial;
+        # les tours récents restent déjà transmis séparément.
+        selected = older[:4]
 
         lines: list[str] = []
         used = 0
@@ -177,7 +188,15 @@ class ConversationService:
                 break
             lines.append(line)
             used += len(line) + 1
-        label = "Historique antérieur (fenêtre bornée)"
+        requested_history = any(
+            marker in normalized_query
+            for marker in ("rappelle", "historique", "notre conversation", "ce sujet")
+        )
+        label = (
+            "Historique récupéré à la demande (fenêtre bornée)"
+            if requested_history
+            else "Historique antérieur (fenêtre bornée)"
+        )
         return recent, label + ":\n" + "\n".join(lines)
 
     async def claim_session(

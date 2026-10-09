@@ -55,6 +55,15 @@ async function ensureRegistries() {
   }
 }
 
+async function ensureCanonicalBusinessAgents() {
+  const registry = await readJson("agents/manifests/registry.json");
+  const expected = ["support-agent", "city-agent", "market-agent", "bank-agent"];
+  const ids = registry.agents?.map((agent) => agent.id) ?? [];
+  if (ids.length !== expected.length || expected.some((id) => !ids.includes(id))) {
+    throw new Error(`Canonical business agent registry must contain exactly: ${expected.join(", ")}`);
+  }
+}
+
 async function ensureMockBoundaries() {
   for (const relativePath of ["mocks/banking/scenarios.json", "mocks/ecommerce/scenarios.json"]) {
     const fixture = await readJson(relativePath);
@@ -80,6 +89,7 @@ async function ensureRequiredDirectories() {
 
 await ensureFiles();
 await ensureRegistries();
+await ensureCanonicalBusinessAgents();
 await ensureMockBoundaries();
 await ensureRequiredDirectories();
 console.info("TESS architecture validation: OK");

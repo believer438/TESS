@@ -71,6 +71,8 @@ def requires_grounding(text: str) -> bool:
     # recherche documentaire ni une réponse brute issue de la base.
     if is_casual_conversation(normalized):
         return False
+    if normalized.startswith(("qui es-tu", "qui es tu")):
+        return False
     for marker in _GROUNDING_MARKERS:
         if " .* " in marker:
             continue

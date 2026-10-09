@@ -23,7 +23,12 @@ from core.api.services.mappers import (
     core_status_to_api,
     mission_to_schema,
 )
-from core.api.services.response_composer import compose_reply
+from core.api.services.response_composer import (
+    LLM_UNAVAILABLE_MESSAGE,
+    compact_user_reply,
+    compose_offline_conversation_reply,
+    compose_reply,
+)
 from core.cases import CaseRecord, CaseService, CaseStatus, render_case_document
 from core.context.engine import ContextEngine
 from core.intelligence.agents.dialogue import DialogueLLMAgent
@@ -765,13 +770,15 @@ class OrchestratorService:
         )
         data["execution_state"] = execution_state
         if not llm_cognition_enabled:
-            # No generated business reply is allowed when the cognitive
-            # provider is absent. This is deliberately technical and does not
-            # pretend that the heuristic composer is TESS's intelligence.
+            # Le mode local peut maintenir un dialogue court et amical, mais
+            # ne prend jamais de décision métier et ne confirme aucune action.
+            conversation_only = status == "CONVERSATIONAL" and not bool(
+                result.intent.entities.get("action_requested")
+            )
             reply = (
-                "TESS est temporairement indisponible : aucun fournisseur LLM "
-                "n’est disponible pour formuler cette réponse. Aucune action "
-                "externe n’a été exécutée."
+                compose_offline_conversation_reply(text)
+                if conversation_only
+                else LLM_UNAVAILABLE_MESSAGE
             )
 
         last_llm_response = getattr(self._llm_provider, "last_response", None)
@@ -1278,6 +1285,7 @@ class OrchestratorService:
                 self._guest_cases[guest_case_key] = saved_case
             data["case"] = saved_case.model_dump(mode="json")
         data["intelligence"] = intelligence
+        reply = compact_user_reply(reply)
 
         self._schedule_memory_persistence(
             user_id=user.user_id,

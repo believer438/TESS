@@ -1,16 +1,14 @@
-from core.api.services.response_composer import compose_offline_conversation_reply, compose_reply
+from core.api.services.response_composer import LLM_UNAVAILABLE_MESSAGE, compact_user_reply, compose_offline_conversation_reply, compose_reply
 
 
-def test_offline_conversation_is_only_technical() -> None:
+def test_offline_greeting_is_short_and_friendly() -> None:
     reply = compose_offline_conversation_reply("salut")
-    assert reply.startswith("TESS est temporairement indisponible")
-    assert "action externe" in reply
+    assert reply == "Bonjour ! Je suis TESS. Comment puis-je vous aider ?"
 
 
-def test_offline_conversation_explains_provider_failure_without_looping_error() -> None:
+def test_offline_unknown_conversation_stays_short() -> None:
     reply = compose_offline_conversation_reply("a bon pourquoi")
-    assert reply.startswith("TESS est temporairement indisponible")
-    assert "action externe" in reply
+    assert reply == "Je vous écoute. Que souhaitez-vous faire ?"
 
 
 def test_response_composer_is_natural_but_keeps_confirmation_boundary() -> None:
@@ -26,7 +24,7 @@ def test_response_composer_is_natural_but_keeps_confirmation_boundary() -> None:
         tasks_executed=0,
     )
 
-    assert reply.startswith("TESS est temporairement indisponible")
+    assert reply == LLM_UNAVAILABLE_MESSAGE
     assert "emergency-agent" not in reply
 
 
@@ -43,7 +41,7 @@ def test_response_composer_reports_denial_without_technical_dump() -> None:
         tasks_executed=0,
     )
 
-    assert reply.startswith("TESS est temporairement indisponible")
+    assert reply == LLM_UNAVAILABLE_MESSAGE
     assert "Permission insuffisante" not in reply
 
 
@@ -60,7 +58,7 @@ def test_response_composer_keeps_general_chat_outside_missions() -> None:
         tasks_executed=0,
     )
 
-    assert reply.startswith("TESS est temporairement indisponible")
+    assert reply == LLM_UNAVAILABLE_MESSAGE
 
 
 def test_response_composer_reports_local_places() -> None:
@@ -77,7 +75,7 @@ def test_response_composer_reports_local_places() -> None:
         local_places=[{"name": "Katindo", "latitude": -1.672, "longitude": 29.228}],
     )
 
-    assert reply.startswith("TESS est temporairement indisponible")
+    assert reply == LLM_UNAVAILABLE_MESSAGE
     assert "Katindo" not in reply
 
 
@@ -95,7 +93,7 @@ def test_response_composer_explains_failed_mission_cause() -> None:
         errors=["Agent indisponible: supervisor-agent"],
     )
 
-    assert reply.startswith("TESS est temporairement indisponible")
+    assert reply == LLM_UNAVAILABLE_MESSAGE
     assert "supervisor-agent" not in reply
 
 
@@ -113,6 +111,13 @@ def test_response_composer_distinguishes_unavailable_connector() -> None:
         errors=["Agent non implémenté (stub)"],
     )
 
-    assert reply.startswith("TESS est temporairement indisponible")
+    assert reply == LLM_UNAVAILABLE_MESSAGE
     assert "Aucun connecteur réel" not in reply
     assert "mobilisé" not in reply
+
+
+def test_compact_user_reply_keeps_short_answers_unchanged_and_bounds_long_ones() -> None:
+    assert compact_user_reply("Bonjour !") == "Bonjour !"
+    result = compact_user_reply("Un mot " * 100)
+    assert len(result) <= 260
+    assert result.endswith("…")

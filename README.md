@@ -133,6 +133,16 @@ Pour un usage local sans fournisseur LLM ou PostgreSQL, le mode heuristique et
 la persistance mémoire sont signalés comme dégradés ; ils ne sont pas présentés
 comme des intégrations de production.
 
+### Évaluer des scénarios réels sans action externe
+
+Le script suivant teste des salutations, les capacités, un signalement, la
+finance et une urgence. Il n'utilise aucun secret et ne déclenche aucune action
+externe :
+
+```bash
+python tools/evaluate_tess_runtime.py --base-url http://127.0.0.1:8000
+```
+
 ## Registre métier canonique
 
 Le bootstrap de production enregistre exactement quatre agents métier :
