@@ -141,6 +141,10 @@ mentionne pas les identifiants internes sauf si la personne demande les détails
 techniques. N'invente aucune capacité et ne prétends avoir exécuté une action.
 Ne réponds pas par une formule générique si le catalogue contient des
 capacités précises. Si un élément n'est pas vérifié, dis-le.
+Pour une question non technique sur l'aide ou le danger, ne récite jamais le
+provider, le modèle, la base vectorielle ou les registres internes : ces détails
+ne sont pas des services publics. Utilise les capacités publiques vérifiées et
+dis clairement si aucun canal d'appel ou d'urgence externe n'est disponible.
 Ne fournis jamais de numéro d'urgence, de pays, de service local, d'autorité,
 de contact ou de ressource externe qui n'apparaît pas explicitement dans l'état
 runtime vérifié. Ne fabrique pas d'exemple de congé, banque, commerce ou autre
@@ -439,6 +443,10 @@ class DialogueLLMAgent:
             and outcome.get("capability_question")
         )
         if capability_dialogue:
+            capability_evidence = self._public_capability_evidence(
+                text,
+                outcome.get("relevant_memory") or [],
+            )
             capability_payload = {
                 "message": text,
                 "self_knowledge": outcome.get("self_knowledge") or {},
@@ -448,7 +456,7 @@ class DialogueLLMAgent:
                 # documentaire de TESS. Les documents vérifiés sont alors
                 # transmis au modèle avec l'état runtime, sans lui permettre
                 # de les remplacer par une affirmation inventée.
-                "relevant_memory": outcome.get("relevant_memory") or [],
+                "relevant_memory": capability_evidence,
                 "knowledge_gate": outcome.get("knowledge_gate") or {},
             }
             try:
@@ -1000,6 +1008,31 @@ class DialogueLLMAgent:
         if available:
             return "TESS peut actuellement : " + "; ".join(available[:4]) + "."
         return None
+
+    @staticmethod
+    def _public_capability_evidence(
+        text: str,
+        evidence: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Keep internal runtime facts out of ordinary capability answers."""
+        normalized = " ".join(str(text).casefold().split())
+        technical_markers = (
+            "provider", "fournisseur", "modèle", "modele", "version",
+            "runtime", "architecture", "base de données", "base de donnees",
+            "pgvector", "supabase", "registre", "technique",
+        )
+        if any(marker in normalized for marker in technical_markers):
+            return [item for item in evidence if isinstance(item, dict)]
+        public: list[dict[str, Any]] = []
+        for item in evidence:
+            if not isinstance(item, dict):
+                continue
+            metadata = item.get("metadata")
+            metadata = metadata if isinstance(metadata, dict) else {}
+            if metadata.get("source_type") == "runtime_authoritative":
+                continue
+            public.append(item)
+        return public
 
     @staticmethod
     def _looks_meta(answer: str) -> bool:

@@ -155,6 +155,14 @@ leurs connecteurs le prouvent réellement.
   capacité, le Core refait toujours la récupération avec
   `force_runtime_knowledge=True` et exige une preuve `runtime_authoritative`.
   Test d'acceptation ajouté dans `core/tests/test_core.py` ; ciblé : `10 passed`.
+- EC2 confirme maintenant la présence de quatre preuves `runtime:*` vérifiées.
+  Nouveau défaut observé : le modèle récitait des détails internes (provider,
+  modèle, PgVector, registres) pour une question non technique sur le danger.
+  Correctif local en cours dans `core/intelligence/agents/dialogue.py` : les
+  preuves runtime internes sont filtrées du payload public, sauf question
+  technique explicite ; la réponse doit rester naturelle et dire si aucun canal
+  d'appel/urgence externe vérifié n'est disponible. Test ajouté ; ciblé :
+  `27 passed`.
 
 ### 2026-10-09 — TESS-Architecte
 

@@ -242,6 +242,33 @@ async def test_grounded_capability_question_uses_runtime_instead_of_generic_iden
     assert model.messages == []
 
 
+def test_public_capability_evidence_hides_internal_runtime_for_safety_question() -> None:
+    evidence = [
+        {
+            "content": "Provider Groq, modèle configuré et PgVectorStore.",
+            "metadata": {
+                "source_type": "runtime_authoritative",
+                "verification_status": "verified",
+            },
+        },
+        {
+            "content": "Mission et limites vérifiées de TESS.",
+            "metadata": {
+                "knowledge_id": "tess.identity.mission",
+                "verification_status": "verified",
+            },
+        },
+    ]
+
+    public = DialogueLLMAgent._public_capability_evidence(
+        "Si je suis en danger, que peux-tu faire ?",
+        evidence,
+    )
+
+    assert len(public) == 1
+    assert public[0]["metadata"]["knowledge_id"] == "tess.identity.mission"
+
+
 @pytest.mark.asyncio
 async def test_grounded_capability_answer_does_not_bypass_real_safety_intake() -> None:
     model = LocalCapabilityModel()
