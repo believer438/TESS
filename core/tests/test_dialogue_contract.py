@@ -209,6 +209,7 @@ async def test_grounded_capability_question_uses_runtime_instead_of_generic_iden
         context={
             "outcome": {
                 "capability_question": True,
+                "information_query": "capacités de TESS en cas de danger",
                 "relevant_memory": [
                     {
                         "content": "Une capacité n'est réelle que si elle est enregistrée et accessible.",
@@ -236,6 +237,7 @@ async def test_grounded_capability_question_uses_runtime_instead_of_generic_iden
     assert decision is not None
     assert "dossiers de suivi" in decision.answer.casefold()
     assert "recherche de connaissances" in decision.answer.casefold()
+    assert "ne peux donc pas contacter les secours" in decision.answer
     assert "assistant conversationnel" not in decision.answer
     assert model.messages == []
 

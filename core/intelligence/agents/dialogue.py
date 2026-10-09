@@ -964,7 +964,20 @@ class DialogueLLMAgent:
             # use the same grounded formatter.
             grounded = " ".join(content for _, content in verified[:3])
             if available:
-                return f"{grounded} Capacités actuellement disponibles : {', '.join(available[:4])}."
+                answer = f"{grounded} Capacités actuellement disponibles : {', '.join(available[:4])}."
+                semantic_query = str(outcome.get("information_query") or text).casefold()
+                safety_context = bool(outcome.get("semantic_safety_risk")) or any(
+                    marker in semantic_query
+                    for marker in ("danger", "urgence", "police", "secours", "appel")
+                )
+                if safety_context:
+                    external = any(
+                        any(marker in item.casefold() for marker in ("alerte", "appel", "urgence", "police", "secours"))
+                        for item in available
+                    )
+                    if not external:
+                        answer += " Aucun canal d'appel ou d'urgence externe n'est vérifié dans le runtime actuel : je ne peux donc pas contacter les secours à votre place."
+                return answer
             return grounded
 
         if available:
