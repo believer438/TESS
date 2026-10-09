@@ -1316,7 +1316,17 @@ class OrchestratorService:
                     reply = self._initial_safety_guidance(reply)
                 reply = self._case_confirmation_reply(saved_case, reply)
         data["intelligence"] = intelligence
-        reply = compact_user_reply(reply)
+        reply = compact_user_reply(
+            reply,
+            # Une première intake de sécurité contient l'aide immédiate, la
+            # prochaine question et la référence durable du dossier. Ne pas
+            # couper cette référence à la limite conversationnelle standard.
+            max_chars=420
+            if saved_case is not None
+            and pending_case is None
+            and saved_case.domain in {"safety", "emergency"}
+            else 260,
+        )
 
         self._schedule_memory_persistence(
             user_id=user.user_id,
