@@ -396,6 +396,7 @@ class OrchestratorService:
         request_context = {
             **(request_context or {}),
             "semantic_safety_risk": bool(result.intent.entities.get("semantic_safety_risk")),
+            "post_incident_report": bool(result.intent.entities.get("post_incident_report")),
         }
 
         self._session_contexts[user.session_id] = {

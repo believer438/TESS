@@ -1552,6 +1552,7 @@ class TessOrchestrator:
                 "clarification_answer": intent_result.metadata.get("clarification_answer"),
                 "case_lookup": bool(intent_result.metadata.get("case_lookup")),
                 "semantic_safety_risk": bool(intent_result.metadata.get("semantic_safety_risk")),
+                "post_incident_report": bool(intent_result.metadata.get("post_incident_report")),
                 "action_requested": intent_result.action_requested,
                 "requested_action": intent_result.requested_action,
             },
