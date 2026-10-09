@@ -74,6 +74,18 @@ chaîne), intent_type=general_query, domain=general et conversation_answer doit
   la localisation de son propre dossier déjà ouvert; sinon false.
 Les règles et la policy TESS valident toujours ta sortie."""
 
+_INFORMATION_ROUTER_SYSTEM_PROMPT = """Tu es le routeur sémantique de sources de TESS.
+Tu ne réponds pas à l'utilisateur et tu ne déclenches aucune action. Analyse
+uniquement le besoin d'information dans le message et réponds en JSON strict :
+{"information_need":"none|knowledge|memory|capability","information_query":"..."}.
+Utilise knowledge pour un fait documenté, l'identité, la mission, l'architecture
+ou une règle de TESS ; memory pour une référence à une conversation ou à une
+préférence de l'utilisateur ; capability pour ce qui est disponible ou
+exécutable maintenant ; none pour une conversation ordinaire. Comprends le
+sens, les synonymes et les formulations indirectes, sans dépendre d'une liste
+de mots. information_query doit être une reformulation courte du besoin, ou
+une chaîne vide pour none."""
+
 
 class IntentClassifierLLM:
     """Combine IntentEngine heuristique + enrichissement LLM optionnel."""
@@ -339,6 +351,23 @@ class IntentClassifierLLM:
             if structured_result is not None
             else decision_baseline
         )
+        if (
+            model_backed
+            and merged.intent_type == "general_query"
+            and not merged.action_requested
+            and str(merged.metadata.get("information_need") or "none").casefold() == "none"
+            and not is_casual_conversation(text)
+            and len(text.strip()) >= 18
+        ):
+            routed_information = await self._route_information_need(text)
+            if routed_information is not None:
+                merged = merged.model_copy(update={
+                    "metadata": {
+                        **merged.metadata,
+                        **routed_information,
+                        "semantic_information_router": True,
+                    }
+                })
         if model_backed and merged.metadata.get("potential_safety_risk") and not hypothetical_safety_question:
             # Semantic risk is proposed by the model; this branch only forces
             # the deterministic safety intake and never authorizes an action.
@@ -544,6 +573,31 @@ class IntentClassifierLLM:
         # explicitement heuristiques ou stub peuvent utiliser le fallback
         # lexical de compatibilité.
         return not names.intersection({"heuristic", "stub"})
+
+    async def _route_information_need(self, text: str) -> dict[str, str] | None:
+        """Ask a bounded semantic router which internal source is needed."""
+        messages = [
+            LLMMessage(role=LLMRole.SYSTEM, content=_INFORMATION_ROUTER_SYSTEM_PROMPT),
+            LLMMessage(role=LLMRole.USER, content=text[:1200]),
+        ]
+        try:
+            try:
+                response = await self._llm.complete_json(messages, max_tokens=48)
+            except TypeError:
+                response = await self._llm.complete_json(messages)
+        except Exception as exc:
+            logger.debug("Routeur sémantique indisponible: %s", exc)
+            return None
+        structured = getattr(response, "structured", None)
+        if not isinstance(structured, dict):
+            return None
+        need = str(structured.get("information_need") or "none").casefold().strip()
+        if need not in {"none", "knowledge", "memory", "capability"}:
+            return None
+        return {
+            "information_need": need,
+            "information_query": str(structured.get("information_query") or "").strip()[:500],
+        }
 
     @staticmethod
     def _neutral_baseline(text: str, *, resolved_text: str | None = None) -> IntentResult:
