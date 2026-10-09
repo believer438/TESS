@@ -1294,6 +1294,10 @@ class OrchestratorService:
             data["case"] = saved_case.model_dump(mode="json")
         case_for_reply = saved_case or pending_case
         if case_lookup_requested and case_for_reply is not None:
+            # Une consultation est strictement en lecture : le payload doit
+            # exposer le dossier trouvé, jamais la projection temporaire que
+            # le classifieur aurait pu produire pour le texte de la question.
+            data["case"] = case_for_reply.model_dump(mode="json")
             reply = self._case_lookup_reply(case_for_reply)
             waiting_for_user = False
             data.pop("waiting_for_user", None)
