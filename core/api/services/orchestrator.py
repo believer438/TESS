@@ -382,7 +382,7 @@ class OrchestratorService:
                 authorization=authorization,
             )
         )
-        case_lookup_requested = bool(result.intent.metadata.get("case_lookup"))
+        case_lookup_requested = bool(result.intent.entities.get("case_lookup"))
 
         self._session_contexts[user.session_id] = {
             "session_id": user.session_id,
