@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from enum import StrEnum
+import re
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
@@ -261,6 +262,48 @@ class CanonicalKnowledgeStore:
                         LIMIT :limit"""
                     ),
                     {**values, "limit": safe_limit},
+                )
+            ).mappings().all()
+        return [KnowledgeRecord.model_validate(dict(row)) for row in rows]
+
+    async def search_current(
+        self, query: str, *, limit: int = 10
+    ) -> list[KnowledgeRecord]:
+        """Bounded lexical fallback over verified canonical facts.
+
+        This is a source-level fallback when the semantic router did not
+        provide a scope; it never searches conversation memory or unverified
+        records and remains complementary to pgvector retrieval.
+        """
+        if not db_manager.is_connected:
+            return []
+        tokens = list(dict.fromkeys(
+            token for token in re.findall(r"[\wÀ-ÿ]{4,}", query.casefold())
+            if token not in {"quelle", "quels", "quelles", "avec", "dans", "pour"}
+        ))[:8]
+        if not tokens:
+            return []
+        clauses = []
+        params: dict[str, Any] = {"limit": max(1, min(int(limit), 50))}
+        for index, token in enumerate(tokens):
+            key = f"token_{index}"
+            clauses.append(f"(content ILIKE :{key} OR subject ILIKE :{key})")
+            params[key] = f"%{token}%"
+        async with db_manager.session() as session:
+            rows = (
+                await session.execute(
+                    text(
+                        f"""SELECT DISTINCT ON (knowledge_id) *
+                        FROM core.knowledge_records
+                        WHERE status = 'active'
+                          AND verification_status = 'verified'
+                          AND visibility = 'public'
+                          AND ({' OR '.join(clauses)})
+                        ORDER BY knowledge_id, source_priority ASC, version DESC,
+                                 updated_at DESC
+                        LIMIT :limit"""
+                    ),
+                    params,
                 )
             ).mappings().all()
         return [KnowledgeRecord.model_validate(dict(row)) for row in rows]

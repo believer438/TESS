@@ -1669,12 +1669,16 @@ class TessOrchestrator:
         from core.knowledge.runtime import build_runtime_knowledge
 
         canonical_memory: list[dict[str, Any]] = []
-        if knowledge_scope in {"identity", "architecture", "governance"}:
+        if knowledge_scope in {"identity", "architecture", "governance", "none"}:
             try:
                 from core.knowledge.canonical import CanonicalKnowledgeStore
 
-                records = await CanonicalKnowledgeStore().list_current_by_categories(
-                    {knowledge_scope}, limit=top_k
+                records = (
+                    await CanonicalKnowledgeStore().list_current_by_categories(
+                        {knowledge_scope}, limit=top_k
+                    )
+                    if knowledge_scope != "none"
+                    else await CanonicalKnowledgeStore().search_current(query, limit=top_k)
                 )
                 canonical_memory = [
                     {
