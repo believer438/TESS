@@ -1342,7 +1342,10 @@ class OrchestratorService:
             max_chars=420
             if saved_case is not None
             and pending_case is None
-            and saved_case.domain in {"safety", "emergency"}
+            and (
+                saved_case.domain in {"safety", "emergency"}
+                or saved_case.document_type == "security_report"
+            )
             else 260,
         )
 
@@ -1602,7 +1605,7 @@ class OrchestratorService:
         # Pour un danger, l'aide conversationnelle passe avant l'information
         # administrative. Le dossier est un suivi en arrière-plan, jamais la
         # première consigne imposée à la personne.
-        if case.domain in {"safety", "emergency"}:
+        if case.domain in {"safety", "emergency"} or case.document_type == "security_report":
             return f"{answer.strip()} {prefix}".strip()
         return f"{prefix} {answer.strip()}".strip()
 
@@ -1638,6 +1641,10 @@ class OrchestratorService:
             CaseStatus.FAILED: "échoué",
             CaseStatus.UNAVAILABLE: "indisponible",
             CaseStatus.CANCELLED: "annulé",
+            CaseStatus.ASSIGNED: "affecté",
+            CaseStatus.ESCALATED: "escaladé",
+            CaseStatus.RESOLVED: "résolu",
+            CaseStatus.REOPENED: "rouvert",
         }
         label = status_labels.get(case.status, str(case.status))
         return (
