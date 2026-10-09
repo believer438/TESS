@@ -234,6 +234,37 @@ class CanonicalKnowledgeStore:
             for row in rows
         }
 
+    async def list_current_by_categories(
+        self, categories: set[str], *, limit: int = 10
+    ) -> list[KnowledgeRecord]:
+        """Return current verified public records for a semantic source scope."""
+        if not db_manager.is_connected or not categories:
+            return []
+        safe_limit = max(1, min(int(limit), 50))
+        values = {
+            f"category_{index}": value
+            for index, value in enumerate(sorted(categories))
+        }
+        placeholders = ", ".join(f":{name}" for name in values)
+        async with db_manager.session() as session:
+            rows = (
+                await session.execute(
+                    text(
+                        f"""SELECT DISTINCT ON (knowledge_id) *
+                        FROM core.knowledge_records
+                        WHERE category IN ({placeholders})
+                          AND visibility = 'public'
+                          AND status = 'active'
+                          AND verification_status = 'verified'
+                        ORDER BY knowledge_id, source_priority ASC, version DESC,
+                                 updated_at DESC
+                        LIMIT :limit"""
+                    ),
+                    {**values, "limit": safe_limit},
+                )
+            ).mappings().all()
+        return [KnowledgeRecord.model_validate(dict(row)) for row in rows]
+
 
 def _params(record: KnowledgeRecord) -> dict[str, Any]:
     # Keep datetime instances for asyncpg's timestamptz encoder. Only JSONB

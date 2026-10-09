@@ -225,6 +225,7 @@ class TessOrchestrator:
                 user_id=input_data.user_id,
                 query=str(intent_result.metadata.get("information_query") or input_data.text),
                 force_runtime_knowledge=False,
+                knowledge_scope=str(intent_result.metadata.get("information_scope") or "none"),
             )
         guest_mode = bool(request_context.get("guest_mode")) or (
             input_data.user_id.startswith("guest_")
@@ -1638,6 +1639,7 @@ class TessOrchestrator:
         query: str,
         top_k: int = 5,
         force_runtime_knowledge: bool = False,
+        knowledge_scope: str = "none",
     ) -> list[dict[str, Any]]:
         """Retrieve scoped semantic memory for the LLM context envelope.
 
@@ -1665,6 +1667,37 @@ class TessOrchestrator:
         ):
             return []
         from core.knowledge.runtime import build_runtime_knowledge
+
+        canonical_memory: list[dict[str, Any]] = []
+        if knowledge_scope in {"identity", "architecture", "governance"}:
+            try:
+                from core.knowledge.canonical import CanonicalKnowledgeStore
+
+                records = await CanonicalKnowledgeStore().list_current_by_categories(
+                    {knowledge_scope}, limit=top_k
+                )
+                canonical_memory = [
+                    {
+                        "id": f"knowledge:{record.knowledge_id}:v{record.version}",
+                        "content": record.content or str(record.value),
+                        "score": 1.0,
+                        "metadata": {
+                            "knowledge_id": record.knowledge_id,
+                            "knowledge_version": record.version,
+                            "knowledge_status": record.status.value,
+                            "source_id": record.knowledge_id,
+                            "source_type": record.source_type,
+                            "source": record.source,
+                            "category": record.category,
+                            "verification_status": record.verification_status.value,
+                            "confidence": record.confidence,
+                            "citation": record.source,
+                        },
+                    }
+                    for record in records
+                ]
+            except Exception as exc:
+                logger.warning("Connaissance canonique indisponible: %s", exc)
 
         runtime_memory = (
             build_runtime_knowledge(
@@ -1709,7 +1742,7 @@ class TessOrchestrator:
             }
             for result in results
         ]
-        return [*runtime_memory, *semantic_memory]
+        return [*canonical_memory, *runtime_memory, *semantic_memory]
 
     @staticmethod
     def _should_include_runtime_knowledge(query: str) -> bool:

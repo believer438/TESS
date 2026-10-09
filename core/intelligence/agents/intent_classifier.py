@@ -77,7 +77,7 @@ Les règles et la policy TESS valident toujours ta sortie."""
 _INFORMATION_ROUTER_SYSTEM_PROMPT = """Tu es le routeur sémantique de sources de TESS.
 Tu ne réponds pas à l'utilisateur et tu ne déclenches aucune action. Analyse
 uniquement le besoin d'information dans le message et réponds en JSON strict :
-{"information_need":"none|knowledge|memory|capability","information_query":"..."}.
+{"information_need":"none|knowledge|memory|capability","information_query":"...","information_scope":"identity|architecture|governance|runtime|memory|none"}.
 Utilise knowledge pour un fait documenté, l'identité, la mission, l'architecture
 ou une règle de TESS ; memory pour une référence à une conversation ou à une
 préférence de l'utilisateur ; capability pour ce qui est disponible ou
@@ -594,9 +594,13 @@ class IntentClassifierLLM:
         need = str(structured.get("information_need") or "none").casefold().strip()
         if need not in {"none", "knowledge", "memory", "capability"}:
             return None
+        scope = str(structured.get("information_scope") or "none").casefold().strip()
+        if scope not in {"identity", "architecture", "governance", "runtime", "memory", "none"}:
+            scope = "none"
         return {
             "information_need": need,
             "information_query": str(structured.get("information_query") or "").strip()[:500],
+            "information_scope": scope,
         }
 
     @staticmethod
