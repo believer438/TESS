@@ -1680,7 +1680,8 @@ class OrchestratorService:
             updates["danger_immediate"] = False
         elif re.search(
             r"\b(?:je\s+suis\s+en\s+danger|en\s+danger|kidnap\w*|enlev\w*|"
-            r"séquestr(?:é|ee|e)?|enferm(?:é|ee|e)?|retenu(?:e)?|besoin\s+d['’]?aide\s+urgente)\b",
+            r"séquestr\w*|sequestr\w*|enferm\w*|reten\w*|contre\s+mon\s+gr[eé]|"
+            r"ne\s+peux\s+pas\s+parler|surveill\w*|besoin\s+d['’]?aide\s+urgente)\b",
             folded,
         ):
             # Une déclaration explicite de danger est déjà un fait fourni par
@@ -1688,6 +1689,8 @@ class OrchestratorService:
             # est immédiat. Cela reste une déclaration, jamais une autorisation
             # d'action externe.
             updates["danger_immediate"] = True
+            updates.setdefault("collected", {})
+            updates["collected"]["danger_immediate_source"] = "explicit_user_report"
         elif request_context.get("semantic_safety_risk"):
             updates["danger_immediate"] = True
             updates.setdefault("collected", {})
