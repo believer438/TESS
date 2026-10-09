@@ -1441,6 +1441,21 @@ class TessOrchestrator:
                 capability_catalog=catalog,
                 alert_mode=alert_mode,
             )
+            if classified.metadata.get("case_lookup"):
+                # A lookup is read-only: it may inspect the already-owned case
+                # but must not be forced back through safety intake or treated
+                # as a new operational request.
+                return classified.model_copy(update={
+                    "intent_type": "general_query",
+                    "action_requested": False,
+                    "requested_action": None,
+                    "missing_information": [],
+                    "metadata": {
+                        **classified.metadata,
+                        "case_lookup": True,
+                        "action_not_requested": True,
+                    },
+                })
             if (
                 isinstance(pending_case, dict)
                 and pending_case.get("domain") in {"safety", "emergency"}
