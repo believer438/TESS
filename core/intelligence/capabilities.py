@@ -11,6 +11,12 @@ import re
 from typing import Any
 
 
+def _is_runtime_state(value: Any, expected: str) -> bool:
+    """Compare enum/string states without treating DISCONNECTED as CONNECTED."""
+    normalized = str(value or "").strip().upper().split(".")[-1]
+    return normalized == expected.upper()
+
+
 def _relevance_score(item: dict[str, Any], query: str, domain: str) -> int:
     """Rank registry entries without turning routing into a keyword trigger.
 
@@ -216,8 +222,8 @@ def build_capability_catalog(
             connector_mode = str(getattr(service, "mode", "UNCONFIGURED"))
             connector_status = str(getattr(service, "status", "UNAVAILABLE"))
             real_execution = (
-                connector_status.casefold().endswith("connected")
-                and connector_mode.upper().endswith("PRODUCTION")
+                _is_runtime_state(connector_status, "CONNECTED")
+                and _is_runtime_state(connector_mode, "PRODUCTION")
             )
             tools.append(
                 {
@@ -246,7 +252,7 @@ def build_capability_catalog(
                     "connector_id": service.connector_id,
                     "status": str(service.status),
                     "mode": str(service.mode),
-                    "available_for_real_execution": str(service.status).lower().endswith("connected") and str(service.mode).upper().endswith("PRODUCTION"),
+                    "available_for_real_execution": _is_runtime_state(service.status, "CONNECTED") and _is_runtime_state(service.mode, "PRODUCTION"),
                 }
             )
 

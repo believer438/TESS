@@ -166,6 +166,8 @@ class RAGService:
             raise ValueError("tenant_id requis pour l'ingestion")
         if not document_id.strip():
             raise ValueError("document_id requis pour l'ingestion")
+        if version < 1:
+            raise ValueError("document version must be positive")
         extracted = extract_document_text(content, media_type=media_type, filename=filename)
         chunks = chunk_document_text(
             extracted.text,

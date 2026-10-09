@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from types import SimpleNamespace
 
 from core.intelligence.agents.dialogue import DialogueLLMAgent
 from core.intelligence.capabilities import (
@@ -303,6 +304,21 @@ def test_capability_catalog_contains_contract_not_secrets() -> None:
     assert catalog["rules"]["llm_may_not_execute_tools"] is True
     assert catalog["rules"]["llm_may_not_claim_success_without_verified_result"] is True
     assert "api_key" not in str(catalog).lower()
+
+
+def test_disconnected_service_is_never_advertised_as_real() -> None:
+    runtime = SimpleNamespace(
+        list_user_services=lambda _user_id: [
+            SimpleNamespace(
+                service_id="banking",
+                connector_id="banking",
+                status="Disconnected",
+                mode="PRODUCTION",
+            )
+        ]
+    )
+    catalog = build_capability_catalog(connect_service=runtime, user_id="user-1")
+    assert catalog["services"][0]["available_for_real_execution"] is False
 
 
 def test_self_knowledge_keeps_capability_and_outcome_separate() -> None:

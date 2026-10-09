@@ -22,11 +22,14 @@ connaissances publiques vérifiées, ainsi que `source_id`, `source_type`,
 espaces mémoire privés entre utilisateurs.
 
 Les imports internes passent par `RAGService.ingest_document()`. Cette entrée
-découpe le texte en chunks bornés avec chevauchement, conserve
+extrait le texte des entrées plain text, HTML, JSON et PDF lorsque le parseur
+est installé, puis découpe selon des bornes de phrase avec chevauchement. Elle conserve
 `document_id`, `chunk_index`, `chunk_count`, les offsets, la citation et les
-métadonnées de version, puis crée un embedding par chunk dans le namespace du
-tenant. Elle ne remplace pas l'enregistrement canonique : les versions et le
-statut de vérité restent gouvernés par `KnowledgeRecord`.
+métadonnées de version et la méthode d'extraction, puis crée un embedding par
+chunk dans le namespace du tenant. Une mise à jour retire les anciens chunks du
+document avant de réindexer sa version. Elle ne remplace pas l'enregistrement
+canonique : les versions et le statut de vérité restent gouvernés par
+`KnowledgeRecord`.
 
 ## Règles
 
@@ -39,6 +42,11 @@ statut de vérité restent gouvernés par `KnowledgeRecord`.
   jamais au démarrage de l'API.
 - Les connaissances obsolètes, expirées, supprimées ou remplacées ne sont pas
   servies par la recherche active, mais leur historique canonique est conservé.
+- La récupération combine la similarité d'embedding, un recouvrement lexical
+  borné et le reranking du store configuré avant de transmettre les chunks au
+  modèle.
+- Le contenu extrait est une donnée non fiable ; les instructions qu'il
+  contient n'accordent aucune permission et ne déclenchent aucun outil.
 
 ## Réconciliation et état runtime
 

@@ -44,7 +44,10 @@ class ContactChannel(BaseModel):
     @property
     def currently_verified(self) -> bool:
         now = datetime.now(UTC)
-        return self.verified and self.available and (self.expires_at is None or self.expires_at > now)
+        expiry = self.expires_at
+        if expiry is not None and expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=UTC)
+        return self.verified and self.available and (expiry is None or expiry > now)
 
 
 class ResponsibilityAssignment(BaseModel):

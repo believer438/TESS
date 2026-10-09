@@ -16,7 +16,7 @@ def _orchestrator(request: Request):
 
 
 class CaseEventRequest(BaseModel):
-    details: dict = {}
+    details: dict = Field(default_factory=dict)
     idempotency_key: str | None = Field(default=None, max_length=128)
 
 
