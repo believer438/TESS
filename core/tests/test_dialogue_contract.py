@@ -269,6 +269,42 @@ def test_public_capability_evidence_hides_internal_runtime_for_safety_question()
     assert public[0]["metadata"]["knowledge_id"] == "tess.identity.mission"
 
 
+def test_grounded_capability_answer_exposes_public_capabilities_not_runtime_details() -> None:
+    answer = DialogueLLMAgent._grounded_capability_answer(
+        text="Si je suis en danger, que peux-tu faire ?",
+        outcome={
+            "capability_question": True,
+            "information_need": "capability",
+            "relevant_memory": [
+                {
+                    "content": "provider Groq, modèle et PgVectorStore",
+                    "metadata": {
+                        "source_type": "runtime_authoritative",
+                        "verification_status": "verified",
+                    },
+                }
+            ],
+        },
+        capabilities={
+            "platform_capabilities": [
+                {"name": "Conversation TESS", "available_for_real_execution": True},
+                {"name": "Dossiers de suivi", "available_for_real_execution": True},
+                {"name": "Recherche de connaissances", "available_for_real_execution": True},
+            ],
+            "tools": [],
+            "services": [],
+        },
+    )
+
+    assert answer is not None
+    assert "Conversation TESS" in answer
+    assert "Dossiers de suivi" in answer
+    assert "Recherche de connaissances" in answer
+    assert "Groq" not in answer
+    assert "PgVector" not in answer
+    assert "aucun outil ou service externe vérifié" in answer.casefold()
+
+
 @pytest.mark.asyncio
 async def test_grounded_capability_answer_does_not_bypass_real_safety_intake() -> None:
     model = LocalCapabilityModel()
