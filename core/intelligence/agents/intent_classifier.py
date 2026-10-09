@@ -541,6 +541,8 @@ class IntentClassifierLLM:
             "personne derriere", "quelqu'un derrière", "quelqu'un derriere",
             "personne inconnue", "intrus", "cambrioleur", "se cache",
             "me suit",
+            "kidnap", "enlèv", "enlev", "séquestr", "sequestr", "enferm",
+            "retenu", "retenue",
         )
         relationship_or_threat = (
             "mari", "conjoint", "femme", "homme chez moi", "chez moi",
@@ -565,6 +567,14 @@ class IntentClassifierLLM:
             or "en danger immediat" in normalized
             or "danger immédiat" in normalized
             or "danger immediat" in normalized
+            or "kidnap" in normalized
+            or "enlèv" in normalized
+            or "enlev" in normalized
+            or "séquestr" in normalized
+            or "sequestr" in normalized
+            or "enferm" in normalized
+            or "retenu" in normalized
+            or "retenue" in normalized
         )
         return direct_danger or any(term in normalized for term in relationship_or_threat)
 
