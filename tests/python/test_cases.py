@@ -1,4 +1,6 @@
-from core.cases import CaseService, CaseStatus
+from datetime import datetime, timezone
+
+from core.cases import CaseRecord, CaseService, CaseStatus
 from core.api.services.orchestrator import OrchestratorService
 
 
@@ -227,3 +229,22 @@ def test_case_lookup_fallback_is_read_only_and_narrow() -> None:
     assert OrchestratorService._is_case_lookup_fallback("Ou est mon dossier ?")
     assert OrchestratorService._is_case_lookup_fallback("Donne-moi le code du signalement")
     assert not OrchestratorService._is_case_lookup_fallback("Je veux créer un dossier")
+
+
+def test_follow_up_records_unknown_location_without_reasking_it() -> None:
+    case = CaseRecord(
+        case_id="case-unknown-location",
+        user_id="guest-user",
+        session_id="session-unknown-location",
+        domain="safety",
+        status=CaseStatus.NEEDS_INFORMATION,
+        collected={"missing_information": ["location", "people_affected"]},
+        created_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+    )
+    updates = OrchestratorService._extract_case_updates(
+        "Je sais pas comment je peux le savoir",
+        pending_case=case,
+        request_context={},
+    )
+    assert updates["collected"]["unavailable_fields"] == ["location"]

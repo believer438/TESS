@@ -477,9 +477,11 @@ class OrchestratorService:
                 "city": {"city", "city_or_location"},
                 "contact_phone": {"contact_phone", "phone", "telephone"},
             }
+            unavailable_fields = set(collected.get("unavailable_fields") or [])
             missing = [
                 field for field in missing
-                if not any(field in known_aliases.get(known, {known}) for known in known_fields)
+                if field not in unavailable_fields
+                and not any(field in known_aliases.get(known, {known}) for known in known_fields)
             ]
             collected["known_fields"] = sorted(known_fields)
             collected["missing_information"] = missing
@@ -1306,7 +1308,11 @@ class OrchestratorService:
             CaseStatus.NEEDS_INFORMATION,
             CaseStatus.AWAITING_CONFIRMATION,
         }:
-            reply = self._case_confirmation_reply(saved_case, reply)
+            # Le code est annoncé à la création. Les tours suivants doivent
+            # rester conversationnels : répéter le préambule administratif à
+            # chaque réponse donne l'impression que TESS recrée le dossier.
+            if pending_case is None:
+                reply = self._case_confirmation_reply(saved_case, reply)
         data["intelligence"] = intelligence
         reply = compact_user_reply(reply)
 
@@ -1603,6 +1609,27 @@ class OrchestratorService:
         normalized = re.sub(r"\s+", " ", text.strip(), flags=re.UNICODE)
         folded = normalized.casefold()
         updates: dict[str, object] = {}
+
+        # Un utilisateur peut honnêtement ne pas connaître sa localisation.
+        # Enregistrer cette impossibilité évite de redemander le même champ à
+        # chaque tour; cela ne transforme pas l'absence de lieu en lieu connu.
+        if (
+            pending_case is not None
+            and re.search(
+                r"\b(?:je\s+sais\s+pas|je\s+ne\s+sais\s+pas|"
+                r"je\s+n['’]ai\s+aucune\s+idée|je\s+ne\s+connais\s+pas\s+l['’]?endroit|"
+                r"impossible\s+de\s+savoir\s+où)\b",
+                folded,
+            )
+            and any(
+                field in set((getattr(pending_case, "collected", {}) or {}).get("missing_information") or [])
+                for field in ("location", "city_or_location")
+            )
+        ):
+            updates.setdefault("collected", {})
+            unavailable = set(updates["collected"].get("unavailable_fields") or [])
+            unavailable.add("location")
+            updates["collected"]["unavailable_fields"] = sorted(unavailable)
 
         country_match = re.search(
             r"\b(rdc|république démocratique du congo|republique democratique du congo|congo)\b",
