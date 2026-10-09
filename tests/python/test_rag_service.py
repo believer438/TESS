@@ -8,6 +8,7 @@ class FakeVectorStore:
     def __init__(self) -> None:
         self.namespace = None
         self.namespaces = []
+        self.documents = []
 
     async def search(self, query, *, top_k=5, namespace=None, min_score=0.0):
         self.namespace = namespace
@@ -30,6 +31,7 @@ class FakeVectorStore:
         ][:top_k]
 
     async def upsert(self, document):
+        self.documents.append(document)
         return document.id
 
 
@@ -66,3 +68,5 @@ async def test_document_ingestion_chunks_text_and_preserves_lineage() -> None:
     assert result.document_id == "policy-1"
     assert result.chunk_count >= 2
     assert result.chunk_ids[0] == "document:policy-1:chunk:0"
+    assert store.documents[0].metadata["source_id"] == "policy-1"
+    assert store.documents[0].metadata["knowledge_status"] == "active"

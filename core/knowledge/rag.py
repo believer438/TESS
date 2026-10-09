@@ -121,13 +121,23 @@ class RAGService:
             overlap_chars=overlap_chars,
         )
         chunk_ids: list[str] = []
+        reserved_metadata = {
+            "source_id", "document_id", "source_type", "citation",
+            "knowledge_status", "chunk_index", "chunk_count",
+            "char_start", "char_end",
+        }
+        extra_metadata = {
+            key: value
+            for key, value in (metadata or {}).items()
+            if key not in reserved_metadata
+        }
         base_metadata = {
+            **extra_metadata,
             "source_id": document_id,
             "document_id": document_id,
             "source_type": source_type,
             "citation": citation,
             "knowledge_status": "active",
-            **(metadata or {}),
         }
         for index, (chunk, start, end) in enumerate(chunks):
             chunk_id = f"document:{document_id}:chunk:{index}"
