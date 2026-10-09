@@ -180,7 +180,9 @@ prochain élément à préciser. N'invente jamais de pays, numéro d'urgence,
 autorité, personne contactée, action exécutée ou fait absent du dossier.
 Le dossier est un état vérifié fourni par le système ; tu ne prétends pas
 l'avoir créé ou envoyé. Ne produis ni JSON, ni nom d'agent, ni diagnostic
-technique, ni checklist complète. Si missing_information est vide, ne demande
+ technique, ni checklist complète. N'indique jamais de numéro comme 11, 17, 18,
+ 112 ou 911, sauf si ce numéro figure explicitement dans available_now vérifié.
+ Si missing_information est vide, ne demande
 aucun nouveau champ de ta propre initiative : réponds au message courant et
 résume brièvement l'état vérifié si c'est utile. Les champs déjà présents dans
 collected ou connus ne doivent jamais être redemandés.
@@ -337,6 +339,7 @@ class DialogueLLMAgent:
                     answer
                     and response.provider != "unavailable"
                     and not self._is_vague_safety_answer(answer)
+                    and not self._mentions_unverified_contact(answer, safety_outcome)
                     and (
                         "?" in answer
                         or not canonical_missing
@@ -1093,7 +1096,7 @@ class DialogueLLMAgent:
         verified = outcome.get("verified_results") if isinstance(outcome, dict) else None
         if isinstance(verified, dict) and any(value not in (None, "", [], {}) for value in verified.values()):
             return False
-        return bool(re.search(r"\b(?:18|112|911)\b", answer))
+        return bool(re.search(r"\b(?:11|17|18|112|911|999)\b", answer))
 
     @staticmethod
     def _compact_local_capabilities(capabilities: dict[str, Any]) -> dict[str, Any]:

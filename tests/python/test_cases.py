@@ -214,13 +214,6 @@ async def test_guest_case_survives_restart_and_can_be_claimed(tmp_path):
     assert (await restored.get_pending("user-1", "guest_session_1")).case_id == guest_case.case_id
 
 
-def test_explicit_topic_switch_does_not_inherit_safety_case() -> None:
-    assert OrchestratorService._is_explicit_topic_switch("Bonjour TESS")
-    assert OrchestratorService._is_explicit_topic_switch("Quel est mon solde bancaire ?")
-    assert OrchestratorService._is_explicit_topic_switch("Que peux-tu faire ?")
-    assert not OrchestratorService._is_explicit_topic_switch("Oui, il y a un danger immédiat")
-
-
 def test_explicit_danger_is_not_asked_again_as_a_question() -> None:
     updates = OrchestratorService._extract_case_updates(
         "Je suis en danger, on vient de me kidnapper et je suis enfermé",
@@ -228,8 +221,3 @@ def test_explicit_danger_is_not_asked_again_as_a_question() -> None:
         request_context={},
     )
     assert updates["danger_immediate"] is True
-
-
-def test_case_lookup_and_confirmation_are_explicit() -> None:
-    assert OrchestratorService._is_case_lookup_request("Où est mon dossier ?")
-    assert OrchestratorService._is_case_lookup_request("Donne-moi le code du dossier")

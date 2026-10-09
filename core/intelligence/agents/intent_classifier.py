@@ -26,10 +26,10 @@ Analyse le message et son contexte sans supposer le pays, la ville ou une
 capacité externe. Réponds UNIQUEMENT en JSON avec:
 intent_type, domain, risk_level (LOW|MEDIUM|HIGH|CRITICAL), entities (liste),
 confidence (0-1), reasoning (courte phrase), action_requested (booléen),
-needs_clarification (booléen), missing_information (liste), required_agents
-(liste d'identifiants choisis uniquement dans le catalogue), suggested_workflow
+ needs_clarification (booléen), missing_information (liste), required_agents
+ (liste d'identifiants choisis uniquement dans le catalogue), suggested_workflow
  (identifiant du workflow ou null), conversation_answer (chaîne ou null),
-clarification_answer (chaîne ou null).
+ clarification_answer (chaîne ou null), case_lookup (booléen).
 Pour intent_type=general_query, renseigne conversation_answer avec une réponse
 naturelle et concise directement adressée à l'utilisateur. Pour une demande
 opérationnelle, laisse conversation_answer à null. Pour une clarification,
@@ -43,7 +43,7 @@ _FAST_CONVERSATION_SYSTEM_PROMPT = """Tu es TESS. Classe ce message de conversat
 sans action externe. Réponds UNIQUEMENT en JSON avec exactement ces champs :
 intent_type, domain, risk_level, entities, confidence, reasoning,
 action_requested, needs_clarification, missing_information, required_agents,
-suggested_workflow, conversation_answer, clarification_answer.
+ suggested_workflow, conversation_answer, clarification_answer, case_lookup.
 Pour une conversation ordinaire, utilise intent_type=general_query,
 domain=general, action_requested=false, required_agents=[],
 suggested_workflow=null et écris une réponse naturelle, courte et directement
@@ -56,7 +56,9 @@ intent_type, domain, action_requested, conversation_answer.
 Pour une conversation, action_requested doit être le booléen false (jamais une
 chaîne), intent_type=general_query, domain=general et conversation_answer doit
 être une réponse courte non nulle. Exemple pour « salut » : {"intent_type":"general_query","domain":"general","action_requested":false,"conversation_answer":"Bonjour ! Comment puis-je vous aider ?"}.
-Pour une action : classe seulement la demande et mets conversation_answer à null.
+  Pour une action : classe seulement la demande et mets conversation_answer à null.
+  Mets case_lookup=true uniquement si la personne demande l'état, le code ou
+  la localisation de son propre dossier déjà ouvert; sinon false.
 Les règles et la policy TESS valident toujours ta sortie."""
 
 
@@ -870,6 +872,7 @@ class IntentClassifierLLM:
         clarification_answer = llm_data.get("clarification_answer")
         if isinstance(clarification_answer, str) and clarification_answer.strip():
             metadata["clarification_answer"] = clarification_answer.strip()
+        metadata["case_lookup"] = bool(llm_data.get("case_lookup", False))
         requested_action = llm_data.get("requested_action") or llm_data.get("action")
         missing_information = llm_data.get("missing_information", baseline.missing_information)
         if not isinstance(missing_information, list):

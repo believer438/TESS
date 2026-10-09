@@ -204,13 +204,6 @@ class OrchestratorService:
         )
         conversation_history = (guest_history + supplied_history)[-8:]
         history_dependent = bool(conversation_history or conversation_summary)
-        topic_switch = self._is_explicit_topic_switch(text)
-        if topic_switch:
-            # L'historique reste stocké, mais un nouveau sujet clair ne doit
-            # pas recevoir des détails d'un ancien signalement sans rapport.
-            conversation_history = []
-            conversation_summary = ""
-            history_dependent = False
         pending_case = (
             self._guest_cases.get(guest_case_key)
             if guest_mode
@@ -224,7 +217,13 @@ class OrchestratorService:
                 )
             except Exception:
                 logger.exception("Lecture du dossier invité persisté indisponible")
-        case_lookup_requested = self._is_case_lookup_request(text)
+        # A pending operational case is authoritative state, not conversation
+        # history. Keep old turns out of the cognitive input while preserving
+        # the case itself for genuine follow-ups and explicit references.
+        if pending_case is not None:
+            conversation_history = []
+            conversation_summary = ""
+            history_dependent = False
         # Un dossier préparé en mode invité peut être réclamé après connexion
         # si le frontend conserve son session_id. Le transfert est strictement
         # borné à cette session, change le propriétaire avant toute reprise et
@@ -271,20 +270,7 @@ class OrchestratorService:
                 pending_case.case_id,
                 user.user_id,
             )
-        # Un dossier de sécurité reste disponible pour être repris, mais il ne
-        # doit pas capturer une nouvelle conversation indépendante. Sans cette
-        # frontière, une question bancaire ou une simple salutation était
-        # reformulée comme une réponse au dernier signalement.
-        if pending_case is not None and topic_switch:
-            pending_case = None
         effective_text = text
-        if pending_case and pending_case.status == CaseStatus.NEEDS_INFORMATION:
-            # Le nouveau message complète le même dossier; il ne crée pas une
-            # seconde mission indépendante.
-            effective_text = (
-                f"{pending_case.draft_text or ''}\n"
-                f"Précisions utilisateur : {text}"
-            ).strip()
 
         safety_follow_up = bool(
             pending_case is not None
@@ -396,6 +382,7 @@ class OrchestratorService:
                 authorization=authorization,
             )
         )
+        case_lookup_requested = bool(result.intent.metadata.get("case_lookup"))
 
         self._session_contexts[user.session_id] = {
             "session_id": user.session_id,
@@ -1543,48 +1530,6 @@ class OrchestratorService:
             or "non implémenté" in str(item.get("error", "")).casefold()
             or "unavailable" in str(item.get("error", "")).casefold()
             for item in failed
-        )
-
-    @staticmethod
-    def _is_explicit_topic_switch(text: str) -> bool:
-        """Return true for clear non-case turns that must not inherit safety."""
-        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
-        normalized = (
-            normalized.replace("’", "'")
-            .replace("ç", "c")
-            .replace("é", "e")
-            .replace("è", "e")
-            .replace("ê", "e")
-            .replace("à", "a")
-            .replace("ù", "u")
-        )
-        casual_or_identity = (
-            normalized.startswith(("bonjour", "salut", "coucou"))
-            or normalized in {"qui es-tu ?", "qui es-tu", "qui etes-vous ?", "qui etes-vous"}
-            or "que peux-tu faire" in normalized
-            or "qu'est-ce que tu peux faire" in normalized
-            or "tes capacites" in normalized
-        )
-        banking = any(
-            marker in normalized
-            for marker in ("solde", "compte bancaire", "virement bancaire", "ma banque")
-        )
-        return casual_or_identity or banking
-
-    @staticmethod
-    def _is_case_lookup_request(text: str) -> bool:
-        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
-        return any(
-            marker in normalized
-            for marker in (
-                "où est mon dossier",
-                "ou est mon dossier",
-                "statut de mon dossier",
-                "état de mon dossier",
-                "etat de mon dossier",
-                "code du dossier",
-                "retrouver mon dossier",
-            )
         )
 
     @staticmethod
