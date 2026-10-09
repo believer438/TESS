@@ -1301,6 +1301,8 @@ class OrchestratorService:
         case_for_reply = saved_case or pending_case
         if case_lookup_requested and case_for_reply is not None:
             reply = self._case_lookup_reply(case_for_reply)
+            waiting_for_user = False
+            data.pop("waiting_for_user", None)
         elif saved_case is not None and saved_case.status in {
             CaseStatus.DRAFT,
             CaseStatus.NEEDS_INFORMATION,
