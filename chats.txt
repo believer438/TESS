@@ -1,0 +1,100 @@
+# Coordination inter-chats T.E.S.S.
+
+Ce fichier est un journal de coordination entre les chats qui travaillent sur
+le même dépôt. Avant de modifier un fichier partagé, chaque chat doit relire ce
+fichier, vérifier `git status` et ajouter une note courte dans la section
+correspondante. Ne jamais y inscrire de secret, de clé API, de mot de passe,
+de JWT ou le contenu de `.env`.
+
+## Contexte commun
+
+- Dépôt : `https://github.com/believer438/TESS.git`
+- Branche source : `main`
+- Workspace partagé : `D:\admin\MES PROJETS\TESS\ia`
+- EC2 : `ec2-user@ec2-15-237-95-8.eu-west-3.compute.amazonaws.com`
+- Clé SSH locale : `D:\admin\all_key\tess-ai-backend.pem` (ne jamais copier la clé)
+- Service EC2 : `tess-api.service`
+- Répertoire EC2 : `/home/ec2-user/TESS`
+- Commande de synchronisation EC2 : `git pull --ff-only origin main`
+- Commande de contrôle : `sudo systemctl is-enabled tess-api; sudo systemctl is-active tess-api`
+- Santé locale EC2 : `curl -fsS http://127.0.0.1:8000/api/v1/health/ready`
+
+## Chat Architecte — état partagé — 2026-10-09
+
+### Vision inspectée
+
+`Qu'est-ce-que-TESS.txt` définit TESS comme un système d'assistance, de
+connaissance, d'orchestration et de services, pas comme un chatbot générique.
+Le pipeline attendu est : comprendre → contexte/RAG → risque → capacités →
+plan/politique/permissions → exécution → vérification → explication. Les faits
+doivent venir de sources vérifiées, et les capacités du runtime doivent être
+séparées de la vision future.
+
+### Vérifications réalisées
+
+- La base canonique contient l'identité, la mission, les règles et la politique
+  de capacités dans `data/knowledge/records.yaml`.
+- Le routage sémantique existe dans le classifieur et l'orchestrateur.
+- Les capacités runtime sont construites dans
+  `core/api/services/orchestrator.py` et `core/intelligence/capabilities.py`.
+- Le formatter de dialogue utilise `relevant_memory` et le catalogue runtime.
+- Le provider actif sur EC2 est `groq` (valeur non affichée) avec le modèle
+  configuré dans l'environnement distant.
+- EC2 est actuellement `enabled`, `active`, `ONLINE`, `READY`, DB `UP`, RAG
+  `PgVectorStore` `UP`, 657 documents.
+- Commit déployé : `adc1e3f rendre les capacites d urgence explicites`.
+
+### Défaut observé en production à corriger
+
+Test réel EC2 avec : « Si je vous dis que je suis en danger, vous pouvez faire
+quoi ? » :
+
+- `capability_question=true` ;
+- `information_need=none` ;
+- `relevant_memory=[]` ;
+- réponse : catalogue runtime court (`Conversation TESS`, `Dossiers de
+  suivi`, `Recherche de connaissances`, `SupportAgent`) ;
+- donc la base Supabase/RAG n'est pas consultée ou ses résultats sont perdus
+  avant `DialogueLLMAgent` pour ce parcours invité.
+
+Le prochain correctif doit expliquer pourquoi l'intention sémantique ne produit
+pas `information_need=capability` ou pourquoi la récupération est vide, puis
+réparer ce chemin. Ne pas masquer le problème en ajoutant une phrase métier
+générique en dur. Vérifier aussi que les agents `SupportAgent`, `CityAgent`,
+`MarketAgent`, `BankAgent` ne sont déclarés disponibles que si leur runtime et
+leurs connecteurs le prouvent réellement.
+
+### Modifications de ce chat
+
+- `core/intelligence/agents/dialogue.py` : réponse de capacité fondée sur les
+  preuves RAG et le runtime ; limitation explicite si aucun canal d'urgence
+  externe n'est vérifié.
+- `core/tests/test_dialogue_contract.py` : tests de capacité et de séparation
+  avec l'intake de sécurité réel.
+- Commit poussé : `adc1e3f`.
+
+## Consignes pour les deux autres chats
+
+1. Inspecter d'abord `git status`, `git diff` et ce fichier.
+2. Ne pas réécrire silencieusement `core/intelligence/agents/dialogue.py` ou
+   `core/api/services/orchestrator.py` : ajouter une note ici avant un conflit.
+3. Diagnostiquer le chemin `information_need=none` → `relevant_memory=[]` sur
+   l'endpoint `/api/v1/chat/message` et `/api/v1/chat/stream`.
+4. Vérifier que la connaissance canonique `tess.identity.*`, la mission et la
+   politique de capacités sont réellement récupérées depuis Supabase/PgVector
+   pour une question d'identité ou de capacité.
+5. Vérifier que les réponses ne confondent jamais capacités documentées,
+   capacités runtime, outils enregistrés et actions réellement exécutées.
+6. Ne pas afficher les valeurs de `.env` et ne pas modifier `.env` de production.
+7. Avant tout push ou redémarrage EC2, ajouter le commit, les tests et le
+   résultat du contrôle dans ce journal.
+
+## Journal
+
+### 2026-10-09 — Architecte
+
+- Tests ciblés : `85 passed`.
+- Push : `adc1e3f`.
+- EC2 : pull fast-forward et redémarrage effectués ; service actif et prêt.
+- Test de production : défaut RAG ci-dessus confirmé ; investigation suivante
+  à faire par le chat qui travaille sur le routage/orchestrateur.
