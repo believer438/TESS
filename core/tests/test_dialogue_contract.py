@@ -508,3 +508,13 @@ def test_safety_opening_removes_repetitive_empathy_formula() -> None:
         "Je comprends que vous êtes en danger. Où êtes-vous maintenant ?"
     )
     assert answer == "Où êtes-vous maintenant ?"
+
+
+def test_safety_confusion_gets_plain_explanation_for_next_field() -> None:
+    answer = DialogueLLMAgent._safety_plain_explanation(
+        "quoi",
+        {"missing_information": ["people_affected", "requested_action"]},
+    )
+    assert answer is not None
+    assert "avec vous" in answer
+    assert "exposé" in answer

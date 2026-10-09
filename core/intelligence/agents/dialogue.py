@@ -324,6 +324,14 @@ class DialogueLLMAgent:
                     for item in (history or [])[-2:]
                 ],
             }
+            plain_explanation = self._safety_plain_explanation(text, safety_user)
+            if plain_explanation:
+                return DialogueDecision(
+                    kind="INCOMPLETE_REPORT",
+                    intent="safety_intake",
+                    needs_clarification=True,
+                    answer=plain_explanation,
+                )
             try:
                 response = await self._llm.complete(
                     [
@@ -965,6 +973,24 @@ class DialogueLLMAgent:
             ):
                 return True
         return False
+
+    @staticmethod
+    def _safety_plain_explanation(text: str, safety_user: dict[str, Any]) -> str | None:
+        """Explain the current field when the person signals confusion."""
+        normalized = " ".join(str(text or "").casefold().split())
+        if normalized.strip(" .!?;:") not in {"quoi", "comment", "comment ?"} and not any(
+            marker in normalized
+            for marker in ("vous comprenez pas", "tu comprends pas", "je comprends pas")
+        ):
+            return None
+        missing = list(safety_user.get("missing_information") or [])
+        if "location" in missing or "city_or_location" in missing:
+            return "Je vous demande seulement un repère sur l'endroit où vous êtes ; si vous ne le savez pas, dites-le sans prendre de risque."
+        if "people_affected" in missing:
+            return "Je vous demande seulement si quelqu'un est avec vous ou exposé ; si vous ne le savez pas, dites-le."
+        if "requested_action" in missing:
+            return "Je vous demande seulement si vous voulez conserver les faits dans TESS ou demander une coordination ; aucune action ne sera lancée sans vérification."
+        return "Je vous demande uniquement l'information encore manquante ; si vous ne la connaissez pas, dites-le et ne prenez aucun risque."
 
     @staticmethod
     def _safety_capability_limit_answer(answer: str, action_state: dict[str, Any]) -> bool:
