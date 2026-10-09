@@ -22,6 +22,46 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+def _public_relevant_memory(value: object) -> list[dict[str, object]]:
+    """Expose only verified, public evidence in the chat response.
+
+    The orchestrator needs the complete evidence set internally, but the
+    transport contract must not leak provider, model, registry or connector
+    metadata to ordinary clients.
+    """
+    if not isinstance(value, list):
+        return []
+    safe_metadata_keys = {
+        "knowledge_id",
+        "category",
+        "verification_status",
+        "confidence",
+        "citation",
+        "visibility",
+    }
+    public: list[dict[str, object]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        content = str(item.get("content") or "").strip()
+        metadata = item.get("metadata")
+        if not content or not isinstance(metadata, dict):
+            continue
+        visibility = str(metadata.get("visibility") or "public").casefold()
+        status = str(metadata.get("verification_status") or "").casefold()
+        if visibility not in {"public", ""} or status not in {"verified", "authoritative", "approved"}:
+            continue
+        public.append({
+            "content": content,
+            "metadata": {
+                key: metadata[key]
+                for key in safe_metadata_keys
+                if key in metadata
+            },
+        })
+    return public
+
+
 async def _process_message(
     body: ChatMessageRequest,
     user: ChatUserDep,
@@ -198,6 +238,10 @@ async def _process_message(
     result.data["transport_status"] = (
         "degraded" if intelligence.get("fallback") else "completed"
     )
+    # Keep the complete evidence in the internal orchestration/audit path, but
+    # never serialize runtime internals through the public chat contract.
+    if "relevant_memory" in result.data:
+        result.data["relevant_memory"] = _public_relevant_memory(result.data["relevant_memory"])
     return result
 
 
