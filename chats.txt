@@ -149,6 +149,12 @@ leurs connecteurs le prouvent réellement.
   `core/orchestrator/orchestrator.py` : le bypass reste réservé à une vraie
   intake de sécurité ; les questions de capacité récupèrent les preuves
   runtime. Tests ajoutés dans `core/tests/test_orchestrator_execution.py`.
+- Après `344fcad`, EC2 a confirmé que `information_need=capability` arrivait
+  bien, mais qu'un chunk vectoriel préchargé par la façade API empêchait le
+  Core de forcer le catalogue runtime. Correctif suivant en cours : pour une
+  capacité, le Core refait toujours la récupération avec
+  `force_runtime_knowledge=True` et exige une preuve `runtime_authoritative`.
+  Test d'acceptation ajouté dans `core/tests/test_core.py` ; ciblé : `10 passed`.
 
 ### 2026-10-09 — TESS-Architecte
 

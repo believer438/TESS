@@ -276,6 +276,33 @@ class TestOrchestrator:
         assert orchestrator.mission_system.list_missions() == []
 
     @pytest.mark.asyncio
+    async def test_capability_retrieval_overrides_prefetched_non_authoritative_memory(
+        self, registry: AgentRegistry, trace: TraceContext
+    ) -> None:
+        orchestrator = create_tess_core(registry, bootstrap_integrations=False)
+        result = await orchestrator.process_message(
+            ProcessMessageInput(
+                text="Si je vous dis que je suis en danger, vous pouvez faire quoi ?",
+                session_id="sess_capability",
+                user_id="user_1",
+                trace=trace,
+                context={
+                    "relevant_memory": [{
+                        "id": "vector:unrelated",
+                        "content": "Document sémantiquement similaire mais non autoritatif.",
+                        "metadata": {"source_type": "vector", "verification_status": "verified"},
+                    }],
+                },
+            )
+        )
+
+        assert result.report["information_need"] == "capability"
+        assert any(
+            item.get("metadata", {}).get("source_type") == "runtime_authoritative"
+            for item in result.report["relevant_memory"]
+        )
+
+    @pytest.mark.asyncio
     async def test_fire_emergency_pipeline(self, registry: AgentRegistry, trace: TraceContext) -> None:
         orchestrator = create_tess_core(registry)
         result = await orchestrator.process_message(

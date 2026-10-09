@@ -210,11 +210,21 @@ class TessOrchestrator:
             ),
         )
         information_need = str(intent_result.metadata.get("information_need") or "none").casefold()
-        if not relevant_memory and information_need in {"knowledge", "memory", "capability"}:
+        if information_need == "capability":
+            # The API facade may have preloaded a semantically similar chunk
+            # before the classifier ran. That chunk is not authoritative for a
+            # capability question and must not prevent the forced runtime
+            # catalog from being added to the context.
             relevant_memory = await self._retrieve_relevant_memory(
                 user_id=input_data.user_id,
                 query=str(intent_result.metadata.get("information_query") or input_data.text),
-                force_runtime_knowledge=information_need == "capability",
+                force_runtime_knowledge=True,
+            )
+        elif not relevant_memory and information_need in {"knowledge", "memory"}:
+            relevant_memory = await self._retrieve_relevant_memory(
+                user_id=input_data.user_id,
+                query=str(intent_result.metadata.get("information_query") or input_data.text),
+                force_runtime_knowledge=False,
             )
         guest_mode = bool(request_context.get("guest_mode")) or (
             input_data.user_id.startswith("guest_")
