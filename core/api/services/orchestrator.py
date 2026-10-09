@@ -454,7 +454,7 @@ class OrchestratorService:
             request_context=request_context or {},
         )
 
-        if status == "NEEDS_INFORMATION" and isinstance(case, dict):
+        if status == "NEEDS_INFORMATION" and isinstance(case, dict) and not case_lookup_requested:
             previous_collected = dict(getattr(pending_case, "collected", {}) or {})
             incoming_collected = dict(case.get("collected") or {})
             collected = {**previous_collected, **incoming_collected}

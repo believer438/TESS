@@ -1456,6 +1456,18 @@ class TessOrchestrator:
                         "action_not_requested": True,
                     },
                 })
+            # A pending safety case must not swallow a new request from a
+            # different operational domain.  The baseline classifier is the
+            # already-validated lightweight signal for this boundary; keep
+            # genuine safety follow-ups attached to the case, but let a
+            # banking/commerce/city request take its own route.
+            if (
+                isinstance(pending_case, dict)
+                and pending_case.get("domain") in {"safety", "emergency"}
+                and pending_case.get("status") == "NEEDS_INFORMATION"
+                and baseline.classified_domain not in {"general", "safety", "emergency"}
+            ):
+                return classified
             if (
                 isinstance(pending_case, dict)
                 and pending_case.get("domain") in {"safety", "emergency"}
