@@ -326,7 +326,7 @@ class DialogueLLMAgent:
                     max_tokens=72,
                     json_mode=False,
                 )
-                answer = response.content.strip()
+                answer = self._remove_generic_safety_opening(response.content.strip())
                 canonical_missing = safety_user.get("missing_information") or []
                 action_state = safety_user.get("action_state")
                 capability_limit_answer = self._safety_capability_limit_answer(
@@ -366,6 +366,7 @@ class DialogueLLMAgent:
                             answer=answer,
                             safety_user=safety_user,
                         ) or answer
+                        answer = self._remove_generic_safety_opening(answer)
                     return DialogueDecision(
                         kind="INCOMPLETE_REPORT",
                         intent="safety_intake",
