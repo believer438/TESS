@@ -1580,6 +1580,7 @@ class TessOrchestrator:
                 "post_incident_report": bool(intent_result.metadata.get("post_incident_report")),
                 "information_need": intent_result.metadata.get("information_need", "none"),
                 "information_query": intent_result.metadata.get("information_query"),
+                "information_scope": intent_result.metadata.get("information_scope", "none"),
                 "action_requested": intent_result.action_requested,
                 "requested_action": intent_result.requested_action,
             },

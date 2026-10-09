@@ -946,6 +946,7 @@ class OrchestratorService:
             data["self_knowledge"] = self_knowledge
             data["capability_question"] = capability_question
             data["information_need"] = result.intent.entities.get("information_need", "none")
+            data["information_scope"] = result.intent.entities.get("information_scope", "none")
             decision = await self._dialogue_llm.decide(
                 text,
                 history=data["request_context"].get("conversation_history", []),
@@ -981,6 +982,7 @@ class OrchestratorService:
                         "informational_request": informational_request,
                         "capability_question": capability_question,
                         "information_need": data["information_need"],
+                        "information_scope": data["information_scope"],
                         "information_query": result.intent.entities.get("information_query"),
                         "capability_resolution": initial_capability_resolution,
                         "requires_confirmation": result.policy.requires_confirmation,

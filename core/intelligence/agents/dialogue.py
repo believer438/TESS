@@ -937,6 +937,7 @@ class DialogueLLMAgent:
         information_need = str(outcome.get("information_need") or "none").casefold()
         if not outcome.get("capability_question") and information_need not in {"knowledge", "capability"}:
             return None
+        identity_scope = str(outcome.get("information_scope") or "").casefold() == "identity"
 
         evidence = outcome.get("relevant_memory")
         evidence = evidence if isinstance(evidence, list) else []
@@ -973,7 +974,7 @@ class DialogueLLMAgent:
                 if label and label not in available:
                     available.append(label)
 
-        if (information_need == "capability" or outcome.get("capability_question")) and (available or verified):
+        if not identity_scope and (information_need == "capability" or outcome.get("capability_question")) and (available or verified):
             if available:
                 external_available = technical_question and any(
                     isinstance(capabilities.get(section), list)
@@ -1000,6 +1001,8 @@ class DialogueLLMAgent:
                 if knowledge_id.startswith(("tess.identity.", "tess.mission."))
             ]
             grounded = " ".join((structured_identity or [content for _, content in verified])[:3])
+            if identity_scope:
+                return grounded
             if available:
                 answer = f"{grounded} Capacités actuellement disponibles : {', '.join(available[:4])}."
                 semantic_query = str(outcome.get("information_query") or text).casefold()

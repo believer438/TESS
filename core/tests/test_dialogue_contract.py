@@ -311,6 +311,43 @@ def test_grounded_capability_answer_exposes_public_capabilities_not_runtime_deta
     assert "aucun outil ou service externe vérifié" in answer.casefold()
 
 
+def test_identity_scope_has_priority_over_capability_catalog() -> None:
+    answer = DialogueLLMAgent._grounded_capability_answer(
+        text="Que signifie TESS et quelle est sa mission ?",
+        outcome={
+            "capability_question": True,
+            "information_need": "knowledge",
+            "information_scope": "identity",
+            "relevant_memory": [
+                {
+                    "content": "T.E.S.S. signifie TECHNICAL ENHANCED SMART SYSTEM.",
+                    "metadata": {
+                        "knowledge_id": "tess.identity.name",
+                        "verification_status": "verified",
+                    },
+                },
+                {
+                    "content": "La mission de T.E.S.S. est d'aider les personnes à comprendre et agir sous contrôle.",
+                    "metadata": {
+                        "knowledge_id": "tess.mission.intent_to_execution",
+                        "verification_status": "verified",
+                    },
+                },
+            ],
+        },
+        capabilities={
+            "platform_capabilities": [
+                {"name": "Conversation TESS", "available_for_real_execution": True},
+            ],
+        },
+    )
+
+    assert answer is not None
+    assert "TECHNICAL ENHANCED SMART SYSTEM" in answer
+    assert "mission de T.E.S.S." in answer
+    assert "Conversation TESS" not in answer
+
+
 @pytest.mark.asyncio
 async def test_grounded_capability_answer_does_not_bypass_real_safety_intake() -> None:
     model = LocalCapabilityModel()
