@@ -1679,7 +1679,7 @@ class OrchestratorService:
         elif re.search(r"\b(?:non|no)\s+(?:le\s+)?danger\s+n['’]?est\s+pas\s+(?:immédiat|immediat|immediate)\b|\b(?:non|no)\s+pas\s+(?:immédiat|immediat|immediate)\b", folded):
             updates["danger_immediate"] = False
         elif re.search(
-            r"\b(?:je\s+suis\s+en\s+danger|en\s+danger|kidnap(?:pé|pee|e)?|enlev(?:é|ee|e)?|"
+            r"\b(?:je\s+suis\s+en\s+danger|en\s+danger|kidnap\w*|enlev\w*|"
             r"séquestr(?:é|ee|e)?|enferm(?:é|ee|e)?|retenu(?:e)?|besoin\s+d['’]?aide\s+urgente)\b",
             folded,
         ):

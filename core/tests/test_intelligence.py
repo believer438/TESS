@@ -379,6 +379,15 @@ class TestIntentClassifierLLM:
         assert classified.action_requested is False
 
     @pytest.mark.asyncio
+    async def test_explicit_kidnapping_fact_removes_immediate_danger_question(self) -> None:
+        classified = await IntentClassifierLLM(
+            intent_engine=IntentEngine(agent_registry=AgentRegistry([])),
+            llm=HeuristicLLMProvider(),
+        ).classify("Je me suis fait kidnapper, je ne peux pas parler")
+        assert classified.metadata["danger_immediate_claimed"] is True
+        assert "danger_immediate" not in classified.missing_information
+
+    @pytest.mark.asyncio
     async def test_semantic_indirect_confinement_enters_safety_intake(self) -> None:
         class SemanticSafetyLLM:
             async def complete_json(self, messages, **kwargs):

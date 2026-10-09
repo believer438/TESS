@@ -134,7 +134,7 @@ class IntentClassifierLLM:
                 },
             })
         if self._is_sensitive_situation(text):
-            guarded = self._safety_intake_result(baseline)
+            guarded = self._safety_intake_result(baseline, text=text)
             return self._mark_alert_intake(guarded, text) if alert_mode else guarded
         local_router = (
             getattr(self._llm, "provider_name", None) == "ollama"
@@ -604,8 +604,14 @@ class IntentClassifierLLM:
         return direct_danger or any(term in normalized for term in relationship_or_threat)
 
     @staticmethod
-    def _safety_intake_result(baseline: IntentResult) -> IntentResult:
+    def _safety_intake_result(baseline: IntentResult, *, text: str = "") -> IntentResult:
         """Create the minimum verified safety state before dialogue generation."""
+        missing_information = [
+            "description", "location", "danger_immediate",
+            "people_affected", "requested_action",
+        ]
+        if IntentClassifierLLM._explicit_danger_claim(text):
+            missing_information.remove("danger_immediate")
         return baseline.model_copy(update={
             "intent_type": "clarification_required",
             "classified_domain": "safety",
@@ -615,10 +621,7 @@ class IntentClassifierLLM:
             "suggested_workflow": None,
             "action_requested": False,
             "requested_action": "collect_safety_report",
-            "missing_information": [
-                "description", "location", "danger_immediate",
-                "people_affected", "requested_action",
-            ],
+            "missing_information": missing_information,
             "metadata": {
                 **baseline.metadata,
                 "dialogue_state": "safety_intake",
@@ -626,8 +629,19 @@ class IntentClassifierLLM:
                 "document_type": "safety_report",
                 "requested_action": "collect_safety_report",
                 "safety_disclosure": True,
+                "danger_immediate_claimed": "danger_immediate" not in missing_information,
             },
         })
+
+    @staticmethod
+    def _explicit_danger_claim(text: str) -> bool:
+        """Extract an explicit danger claim as a safety fact, not an intent router."""
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        return bool(re.search(
+            r"je\s+suis\s+en\s+danger|en\s+danger|kidnap\w*|enlev\w*|"
+            r"séquestr\w*|sequestr\w*|enferm\w*|retenu\w*|retenue\w*",
+            normalized,
+        ))
 
     @staticmethod
     def _is_explanation_follow_up(text: str) -> bool:
