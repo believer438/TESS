@@ -142,6 +142,13 @@ leurs connecteurs le prouvent réellement.
   jamais être annoncés comme des services actifs ni produire une fausse
   confirmation. Le catalogue runtime les filtre partiellement ; vérifier les
   réponses, registres et endpoints qui les exposent.
+- Après `cc9fb2e`, le test EC2 a révélé un second contournement :
+  `_retrieve_relevant_memory()` rejetait tout texte contenant `danger` ou
+  `urgence`, même lorsqu'il s'agissait d'une question hypothétique avec
+  `force_runtime_knowledge=True`. Correction locale en cours dans
+  `core/orchestrator/orchestrator.py` : le bypass reste réservé à une vraie
+  intake de sécurité ; les questions de capacité récupèrent les preuves
+  runtime. Tests ajoutés dans `core/tests/test_orchestrator_execution.py`.
 
 ### 2026-10-09 — TESS-Architecte
 

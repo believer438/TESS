@@ -106,6 +106,55 @@ def test_memory_retrieval_skips_greetings_but_keeps_safety_context():
 
 
 @pytest.mark.asyncio
+async def test_hypothetical_safety_capability_question_retrieves_runtime_knowledge():
+    orchestrator = create_tess_core(
+        AgentRegistry(),
+        bootstrap_integrations=False,
+    )
+
+    class RecordingVectorStore:
+        def __init__(self):
+            self.calls = []
+
+        async def search(self, query, *, namespace, top_k, min_score):
+            self.calls.append((query, namespace, top_k, min_score))
+            return []
+
+    vector = RecordingVectorStore()
+    orchestrator.memory.vector = vector
+
+    await orchestrator._retrieve_relevant_memory(
+        user_id="guest-user",
+        query="Si je vous dis que je suis en danger, vous pouvez faire quoi ?",
+        force_runtime_knowledge=True,
+    )
+
+    assert len(vector.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_real_safety_intake_still_skips_semantic_memory():
+    orchestrator = create_tess_core(
+        AgentRegistry(),
+        bootstrap_integrations=False,
+    )
+
+    class FailingVectorStore:
+        async def search(self, *args, **kwargs):
+            raise AssertionError("semantic memory must not be queried for live intake")
+
+    orchestrator.memory.vector = FailingVectorStore()
+
+    result = await orchestrator._retrieve_relevant_memory(
+        user_id="guest-user",
+        query="Je suis en danger maintenant",
+        force_runtime_knowledge=False,
+    )
+
+    assert result == []
+
+
+@pytest.mark.asyncio
 async def test_new_operational_wording_reaches_connected_classifier():
     orchestrator = create_tess_core(
         AgentRegistry(),

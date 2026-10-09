@@ -1643,7 +1643,16 @@ class TessOrchestrator:
         # conversation context. Semantic memory is neither authoritative nor
         # useful for a live incident, and its embedding call can fail or add
         # latency before the dialogue model answers.
-        if self._is_safety_intake_text(query):
+        # A real safety disclosure must stay out of semantic memory: its
+        # durable case and bounded conversation context are authoritative.
+        # A hypothetical capability question can contain the same safety
+        # vocabulary, however, and an explicit runtime-knowledge request must
+        # still retrieve the verified capability facts needed to answer it.
+        if (
+            self._is_safety_intake_text(query)
+            and not force_runtime_knowledge
+            and not self._is_hypothetical_safety_question(query)
+        ):
             return []
         from core.knowledge.runtime import build_runtime_knowledge
 
