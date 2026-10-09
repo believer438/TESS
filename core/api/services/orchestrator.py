@@ -1312,6 +1312,8 @@ class OrchestratorService:
             # rester conversationnels : répéter le préambule administratif à
             # chaque réponse donne l'impression que TESS recrée le dossier.
             if pending_case is None:
+                if saved_case.domain in {"safety", "emergency"} and saved_case.danger_immediate is True:
+                    reply = self._initial_safety_guidance(reply)
                 reply = self._case_confirmation_reply(saved_case, reply)
         data["intelligence"] = intelligence
         reply = compact_user_reply(reply)
@@ -1557,7 +1559,22 @@ class OrchestratorService:
             f"Dossier {case_id} enregistré dans TESS. "
             "Il reste disponible pour être complété ; rien n’a été envoyé à un service externe."
         )
+        # Pour un danger, l'aide conversationnelle passe avant l'information
+        # administrative. Le dossier est un suivi en arrière-plan, jamais la
+        # première consigne imposée à la personne.
+        if case.domain in {"safety", "emergency"}:
+            return f"{answer.strip()} {prefix}".strip()
         return f"{prefix} {answer.strip()}".strip()
+
+    @staticmethod
+    def _initial_safety_guidance(answer: str) -> str:
+        """Add one discreet, non-localized safety instruction on first intake."""
+        guidance = (
+            "Ne prenez aucun risque pour me répondre. Si vous pouvez agir discrètement "
+            "sans vous exposer, cherchez une aide locale de confiance ; sinon ne faites "
+            "rien qui révèle votre présence."
+        )
+        return f"{guidance} {answer.strip()}".strip()
 
     @staticmethod
     def _is_case_lookup_fallback(text: str) -> bool:
