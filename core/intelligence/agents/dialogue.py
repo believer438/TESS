@@ -148,6 +148,13 @@ les deux derniers tours pour résoudre « cela », « vérifier », « lui » ou
 autre référence implicite avant de demander de quoi il s'agit. Pour une relance
 courte, réponds à l'intention du tour précédent et ne répète pas une limite
 déjà expliquée ; demande uniquement la précision qui manque encore.
+Un catalogue runtime peut être joint à ton entrée. Pour toute question sur
+TESS, son identité, ses capacités ou une action concrète, utilise uniquement ce
+catalogue : distingue une capacité conçue, disponible maintenant et réellement
+exécutable. Si aucun outil ou service vérifié ne permet l'action, dis-le
+clairement. Une question sur la possibilité d'appeler, d'envoyer, d'alerter ou
+de contacter n'est pas une action exécutée : réponds sur la capacité réelle et
+ne demande pas à l'utilisateur de reformuler sa demande.
 """
 
 _SAFETY_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS et tu conduis un entretien de sécurité.
@@ -163,6 +170,12 @@ technique, ni checklist complète. Si missing_information est vide, ne demande
 aucun nouveau champ de ta propre initiative : réponds au message courant et
 résume brièvement l'état vérifié si c'est utile. Les champs déjà présents dans
 collected ou connus ne doivent jamais être redemandés.
+Si le message demande seulement si TESS peut appeler la police, contacter un
+service ou effectuer une autre action, réponds d'abord directement à cette
+question à partir de available_now et action_state. Si aucun service vérifié
+n'est disponible, explique cette limite et précise qu'aucune action n'a été
+exécutée ; ne pose pas la question « quelle action souhaitez-vous ? ». Ne
+transforme pas une question de capacité en demande d'autorisation.
 """
 
 
@@ -296,12 +309,28 @@ class DialogueLLMAgent:
                 )
                 answer = response.content.strip()
                 canonical_missing = safety_user.get("missing_information") or []
+                action_state = safety_user.get("action_state")
+                capability_limit_answer = self._safety_capability_limit_answer(
+                    answer,
+                    action_state if isinstance(action_state, dict) else {},
+                )
                 if (
                     answer
                     and response.provider != "unavailable"
                     and not self._is_vague_safety_answer(answer)
-                    and ("?" in answer or not canonical_missing)
+                    and (
+                        "?" in answer
+                        or not canonical_missing
+                        or capability_limit_answer
+                    )
                 ):
+                    if capability_limit_answer:
+                        return DialogueDecision(
+                            kind="REFUSAL",
+                            intent="capability_unavailable",
+                            needs_clarification=False,
+                            answer=answer,
+                        )
                     if not canonical_missing and "?" in answer:
                         # Keep the model's natural acknowledgement, but do
                         # not display a collection question that the verified
@@ -388,6 +417,18 @@ class DialogueLLMAgent:
             direct_user = f"Message actuel de l'utilisateur : {text.strip()}"
             if recent:
                 direct_user += "\nÉchange récent utile :\n" + "\n".join(recent)
+            if isinstance(capabilities, dict) and capabilities:
+                direct_user += "\nÉtat runtime vérifié des capacités :\n" + json.dumps(
+                    capabilities,
+                    ensure_ascii=False,
+                    default=str,
+                )[:9000]
+            if isinstance(outcome.get("execution_state"), dict):
+                direct_user += "\nÉtat vérifié de l'action :\n" + json.dumps(
+                    outcome["execution_state"],
+                    ensure_ascii=False,
+                    default=str,
+                )
             try:
                 response = await self._llm.complete(
                     [
@@ -863,6 +904,31 @@ class DialogueLLMAgent:
             ):
                 return True
         return False
+
+    @staticmethod
+    def _safety_capability_limit_answer(answer: str, action_state: dict[str, Any]) -> bool:
+        """Accept a direct capability limitation instead of reopening intake.
+
+        This is response validation, not intent routing: the provider must have
+        explicitly stated that no verified action is available, while the
+        runtime must also report that the requested action was not executable.
+        """
+        if not isinstance(answer, str) or not answer.strip():
+            return False
+        if action_state.get("available") is not False or action_state.get("executed") is True:
+            return False
+        normalized = " ".join(answer.casefold().split())
+        return any(
+            phrase in normalized
+            for phrase in (
+                "je ne peux pas",
+                "je ne suis pas en mesure",
+                "aucun service",
+                "aucune action n'a été exécutée",
+                "aucune action n’a été exécutée",
+                "indisponible",
+            )
+        )
 
     async def _repair_known_safety_question(
         self,
