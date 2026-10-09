@@ -191,3 +191,24 @@ leurs connecteurs le prouvent réellement.
   inventorier le diff final, puis valider le parcours identité/capacité :
   intention → RAG canonique → preuves pertinentes → runtime réel → réponse
   honnête.
+
+### 2026-10-09 — Atlas
+
+- Les trois chats ont été invités à suspendre toute écriture Git pendant une
+  corruption/race des références ; aucune réinitialisation destructive n'a été
+  utilisée. Après stabilisation, `main` et `origin/main` pointent tous deux
+  vers `b265b504` et seuls les deux fichiers de vision locaux non suivis
+  restent hors Git.
+- Vérification locale : les tests ciblés identité/capacités/orchestrateur
+  passent (`90 passed`).
+- Vérification EC2 : `tess-api.service` est `active` et `enabled`, la santé est
+  `ONLINE`, la readiness est `READY`, la base est `UP`, l'identité est
+  `ONLINE`, le RAG est `UP` avec 659 documents et 4 agents.
+- Le parcours identité en production renvoie les faits canoniques vérifiés
+  (créateur, signification, vision publique, mission et pipeline), sans
+  prétendre avoir exécuté une action. Le parcours capacités a rencontré une
+  limite de fournisseur LLM HTTP 429 côté Groq, puis un fallback OpenRouter
+  également indisponible ; la réponse est restée honnêtement dégradée et
+  aucune action externe n'a été déclarée exécutée. Ce point relève de la
+  capacité fournisseur/quota, pas de la santé du service ni d'un secret à
+  copier dans ce journal.
