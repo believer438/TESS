@@ -134,6 +134,13 @@ mentionne pas les identifiants internes sauf si la personne demande les détails
 techniques. N'invente aucune capacité et ne prétends avoir exécuté une action.
 Ne réponds pas par une formule générique si le catalogue contient des
 capacités précises. Si un élément n'est pas vérifié, dis-le.
+Ne fournis jamais de numéro d'urgence, de pays, de service local, d'autorité,
+de contact ou de ressource externe qui n'apparaît pas explicitement dans l'état
+runtime vérifié. Ne fabrique pas d'exemple de congé, banque, commerce ou autre
+domaine métier pour expliquer un dossier : si un exemple est demandé, reste
+sur le type de dossier réellement exposé par le runtime et indique clairement
+qu'il s'agit d'un exemple. Une capacité générale de suivi ne prouve pas qu'un
+appel, une alerte ou une intervention externe est disponible.
 """
 
 _DIRECT_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS.
