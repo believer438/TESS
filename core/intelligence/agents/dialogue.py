@@ -995,7 +995,11 @@ class DialogueLLMAgent:
             # relevance and provenance. Do not reintroduce a second keyword
             # router here: a new identity, architecture or policy wording can
             # use the same grounded formatter.
-            grounded = " ".join(content for _, content in verified[:3])
+            structured_identity = [
+                content for knowledge_id, content in verified
+                if knowledge_id.startswith(("tess.identity.", "tess.mission."))
+            ]
+            grounded = " ".join((structured_identity or [content for _, content in verified])[:3])
             if available:
                 answer = f"{grounded} Capacités actuellement disponibles : {', '.join(available[:4])}."
                 semantic_query = str(outcome.get("information_query") or text).casefold()

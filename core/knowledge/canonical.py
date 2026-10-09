@@ -284,7 +284,8 @@ class CanonicalKnowledgeStore:
         if not tokens:
             return []
         clauses = []
-        params: dict[str, Any] = {"limit": max(1, min(int(limit), 50))}
+        candidate_limit = max(50, min(int(limit) * 10, 200))
+        params: dict[str, Any] = {"limit": candidate_limit}
         for index, token in enumerate(tokens):
             key = f"token_{index}"
             clauses.append(f"(content ILIKE :{key} OR subject ILIKE :{key})")
@@ -299,14 +300,18 @@ class CanonicalKnowledgeStore:
                           AND verification_status = 'verified'
                           AND visibility = 'public'
                           AND ({' OR '.join(clauses)})
-                        ORDER BY knowledge_id, source_priority ASC, version DESC,
-                                 updated_at DESC
+                        ORDER BY knowledge_id, version DESC, updated_at DESC
                         LIMIT :limit"""
                     ),
                     params,
                 )
             ).mappings().all()
-        return [KnowledgeRecord.model_validate(dict(row)) for row in rows]
+        records = [KnowledgeRecord.model_validate(dict(row)) for row in rows]
+        def relevance(record: KnowledgeRecord) -> tuple[int, int, int]:
+            haystack = f"{record.subject} {record.content or ''}".casefold()
+            matches = sum(token in haystack for token in tokens)
+            return (-matches, record.source_priority, -record.version)
+        return sorted(records, key=relevance)[: max(1, min(int(limit), 50))]
 
 
 def _params(record: KnowledgeRecord) -> dict[str, Any]:
