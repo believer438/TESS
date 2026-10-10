@@ -481,3 +481,17 @@ leurs connecteurs le prouvent réellement.
   « tes outils », « tes services » et les formulations « disponibles ».
 - Le test de contrat utilise désormais la question réelle « Quels sont tes
   agents et outils disponibles ? » afin d'empêcher une régression silencieuse.
+
+### 2026-10-10 — TESS-Architecte — régression fournisseur indisponible
+
+- La suite ciblée a révélé qu'une question d'identité restait neutre lorsque
+  les fournisseurs LLM étaient indisponibles. Le correctif doit autoriser le
+  filet lexical uniquement pour les questions d'information sûres, sans
+  réactiver le routage lexical des actions.
+
+### 2026-10-10 — TESS-Architecte — réponse inventory encore générique en live
+
+- Après déploiement du marqueur, EC2 classe bien la question comme
+  `capability_question`, mais le LLM peut encore retourner une phrase générique
+  avant le filet ancré. Le contrat doit donner priorité à la réponse dérivée du
+  catalogue runtime public lorsque celui-ci contient des capacités vérifiées.

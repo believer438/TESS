@@ -465,6 +465,22 @@ class DialogueLLMAgent:
                 "relevant_memory": capability_evidence,
                 "knowledge_gate": outcome.get("knowledge_gate") or {},
             }
+            # Le catalogue runtime vérifié est la source de vérité pour un
+            # inventaire. Un modèle peut produire une formule polie mais
+            # générique malgré le catalogue fourni ; elle ne doit pas masquer
+            # les capacités réellement disponibles.
+            grounded = self._grounded_capability_answer(
+                text=text,
+                outcome=outcome,
+                capabilities=capabilities or {},
+            )
+            if grounded:
+                return DialogueDecision(
+                    kind="ANSWER",
+                    intent="capability_question",
+                    needs_clarification=False,
+                    answer=grounded,
+                )
             try:
                 response = await self._llm.complete(
                     [
