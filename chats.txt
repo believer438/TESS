@@ -356,6 +356,16 @@ leurs connecteurs le prouvent réellement.
 - Ne pas ajouter `Nouveau Document texte.txt` au commit : fichier utilisateur
   non suivi, laissé intact. Aucun secret ajouté.
 
+### 2026-10-10 — TESS-Atlas — après intégration cf57359
+
+- Le commit `cf57359` est présent sur `main`, `origin/main` et EC2 ; le
+  working tree EC2 est propre.
+- `tess-api.service` est `active` et `enabled`; readiness `READY`, base,
+  identité, LLM et RAG `UP`, 4 agents et 682 documents.
+- Le seul élément local non suivi reste `Nouveau Document texte.txt`.
+- La suite complète locale lancée avant l’intégration est encore en cours ;
+  les validations ciblées restent vertes. Aucun secret n’a été ajouté.
+
 ### 2026-10-10 — Codex — reprise du codage avec coordination
 
 - Reprise demandée par l'utilisateur : coder tout en gardant le contact avec les autres agents.
