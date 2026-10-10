@@ -437,6 +437,35 @@ class TestIntentClassifierLLM:
         assert classified.metadata.get("dialogue_state") != "safety_intake"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Si je suis en danger, que peux-tu faire ?",
+            "Imaginons que je sois en danger, que peux-tu faire ?",
+            "Que peux-tu faire en cas de danger ?",
+        ],
+    )
+    async def test_hypothetical_safety_variants_never_open_intake(self, text: str) -> None:
+        classified = await IntentClassifierLLM(
+            intent_engine=IntentEngine(agent_registry=AgentRegistry([])),
+            llm=HeuristicLLMProvider(),
+        ).classify(text)
+
+        assert classified.metadata["capability_question"] is True
+        assert classified.action_requested is False
+        assert classified.metadata.get("dialogue_state") != "safety_intake"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("text", ["Je suis en danger", "Mon mari me menace"])
+    async def test_real_safety_disclosures_still_open_intake(self, text: str) -> None:
+        classified = await IntentClassifierLLM(
+            intent_engine=IntentEngine(agent_registry=AgentRegistry([])),
+            llm=HeuristicLLMProvider(),
+        ).classify(text)
+
+        assert classified.metadata["dialogue_state"] == "safety_intake"
+
+    @pytest.mark.asyncio
     async def test_explicit_kidnapping_fact_removes_immediate_danger_question(self) -> None:
         classified = await IntentClassifierLLM(
             intent_engine=IntentEngine(agent_registry=AgentRegistry([])),

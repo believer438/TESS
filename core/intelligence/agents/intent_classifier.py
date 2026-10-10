@@ -1009,6 +1009,7 @@ class IntentClassifierLLM:
                 "dans le cas où je serais en danger",
                 "dans le cas ou je serais en danger",
                 "imaginons que je sois en danger",
+                "en cas de danger",
                 "hypothétiquement",
                 "hypothetiquement",
             )
