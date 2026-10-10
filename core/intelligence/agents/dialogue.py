@@ -520,12 +520,40 @@ class DialogueLLMAgent:
                     max_tokens=256,
                     json_mode=False,
                 )
-                if response.content.strip() and not response.fallback:
+                answer = response.content.strip()
+                if answer and not response.fallback and ("…" in answer or "..." in answer):
+                    repair = await self._llm.complete(
+                        [
+                            LLMMessage(role=LLMRole.SYSTEM, content=_KNOWLEDGE_DIALOGUE_SYSTEM_PROMPT),
+                            LLMMessage(
+                                role=LLMRole.USER,
+                                content=json.dumps(
+                                    {
+                                        **knowledge_payload,
+                                        "previous_answer": answer,
+                                        "instruction": (
+                                            "Reformule entièrement la réponse. Ne recopie aucune phrase "
+                                            "incomplète et n'utilise aucun point de suspension. Termine "
+                                            "chaque phrase complètement à partir des faits vérifiés."
+                                        ),
+                                    },
+                                    ensure_ascii=False,
+                                    default=str,
+                                ),
+                            ),
+                        ],
+                        temperature=0.1,
+                        max_tokens=256,
+                        json_mode=False,
+                    )
+                    if repair.content.strip() and not repair.fallback:
+                        answer = repair.content.strip()
+                if answer and not response.fallback and "…" not in answer and "..." not in answer:
                     return DialogueDecision(
                         kind="ANSWER",
                         intent="knowledge_answer",
                         needs_clarification=False,
-                        answer=response.content.strip(),
+                        answer=answer,
                     )
             except Exception as exc:
                 logger.warning("Formulation des connaissances indisponible: %s", exc)
