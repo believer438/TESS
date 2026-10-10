@@ -73,7 +73,7 @@ def test_guest_data_removes_provider_and_model_details() -> None:
     serialized = str(sanitized)
     assert "groq" not in serialized
     assert "qwen" not in serialized
-    assert sanitized["llm_budget"] == {"model_calls": 2}
+    assert "llm_budget" not in sanitized
     assert sanitized["self_knowledge"]["AVAILABLE_NOW"] == {"capability_count": 3}
 
 
