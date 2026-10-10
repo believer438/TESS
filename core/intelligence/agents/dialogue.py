@@ -492,6 +492,7 @@ class DialogueLLMAgent:
         )
         if knowledge_dialogue:
             evidence = []
+            information_scope = str(outcome.get("information_scope") or "none").casefold()
             for item in outcome.get("relevant_memory") or []:
                 if not isinstance(item, dict):
                     continue
@@ -499,8 +500,13 @@ class DialogueLLMAgent:
                 status = str(metadata.get("verification_status") or "").casefold()
                 content = str(item.get("content") or "").strip()
                 if content and status in {"verified", "authoritative", "approved"}:
+                    knowledge_id = str(metadata.get("knowledge_id") or "")
+                    if information_scope == "identity" and not knowledge_id.startswith(
+                        ("tess.identity.", "tess.mission.")
+                    ):
+                        continue
                     evidence.append({
-                        "knowledge_id": str(metadata.get("knowledge_id") or ""),
+                        "knowledge_id": knowledge_id,
                         "fact": content[:1200],
                     })
             if not evidence:
