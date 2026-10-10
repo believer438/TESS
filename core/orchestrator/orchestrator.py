@@ -210,6 +210,16 @@ class TessOrchestrator:
             ),
         )
         information_need = str(intent_result.metadata.get("information_need") or "none").casefold()
+        if information_need in {"knowledge", "capability", "memory"}:
+            # Les tours documentaires restent dans la voie conversationnelle,
+            # mais leur récupération est une vraie étape du pipeline et doit
+            # être visible par SSE/WebSocket lorsqu'un transport le demande.
+            await self._emit_phase(
+                OrchestratorPhase.CONTEXT,
+                correlation_id,
+                events_emitted,
+                progress_callback,
+            )
         if information_need == "capability":
             # The API facade may have preloaded a semantically similar chunk
             # before the classifier ran. That chunk is not authoritative for a
@@ -331,6 +341,13 @@ class TessOrchestrator:
         if intent_result.intent_type == "general_query":
             user_roles = self._resolve_user_roles(input_data)
             policy = self._evaluate_policy(intent, list(routed.keys()), input_data, user_roles)
+            if information_need in {"knowledge", "capability", "memory"}:
+                await self._emit_phase(
+                    OrchestratorPhase.REPORT,
+                    correlation_id,
+                    events_emitted,
+                    progress_callback,
+                )
             return OrchestratorResult(
                 intent=intent,
                 mission_id="",
