@@ -526,7 +526,20 @@ class DialogueLLMAgent:
                     json_mode=False,
                 )
                 answer = response.content.strip()
-                if answer and not response.fallback and ("…" in answer or "..." in answer):
+                identity_name_facts = [
+                    item["fact"]
+                    for item in evidence
+                    if str(item.get("knowledge_id")) == "tess.identity.name"
+                ]
+                normalized_answer = answer.casefold()
+                missing_identity_fact = bool(
+                    outcome.get("information_scope") == "identity"
+                    and identity_name_facts
+                    and "technical enhanced smart system" not in normalized_answer
+                )
+                if answer and not response.fallback and (
+                    "…" in answer or "..." in answer or missing_identity_fact
+                ):
                     repair = await self._llm.complete(
                         [
                             LLMMessage(role=LLMRole.SYSTEM, content=_KNOWLEDGE_DIALOGUE_SYSTEM_PROMPT),
@@ -537,9 +550,11 @@ class DialogueLLMAgent:
                                         **knowledge_payload,
                                         "previous_answer": answer,
                                         "instruction": (
-                                            "Reformule entièrement la réponse. Ne recopie aucune phrase "
-                                            "incomplète et n'utilise aucun point de suspension. Termine "
-                                            "chaque phrase complètement à partir des faits vérifiés."
+                                            "Reformule entièrement la réponse. Reprends exactement les "
+                                            "valeurs essentielles des fiches vérifiées, notamment le nom "
+                                            "complet lorsque la question porte sur l'identité. Ne recopie "
+                                            "aucune phrase incomplète et n'utilise aucun point de suspension. "
+                                            "Termine chaque phrase complètement à partir des faits vérifiés."
                                         ),
                                     },
                                     ensure_ascii=False,
@@ -553,7 +568,17 @@ class DialogueLLMAgent:
                     )
                     if repair.content.strip() and not repair.fallback:
                         answer = repair.content.strip()
-                if answer and not response.fallback and "…" not in answer and "..." not in answer:
+                answer_has_identity_fact = (
+                    not identity_name_facts
+                    or "technical enhanced smart system" in answer.casefold()
+                )
+                if (
+                    answer
+                    and not response.fallback
+                    and "…" not in answer
+                    and "..." not in answer
+                    and answer_has_identity_fact
+                ):
                     return DialogueDecision(
                         kind="ANSWER",
                         intent="knowledge_answer",
