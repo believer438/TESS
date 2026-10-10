@@ -516,6 +516,11 @@ class DialogueLLMAgent:
                 "information_query": outcome.get("information_query") or text,
                 "information_scope": outcome.get("information_scope") or "none",
                 "verified_facts": evidence[:8],
+                "required_exact_facts": [
+                    item["fact"]
+                    for item in evidence
+                    if str(item.get("knowledge_id")) == "tess.identity.name"
+                ],
                 "conversation_history": (history or [])[-4:],
             }
             try:
@@ -532,19 +537,8 @@ class DialogueLLMAgent:
                     json_mode=False,
                 )
                 answer = response.content.strip()
-                identity_name_facts = [
-                    item["fact"]
-                    for item in evidence
-                    if str(item.get("knowledge_id")) == "tess.identity.name"
-                ]
-                normalized_answer = answer.casefold()
-                missing_identity_fact = bool(
-                    outcome.get("information_scope") == "identity"
-                    and identity_name_facts
-                    and "technical enhanced smart system" not in normalized_answer
-                )
                 if answer and not response.fallback and (
-                    "…" in answer or "..." in answer or missing_identity_fact
+                    "…" in answer or "..." in answer
                 ):
                     repair = await self._llm.complete(
                         [
@@ -574,16 +568,11 @@ class DialogueLLMAgent:
                     )
                     if repair.content.strip() and not repair.fallback:
                         answer = repair.content.strip()
-                answer_has_identity_fact = (
-                    not identity_name_facts
-                    or "technical enhanced smart system" in answer.casefold()
-                )
                 if (
                     answer
                     and not response.fallback
                     and "…" not in answer
                     and "..." not in answer
-                    and answer_has_identity_fact
                 ):
                     return DialogueDecision(
                         kind="ANSWER",
