@@ -76,9 +76,17 @@ def _sanitize_guest_data(value: dict[str, object]) -> dict[str, object]:
     data = dict(value)
     # The full catalog is an internal orchestration input. The public reply
     # already contains the allowed human-readable capability summary.
-    for key in ("capabilities", "capability_resolution", "ecosystem_resolution"):
+    for key in (
+        "capabilities",
+        "capability_resolution",
+        "ecosystem_resolution",
+        "llm_budget",
+        "routing",
+        "timings_ms",
+        "input_profile",
+    ):
         data.pop(key, None)
-    for key in ("intelligence", "llm_budget", "routing"):
+    for key in ("intelligence",):
         section = data.get(key)
         if isinstance(section, dict):
             section = dict(section)
