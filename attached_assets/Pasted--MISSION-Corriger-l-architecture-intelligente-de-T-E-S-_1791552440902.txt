@@ -1,0 +1,71 @@
+# MISSION — Corriger l’architecture intelligente de T.E.S.S. et construire sa gestion complète des urgences
+
+## Objectif
+
+Inspecte et améliore le projet T.E.S.S. existant pour obtenir une IA qui comprend réellement les intentions, exploite ses connaissances, utilise ses outils et gère les urgences de bout en bout, sans inventer d’informations ni prétendre avoir exécuté une action.
+
+### 1. Compréhension et orchestration
+
+Ne fais pas dépendre la compréhension des intentions exclusivement de mots-clés, de phrases exactes, de regex ou de scénarios codés manuellement. Utilise le modèle de langage, le contexte conversationnel et les capacités disponibles pour comprendre les formulations naturelles, les fautes, les synonymes, les messages incomplets, les références antérieures et les intentions multiples.
+
+L’orchestrateur contrôle les décisions d’exécution, les permissions, la sécurité, les coûts et le choix des capacités. Il détermine dynamiquement si une réponse directe, une recherche documentaire, une consultation de données opérationnelles, un outil ou un agent est nécessaire. Évite les appels inutiles, les boucles et les classifications systématiques. Les règles déterministes restent indispensables pour la sécurité, les validations et les contraintes métier.
+
+### 2. Connaissances et RAG
+
+Implémente un véritable pipeline RAG indépendant du fournisseur LLM : ingestion et extraction de documents, découpage adapté, métadonnées, sources, embeddings, indexation, recherche sémantique ou hybride, classement, références aux sources, versions, mises à jour et contrôle d’accès.
+
+Transmets au modèle uniquement les informations pertinentes. Si les résultats sont insuffisants, indique-le au lieu d’inventer. Sépare clairement la base de connaissances, la mémoire conversationnelle et les données opérationnelles. Réutilise les technologies existantes lorsqu’elles conviennent.
+
+### 3. Gestion intelligente des urgences
+
+Corrige en priorité le problème constaté : lorsqu’un utilisateur déclare avoir été kidnappé, T.E.S.S. doit comprendre le danger potentiel, fournir immédiatement une aide prudente, préserver le contexte et éviter les questions répétitives, les procédures administratives bloquantes et les réponses génériques.
+
+Couvre les urgences médicales, violences, enlèvements, incendies, accidents, catastrophes, disparitions, dangers collectifs, incidents urbains et compromissions numériques ou financières. Cette classification doit rester extensible et ne pas dépendre de formulations prédéfinies.
+
+Le modèle analyse le sens et propose une évaluation du risque ; le moteur de politiques applique les priorités et les actions autorisées. Distingue toujours les faits rapportés, les faits vérifiés et les interventions confirmées. Adapte les conseils au contexte, notamment si l’utilisateur est surveillé ou ne peut pas parler.
+
+### 4. Dossiers persistants et suivi opérationnel
+
+Implémente ou complète un véritable système de gestion des incidents dans le backend et la base de données. Chaque dossier doit comporter un identifiant unique, une catégorie, une priorité, un statut, une chronologie, les informations disponibles, les actions tentées, leurs résultats, les responsables, les notifications, les échéances et les conditions de résolution.
+
+Permets la création et la mise à jour des dossiers, la détection des doublons, le rattachement des messages successifs, l’affectation, les relances, l’escalade et la réouverture. Utilise des transactions, des contraintes d’intégrité et l’idempotence pour éviter les doublons. La mémoire du modèle ne remplace jamais la persistance en base.
+
+La création d’un dossier ne doit jamais retarder l’aide immédiate. Un dossier non résolu doit rester ouvert et ne peut être clôturé sans satisfaire les conditions prévues.
+
+### 5. Outils, services et intervention
+
+Inspecte le registre d’outils existant et implémente les capacités manquantes nécessaires : création et suivi des dossiers, recherche de services vérifiés, notifications, transmission d’alertes, suivi des accusés de réception, affectation, escalade et résolution.
+
+Chaque outil doit définir son contrat, ses paramètres, ses permissions, ses effets, ses validations, ses délais, ses erreurs et ses résultats. Le modèle peut proposer une action, mais seul l’orchestrateur autorisé peut l’exécuter.
+
+Construis un registre vérifiable des autorités, services de secours, équipes et prestataires : coordonnées, compétences, zones couvertes, canaux disponibles, sources et dates de vérification. N’invente jamais un numéro d’urgence, un service, une intégration ou une capacité. Ne prétends jamais qu’une alerte a été envoyée ou qu’une intervention a eu lieu sans confirmation vérifiable.
+
+Distingue notification préparée, envoyée, livrée, reçue, prise en charge, intervention et résolution. Si personne ne répond, applique les règles d’escalade configurées. Si aucun canal opérationnel n’existe, explique honnêtement cette limite et continue de fournir une aide utile.
+
+### 6. Agents, sécurité et résilience
+
+Conserve exactement les quatre agents existants : SupportAgent, CityAgent, MarketAgent et BankAgent. Réutilise leurs responsabilités et leurs capacités réelles ; ne crée pas un nouvel agent pour chaque scénario et ne construis pas d’architecture parallèle.
+
+Centralise les politiques de sécurité, les autorisations et le cycle de vie des incidents dans les services backend appropriés. Protège les données sensibles, isole les utilisateurs et leurs dossiers, contrôle les accès, journalise les actions et applique une politique de conservation des données.
+
+Corrige les erreurs de fournisseurs LLM, les timeouts, les refus d’outils, les pannes de base de données et les échecs de notification. Conserve le contexte, empêche les répétitions inutiles et fournis un traitement de secours honnête. Les messages internes comme « Vérification des autorisations » ne doivent jamais apparaître comme des réponses destinées à l’utilisateur.
+
+Les salutations et questions simples doivent emprunter un chemin léger. Ne déclenche que les connaissances, outils et agents nécessaires.
+
+### 7. API, interface et exploitation
+
+Intègre la gestion des incidents aux API et interfaces existantes sans casser leurs contrats. Prévois le suivi des dossiers et une interface opérateur pour consulter les urgences ouvertes, les priorités, les responsables, les alertes sans accusé de réception, les échecs et les escalades.
+
+Les intégrations téléphoniques, SMS, WhatsApp ou autorités ne doivent être considérées comme opérationnelles que si leurs connecteurs sont réellement implémentés, configurés et testés.
+
+### 8. Audit, tests et livraison
+
+Avant toute modification, inspecte le dépôt réel et identifie précisément les causes du défaut de compréhension des urgences, de l’invention du numéro 112, de la perte de contexte et des erreurs répétées. Présente le chemin d’exécution responsable et distingue les composants existants, incomplets, simulés et absents.
+
+Implémente progressivement et teste les formulations directes, indirectes, mal orthographiées et fragmentées, les urgences implicites, les messages successifs, les incidents simultanés, les doublons, les autorisations refusées, les outils indisponibles, les pannes du LLM, les recherches RAG sans résultat, les injections de prompt et les accès non autorisés.
+
+Les tests doivent vérifier les réponses affichées, les décisions, les appels d’outils, les effets en base, les permissions, les statuts et l’audit. Utilise des destinataires simulés en environnement de test, jamais de vrais appels d’urgence.
+
+À la livraison, fournis les causes identifiées, les fichiers modifiés, les migrations, les API, les outils réellement opérationnels, les tests exécutés et leurs résultats, les intégrations configurées ainsi que les limites restantes. Ne déclare aucune fonctionnalité opérationnelle sans preuve.
+
+**Critère final :** T.E.S.S. doit comprendre le sens et le contexte au lieu de simplement reconnaître des mots, récupérer des informations fiables au lieu de les inventer, exécuter des actions contrôlées au lieu de prétendre les avoir réalisées et gérer les incidents de leur signalement jusqu’à leur résolution vérifiée, même lorsqu’une partie de son système est indisponible.

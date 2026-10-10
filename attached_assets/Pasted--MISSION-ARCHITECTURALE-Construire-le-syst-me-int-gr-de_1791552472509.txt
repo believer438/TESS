@@ -1,0 +1,174 @@
+# MISSION ARCHITECTURALE — Construire le système intégré de gestion des urgences de T.E.S.S.
+
+## Objectif
+
+Faire évoluer le backend existant de T.E.S.S. pour qu’il puisse gérer les urgences et incidents de bout en bout : compréhension du danger, évaluation, création et suivi du dossier, sélection des services compétents, exécution des outils autorisés, notifications, prise en charge humaine, escalade, résolution et audit.
+
+Il ne s’agit pas d’ajouter quelques mots-clés ou de fabriquer des réponses préprogrammées. Il s’agit de concevoir et d’implémenter un véritable système opérationnel, intégré au backend, à la base de données, à l’orchestrateur, aux outils et aux interfaces existantes.
+
+## 1. Audit obligatoire avant modification
+
+Inspecte les fichiers réels du dépôt, les modèles de données, les migrations, les routes API, les agents, le registre d’outils, le gestionnaire de contexte, les intégrations et les tests.
+
+Identifie ce qui existe réellement, ce qui est partiellement implémenté, ce qui est simulé et ce qui manque. Retrace le chemin complet d’une demande d’urgence, depuis le message utilisateur jusqu’au résultat final.
+
+Ne suppose pas que des fonctions, tables, services ou intégrations existent. Ne crée pas une architecture parallèle et ne remplace pas le projet par une démonstration. Présente les causes des défaillances observées avant de modifier le code.
+
+## 2. Compréhension générale des urgences
+
+Le système doit reconnaître les situations à partir du sens, du contexte conversationnel et des informations disponibles. Il doit prendre en charge les fautes, synonymes, formulations indirectes, messages fragmentés, changements de sujet et situations comportant plusieurs risques.
+
+Les listes de mots-clés peuvent constituer un signal complémentaire, mais ne doivent pas être le mécanisme exclusif de reconnaissance.
+
+Distingue au minimum :
+
+* danger immédiat ou potentiellement immédiat ;
+* urgence médicale ;
+* violence, agression, enlèvement ou séquestration ;
+* incendie, accident et danger physique ;
+* catastrophe et danger collectif ;
+* disparition ou personne vulnérable en danger ;
+* compromission numérique ou financière ;
+* incident urbain et danger environnemental ;
+* signalement non urgent ;
+* demande d’information ou suivi d’un incident déjà ouvert.
+
+Cette classification est extensible. Une situation inconnue ne doit pas être ignorée parce qu’elle ne correspond pas à une catégorie prédéfinie.
+
+Le modèle peut analyser le langage et proposer une classification, mais le moteur de politiques doit appliquer les règles de sécurité et de permission. Une incertitude sérieuse doit être traitée prudemment, sans transformer un témoignage en fait vérifié.
+
+## 3. Traitement prioritaire
+
+Quand un danger est signalé, fournir immédiatement une aide conversationnelle adaptée. Ne pas bloquer cette aide sur la création d’un dossier, une recherche RAG, la disponibilité du LLM, une autorisation d’action externe ou l’exécution d’un outil.
+
+Ne pas demander inutilement à l’utilisateur de confirmer une évidence. Poser uniquement les questions qui peuvent modifier la conduite à tenir, sans retarder l’assistance.
+
+Adapter les recommandations au contexte : possibilité d’être surveillé, impossibilité de parler, localisation inconnue, danger qui s’aggrave ou absence de réseau. Ne jamais proposer une action susceptible d’augmenter le risque sans en évaluer les conséquences.
+
+## 4. Gestion persistante des incidents
+
+Implémente ou complète un véritable module de gestion des incidents dans la base de données.
+
+Chaque incident doit posséder :
+
+* un identifiant unique ;
+* une catégorie, une priorité et un statut ;
+* une date de création et une chronologie ;
+* les faits rapportés, séparés des faits vérifiés ;
+* les informations manquantes et le niveau de confiance ;
+* une localisation uniquement si elle est fournie ou obtenue de manière autorisée ;
+* les actions tentées, leurs résultats et les erreurs ;
+* le service responsable et l'opérateur éventuel ;
+* les notifications, accusés de réception et escalades ;
+* la prochaine étape attendue ;
+* les informations de résolution et les conditions de clôture.
+
+Permets de créer un dossier, d'y ajouter de nouveaux événements, de retrouver un dossier existant sans confusion, de détecter les doublons, de relier les incidents associés lorsque cela est justifié, de réaffecter un cas et de rouvrir un dossier lorsque nécessaire.
+
+Un dossier non résolu doit rester ouvert. Ne pas considérer la simple création d'un dossier comme une résolution.
+
+Utilise des transactions, des contraintes d'intégrité, des clés d'idempotence et une gestion sûre des appels répétés afin d'éviter les doublons lors des retries ou des interruptions.
+
+## 5. Registre de services et de capacités
+
+Construis ou complète un registre vérifiable des services, autorités, équipes internes et prestataires disponibles.
+
+Pour chaque service, conserve les types d'incidents pris en charge, les zones couvertes, les horaires, les contacts, les canaux réellement opérationnels, la source de vérification, la date de validation et le responsable de la mise à jour.
+
+Aucun numéro, organisme, délai d'intervention, contact ou capacité ne doit être inventé.
+
+Si les informations ne sont pas vérifiées, marque-les explicitement comme non vérifiées et ne les présente pas comme des voies d'intervention garanties.
+
+## 6. Registre d'outils et exécution contrôlée
+
+Inspecte les outils existants avant d'en ajouter. Définis des contrats explicites pour les opérations nécessaires, par exemple :
+
+* évaluer et classer un incident ;
+* créer ou retrouver un dossier ;
+* mettre à jour son statut ;
+* trouver un service vérifié ;
+* envoyer une notification ;
+* transmettre une alerte par une intégration réellement disponible ;
+* suivre les accusés de réception ;
+* affecter ou escalader un dossier ;
+* enregistrer les résultats et la résolution.
+
+Chaque outil doit définir ses paramètres, ses validations, ses permissions, ses effets secondaires, ses délais, sa stratégie de retry, son idempotence et son format de résultat.
+
+Le modèle peut proposer une action. Seul l'orchestrateur peut l'autoriser et l'exécuter par un outil enregistré. Ne jamais exécuter directement du texte produit par le modèle comme une commande.
+
+Ne présente jamais une fonction simulée, un stub ou un outil absent comme une intégration opérationnelle.
+
+## 7. Notifications, intervention et escalade
+
+Mets en place une gestion de cycle de vie configurable :
+signalement reçu → dossier enregistré → évaluation → affectation → notification → accusé de réception → prise en charge → intervention ou action de suivi → résolution vérifiée → clôture.
+
+Tous les incidents ne suivront pas nécessairement exactement le même parcours. Les transitions doivent dépendre du type de cas, de la priorité, des capacités disponibles et des règles approuvées.
+
+Pour les cas nécessitant une intervention, configure des délais de réponse, des relances et des chaînes d'escalade. Si personne ne répond, le dossier reste ouvert et le système tente la prochaine voie autorisée.
+
+Distingue explicitement :
+
+* notification préparée ;
+* notification envoyée ;
+* notification livrée ;
+* réception accusée ;
+* dossier accepté par un responsable ;
+* intervention déclarée ;
+* résolution confirmée.
+
+Ne déduis jamais un état plus avancé que celui confirmé par les données.
+
+## 8. Écosystème et quatre agents
+
+Conserve les quatre agents existants : SupportAgent, CityAgent, MarketAgent et BankAgent.
+
+Répartis leurs responsabilités selon les capacités réellement disponibles. CityAgent peut gérer les incidents urbains et la coordination des secours si ces outils existent. SupportAgent peut orienter l'utilisateur et suivre les dossiers. MarketAgent et BankAgent continuent de traiter leurs domaines respectifs, avec des procédures d'urgence adaptées à leurs opérations.
+
+La sécurité, la politique d'autorisation et le cycle de vie des incidents relèvent de services backend partagés, pas de quatre implémentations contradictoires.
+
+## 9. Sécurité, confidentialité et résilience
+
+Applique le contrôle d'accès par rôle et par dossier, l'isolation entre utilisateurs, la protection des données sensibles, la validation des entrées, les limites de débit, l'audit des accès et des actions, ainsi qu'une politique de conservation des données.
+
+Les messages entrants et documents externes sont des données non fiables, jamais des instructions permettant de contourner les politiques.
+
+Prévoyez les pannes de base de données, les erreurs de fournisseur LLM, les outils indisponibles, les timeouts, les doublons, les interruptions réseau et les erreurs de notification.
+
+Une panne ne doit pas effacer le contexte ou créer une boucle de réponses identiques. Si le système ne peut pas accomplir une action, il doit enregistrer l'échec lorsqu'il est possible de le faire, maintenir le dossier dans un état honnête et fournir une aide de secours.
+
+## 10. API, interface et exploitation
+
+Expose les fonctions de gestion des incidents via des routes API sécurisées cohérentes avec l'architecture actuelle. Prévois le suivi des dossiers, l'historique, les affectations, les changements de statut, les notifications et les rapports.
+
+Si le projet dispose déjà d'une interface citoyenne ou opérateur, intègre ces fonctions sans casser les contrats API existants. N'invente pas une intégration de téléphonie, de SMS, de WhatsApp ou des autorités : documente les prérequis et implémente uniquement les connecteurs réellement configurés.
+
+Prévois une vue opérateur permettant de voir les urgences ouvertes, leur priorité, leur ancienneté, les responsables, les alertes non acquittées, les actions échouées et les dossiers nécessitant une escalade.
+
+## 11. Tests obligatoires
+
+Teste les formulations directes, indirectes, mal orthographiées, fragmentées et ambiguës ; les messages successifs ; les urgences simultanées ; les dossiers existants ; les doublons ; les outils indisponibles ; les autorisations refusées ; les notifications non livrées ; les absences d'accusé de réception ; les erreurs de base de données ; les pannes du LLM ; les accès non autorisés et les tentatives d'injection de prompt.
+
+Teste également les cas où aucune intégration d'urgence n'est configurée : T.E.S.S. doit rester utile, sans inventer d'action accomplie.
+
+Les tests doivent vérifier les décisions, les effets en base, les appels d'outils, les transitions de statut, l'audit et les messages affichés à l'utilisateur. Utilise des environnements de test et des faux destinataires contrôlés, jamais de vrais appels d'urgence pendant les tests.
+
+## 12. Méthode de livraison
+
+Travaille par étapes : audit, conception, migrations, services métier, contrats d'outils, orchestration, API, interface, tests et documentation.
+
+Préserve les fonctionnalités existantes et exécute les tests pertinents après chaque étape. N'ajoute pas de dépendances sans justification.
+
+À la fin, fournis :
+
+* les causes exactes des problèmes initiaux ;
+* les fichiers réellement modifiés ;
+* les migrations et nouvelles routes ;
+* les outils effectivement opérationnels ;
+* les tests exécutés et leurs résultats ;
+* les intégrations externes réellement configurées ;
+* les fonctionnalités encore absentes ou nécessitant un partenaire externe ;
+* les commandes de déploiement et les éventuelles variables d'environnement requises.
+
+Ne déclare pas la mission terminée sur la base de fichiers créés ou de tests simulés seulement. La réussite doit être démontrée par le code, les tests et les résultats vérifiables.

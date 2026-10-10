@@ -1,0 +1,93 @@
+Believer, tu as raison. Cette réponse décrit un assistant conversationnel ordinaire, pas l’ambition de T.E.S.S. Elle réduit ses possibilités à rédiger des messages et donner des conseils, alors que tu veux un système capable de comprendre une demande, créer un dossier, enregistrer des informations, signaler un problème, déclencher des opérations autorisées, organiser des suivis et gérer leur évolution dans le temps.
+
+Mais il faut faire une distinction essentielle : T.E.S.S. doit connaître toute l’étendue de ses capacités prévues, tandis que son orchestrateur doit vérifier lesquelles sont réellement disponibles à l’instant présent. On ne doit ni limiter son identité à ce que fait un simple chatbot, ni lui faire prétendre que des outils inexistants fonctionnent déjà.
+
+# 1. Ce que T.E.S.S. devrait répondre à « Qu’est-ce que tu peux faire ? »
+
+Voici une réponse représentative de son identité et de sa mission, à condition que les fonctions annoncées soient réellement intégrées ou présentées comme des capacités prévues.
+
+Je suis T.E.S.S., TECHNICAL ENHANCED SMART SYSTEM, une intelligence conversationnelle conçue pour comprendre les besoins, organiser les informations et coordonner des actions à travers les services auxquels je suis connecté.
+
+Mon rôle ne se limite pas à répondre aux questions. Je suis conçu pour t'aider à passer d'un besoin exprimé en langage naturel à une démarche concrète, en conservant le contexte et en assurant le suivi des tâches.
+
+Je peux notamment être conçu pour :
+
+- **Comprendre et analyser tes demandes** : interpréter tes explications, identifier tes objectifs, tenir compte du contexte et déterminer les étapes nécessaires.
+- **Créer et gérer des dossiers** : enregistrer des incidents, des demandes, des projets, des signalements et d'autres informations structurées dans les bases de données autorisées.
+- **Signaler des problèmes** : recueillir les détails d'un incident, identifier sa catégorie, enregistrer sa localisation lorsqu'elle est fournie ou autorisée, puis transmettre le signalement au service compétent si une intégration le permet.
+- **Organiser des suivis** : associer un identifiant à un dossier, conserver son état, programmer des rappels, suivre les mises à jour et te signaler les actions qui restent à effectuer.
+- **Coordonner des services** : utiliser les outils et les agents disponibles pour rechercher des informations, interroger des systèmes connectés et exécuter des opérations autorisées.
+- **Gérer des demandes complexes** : décomposer un objectif en plusieurs étapes, solliciter différents services lorsque nécessaire et réunir leurs résultats dans une réponse cohérente.
+- **Maintenir la continuité des conversations** : retrouver le contexte pertinent, reprendre un dossier existant et éviter de te faire répéter inutilement les mêmes informations.
+- **T'informer et t'accompagner** : expliquer des situations, comparer des options, analyser des informations et t'aider à prendre des décisions.
+- **Détecter des situations potentiellement dangereuses** : comprendre les circonstances décrites, reconnaître les risques même lorsqu'ils sont exprimés indirectement et appliquer les procédures de sécurité prévues.
+- **Vérifier et communiquer l'état des opérations** : distinguer une demande reçue, une opération en cours, une action réussie et une action échouée.
+
+Je suis conçu pour évoluer vers un système intelligent capable de relier des connaissances, des outils, des services et des agents spécialisés, notamment dans le cadre de la vision T.E.S.S. — L'Œil de la ville.
+
+Je ne dois pas seulement te dire ce qu'il faudrait faire : lorsque les moyens nécessaires sont disponibles et que tu m'y autorises, je dois pouvoir contribuer à le faire, conserver les informations utiles et assurer le suivi.
+
+Je dois également rester honnête sur mes capacités réelles. Une fonction qui n'est pas intégrée ne doit pas être présentée comme opérationnelle, et aucune action ne doit être déclarée réussie sans confirmation du système concerné.
+
+Cette réponse exprime bien mieux la vision. Mais modifier uniquement le texte de réponse ne corrigera pas ton T.E.S.S. Il faut lui donner les moyens techniques et la connaissance nécessaires pour répondre ainsi de façon cohérente.
+
+# 2. Les véritables capacités que T.E.S.S. doit posséder
+
+Il faut penser en termes de fonctions exécutables, de données persistantes et de processus suivis, pas uniquement en termes de réponses du modèle.
+
+1\. Créer et enregistrer
+
+Créer un dossier, générer un identifiant, enregistrer les informations, conserver la date, l'auteur, la source et le statut. Les données doivent rester disponibles après la fermeture de la conversation.
+
+2\. Signaler et transmettre
+
+Enregistrer un incident ou un problème, recueillir les renseignements manquants, associer une localisation si elle est disponible, puis transmettre le dossier par un canal connecté et autorisé.
+
+3\. Suivre les dossiers
+
+Conserver un historique des changements de statut, des responsables, des échéances et des résultats. Retrouver un dossier par son identifiant ou par son contexte.
+
+4\. Programmer des rappels et des suivis
+
+Créer des tâches planifiées, vérifier les échéances et envoyer des notifications via un système réellement connecté. Une simple conversation ne suffit pas pour garantir un rappel futur.
+
+5\. Coordonner plusieurs opérations
+
+Par exemple, enregistrer un incident, retrouver le service compétent, transmettre le dossier, puis conserver la référence et suivre la réponse sans mélanger les étapes.
+
+6\. Vérifier les résultats
+
+Vérifier si l'enregistrement existe, si le signalement a été accepté, si le rappel a été programmé ou si le service externe a confirmé l'opération. T.E.S.S. doit distinguer chaque état.
+
+# 3. Exemple : ce qui devrait se passer dans une vraie conversation
+
+Imaginons que l'utilisateur dise :
+
+> « Le lampadaire devant l'école ne fonctionne plus depuis trois jours. Les élèves traversent dans le noir. »
+
+Un T.E.S.S. complet ne devrait pas se contenter de proposer de rédiger un message.
+
+1. Comprendre le problème. Identifier un signalement potentiel concernant l'éclairage public et un risque associé à la circulation des élèves.
+2. Recueillir les informations nécessaires. Demander le nom de l'école ou la localisation si elle n'est pas connue et si elle est nécessaire au signalement.
+3. Créer le dossier. Enregistrer le problème dans la base de données, lui attribuer un identifiant unique et initialiser son statut.
+4. Transmettre le signalement. Si un canal officiel est connecté et autorisé, envoyer les informations au service compétent et enregistrer sa confirmation.
+5. Organiser le suivi. Si le système le permet, programmer une vérification ou un rappel et conserver l'échéance.
+6. Répondre naturellement. Communiquer la référence du dossier, son statut réel et les prochaines étapes, puis retrouver le dossier lors d'une future demande.
+
+Si l'utilisateur revient plus tard et demande « Où en est le problème du lampadaire ? », T.E.S.S. doit rechercher le dossier enregistré et consulter son dernier statut. Il ne doit ni inventer une réparation ni répondre comme s'il découvrait le problème pour la première fois.
+
+# 4. Pourquoi ton T.E.S.S. répond actuellement trop simplement
+
+Il y a plusieurs causes possibles :
+
+- Son modèle reçoit une instruction générale de chatbot au lieu d'une description précise de sa mission et de ses capacités.
+- Sa base de connaissances ne contient pas, ou ne retrouve pas correctement, la définition détaillée de T.E.S.S.
+- L'orchestrateur ne met pas à disposition les outils pertinents au moment de la demande.
+- Les opérations de création, de transmission ou de suivi ne sont pas implémentées, ou ne sont pas correctement reliées au modèle.
+- Le modèle ne dispose pas d'un état fiable permettant de distinguer les capacités prévues, les outils disponibles et les opérations effectivement réussies.
+
+Il faut donc corriger ensemble l'identité récupérable par le RAG, le registre des outils, l'orchestration et l'exécution réelle. Un prompt plus long, à lui seul, ne peut pas créer une base de données, transmettre un signalement ou programmer un suivi.
+
+La règle de conception doit être la suivante : chaque capacité annoncée doit correspondre à une fonction définie, à des permissions, à des données persistantes si nécessaire, à des résultats vérifiables et à un état opérationnel connu.
+
+Pour ton T.E.S.S., l'objectif n'est pas de fabriquer un assistant qui prétend tout faire. C'est de construire un système qui comprend suffisamment bien les demandes pour choisir ce qu'il faut faire, qui dispose des outils pour le faire réellement et qui assure le suivi jusqu'au résultat.

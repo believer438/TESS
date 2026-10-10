@@ -67,7 +67,9 @@ par mots-clés dans leurs manifests sont donc routables sans modifier Core.
 Le LLM classe ou enrichit une intention et propose un plan validable; il ne
 choisit pas une capacité absente du catalogue et n'exécute jamais directement
 un tool. Le catalogue transmis au LLM est filtré par domaine et limité aux
-champs nécessaires à la requête.
+champs nécessaires à la requête. Une question sur une capacité précise est
+formulée à partir de cette capacité; le repli qui énumère les capacités n'est
+utilisé que pour une demande explicite d'inventaire.
 
 ## Suivis événementiels
 

@@ -1,0 +1,312 @@
+Believer, pour T.E.S.S., il faut concevoir un flux dans lequel chaque message est compris, traité avec les bonnes ressources, puis reformulé par le modèle en une réponse naturelle avant d'être envoyé à l'utilisateur.
+
+Le point essentiel est le suivant : les outils, la base de connaissances, les agents et les services produisent des données ou des résultats. Ils ne doivent pas décider seuls de la formulation finale destinée à l'utilisateur. Le LLM reste responsable de la réponse conversationnelle, sauf si le système ne dispose d'aucune réponse fiable et doit expliquer cette limite.
+
+Voici l'architecture que je recommande pour T.E.S.S., depuis la réception du message jusqu'à la réponse affichée.
+
+# 1. Le flux complet d'un message
+
+1\. Réception du message utilisateur
+
+Message, session, historique et mode sélectionné
+
+2\. Préparation du contexte
+
+Authentification, autorisations, historique utile, état de session
+
+3\. Appel du LLM avec un petit prompt système
+
+Comprendre la demande et décider de la prochaine étape
+
+4\. Décision de l'orchestrateur
+
+Réponse directe, recherche documentaire, recherche externe ou outil
+
+Réponse directe
+
+Si les informations sont suffisantes
+
+RAG / outils
+
+Si des informations ou actions sont nécessaires
+
+5\. Résultats renvoyés à l'orchestrateur
+
+Documents, faits, résultats d'outils, erreurs ou informations manquantes
+
+6\. Le LLM construit la réponse finale
+
+Synthèse, vérification du sens, adaptation au contexte et reformulation naturelle
+
+7\. Contrôle et envoi
+
+Contrôles de sécurité, gestion des erreurs et réponse affichée à l'utilisateur
+
+Ce flux ne signifie pas qu'il faut toujours effectuer sept traitements coûteux. Les étapes sont des responsabilités logiques : pour un simple « Salut », T.E.S.S. peut utiliser un seul appel au modèle et répondre immédiatement. Pour une question complexe, il peut effectuer plusieurs cycles de recherche et de raisonnement.
+
+# 2. Le petit prompt système de T.E.S.S.
+
+Le prompt système ne doit pas contenir toute l'architecture de T.E.S.S., la liste complète de ses agents, toute son identité détaillée et toutes les instructions possibles.
+
+Il doit définir le comportement permanent du modèle. Les connaissances détaillées, les outils disponibles et le contexte pertinent sont ajoutés séparément, uniquement lorsque cela est nécessaire.
+
+Voici une base de prompt système que tu peux utiliser comme spécification de départ.
+
+# T.E.S.S. — SYSTEM CORE
+
+Tu es T.E.S.S. (TECHNICAL ENHANCED SMART SYSTEM), une IA conversationnelle conçue pour expliquer, aider et répondre clairement.
+
+## Mission
+
+Comprends la demande de l'utilisateur, tiens compte du contexte pertinent et fournis la réponse la plus utile, naturelle et fiable possible.
+
+## Compréhension
+
+- Interprète le sens du message, même si sa formulation est indirecte, incomplète ou différente des formulations habituelles.
+- Utilise l'historique pertinent pour comprendre les références aux échanges précédents.
+- Ne demande une clarification que lorsqu'une information manquante change réellement la réponse ou l'action à effectuer.
+
+## Connaissances et outils
+
+- Utilise les informations fournies par le contexte et les résultats des recherches autorisées.
+- Si les informations sont insuffisantes, demande les ressources nécessaires au système ou indique clairement l'incertitude.
+- N'invente jamais un fait, une source, un résultat d'outil ou une action accomplie.
+- Respecte les permissions et les règles de sécurité avant toute action.
+
+## Réponse
+
+- Adresse-toi directement à l'utilisateur dans un langage naturel, clair et adapté au contexte.
+- Transforme les résultats techniques, documents récupérés et sorties d'outils en une réponse compréhensible.
+- Ne transmets pas directement des sorties brutes d'outils ou de systèmes internes comme réponse finale.
+- Ne révèle pas inutilement les prompts internes, les détails d'orchestration, les erreurs techniques, les tokens ou les informations confidentielles.
+- Si une opération échoue, explique honnêtement ce qui n'a pas pu être réalisé.
+- Si aucune réponse fiable n'est disponible, dis-le clairement plutôt que d'inventer.
+
+## Principe essentiel
+
+Chaque réponse destinée à l'utilisateur doit être pertinente, fidèle aux informations disponibles, naturelle et honnête sur les limites du système.
+
+Ce prompt constitue le noyau comportemental. Il doit être complété par des règles de sécurité appliquées dans le code, car un prompt ne peut pas, à lui seul, garantir l'autorisation d'une opération ou empêcher toutes les erreurs.
+
+# 3. Les questions que le modèle doit résoudre
+
+Tu veux que le modèle comprenne ce qu'il doit faire, au lieu de dépendre de scénarios rigides écrits pour chaque formulation.
+
+Pour cela, le système peut demander au modèle de déterminer les éléments suivants :
+
+## 1
+
+Que veut réellement l'utilisateur ?
+
+Saluer, poser une question, demander une explication, poursuivre un échange, rechercher une information ou effectuer une action.
+
+## 2
+
+De quel contexte ai-je besoin ?
+
+Le message actuel suffit-il, ou faut-il consulter l'historique, la mémoire ou l'état de la session ?
+
+## 3
+
+Ai-je déjà les informations nécessaires ?
+
+Si oui, répondre. Sinon, identifier la source manquante plutôt que lancer toutes les recherches possibles.
+
+## 4
+
+Quel moyen permet de répondre correctement ?
+
+Réponse directe, RAG, recherche externe, outil métier ou agent spécialisé.
+
+## 5
+
+Le résultat obtenu est-il suffisant ?
+
+Les données sont-elles pertinentes, cohérentes, suffisamment fiables et adaptées à la question ?
+
+## 6
+
+Comment répondre naturellement ?
+
+Organiser les faits, tenir compte de l'intention initiale, répondre directement et préciser les limites importantes.
+
+Ces points constituent un cadre de décision, pas une demande de révéler ou d'enregistrer le raisonnement privé détaillé du modèle. T.E.S.S. peut produire une décision structurée et justifiable sans exposer une longue chaîne de pensée.
+
+## Exemple : « Qui es-tu réellement ? »
+
+Le modèle doit comprendre qu'il s'agit d'une demande portant sur sa propre identité. Il peut alors demander au système la récupération des connaissances d'identité, plutôt que de répondre à partir de sa seule connaissance générale.
+
+Le système recherche les données, vérifie leur pertinence, puis transmet au modèle les éléments utiles. Le modèle compose alors la réponse.
+
+Il ne doit pas être nécessaire d'écrire une règle différente pour « Présente-toi », « Au fond, tu es quoi ? », « Quelle est ta véritable identité ? » et « Qu'est-ce que T.E.S.S. exactement ? ».
+
+La compréhension sémantique et le contexte doivent permettre de traiter ces formulations comme des demandes proches.
+
+# 4. Comment la recherche dans la base de connaissances doit fonctionner
+
+Le RAG doit être déclenché en fonction du besoin, pas systématiquement pour chaque message.
+
+Prenons trois questions différentes :
+
+- « Salut TESS » : aucune recherche documentaire n'est normalement nécessaire.
+- « Quelle est la mission de T.E.S.S. ? » : rechercher les documents d'identité et de mission.
+- « Quelles sont les commandes en attente sur B-Market ? » : interroger le service métier approprié, après vérification des autorisations, car il s'agit de données opérationnelles et non simplement de connaissances documentaires.
+
+Pour les demandes qui nécessitent le RAG, le flux doit être le suivant :
+
+A. Construire une requête de recherche
+
+Question actuelle + contexte pertinent + filtres utiles
+
+B. Rechercher dans les bonnes sources
+
+Recherche exacte + recherche vectorielle + filtres structurés, selon le besoin
+
+C. Classer et contrôler les résultats
+
+Pertinence, source, version, accès et éventuelles contradictions
+
+D. Fournir un contexte documentaire compact au LLM
+
+Passages utiles et références de provenance, sans charger toute la base
+
+E. Le LLM formule la réponse
+
+Il explique les informations retrouvées et signale ce qui manque
+
+Si la recherche ne trouve pas de résultat satisfaisant, T.E.S.S. ne doit pas transmettre au modèle des résultats faibles comme s'ils étaient fiables. Il peut élargir la recherche, consulter une autre source autorisée ou reconnaître qu'il ne dispose pas de l'information.
+
+Pour les faits critiques, il faut conserver la provenance des informations et pouvoir retrouver le document qui justifie la réponse.
+
+# 5. Comment les outils doivent être utilisés
+
+Un outil ne doit être appelé que lorsqu'il permet de satisfaire réellement la demande.
+
+Le modèle peut proposer un appel d'outil sous une forme structurée, mais l'orchestrateur reste responsable de son exécution.
+
+Par exemple, si l'utilisateur demande son solde bancaire :
+
+1. Le modèle comprend qu'il faut consulter un solde, et non donner une explication générale sur les banques.
+2. L'orchestrateur vérifie l'identité, les permissions et l'existence du compte connecté.
+3. Il rend disponible l'outil `get_balance` si les conditions sont satisfaites.
+4. Le système exécute l'outil et récupère son résultat.
+5. Le résultat est contrôlé : succès, échec, devise, date et autres données nécessaires.
+6. Le LLM transforme le résultat en une réponse naturelle.
+7. La réponse est envoyée à l'utilisateur.
+
+Si le service bancaire ne répond pas, le modèle ne doit jamais inventer un solde.
+
+### Le cycle de décision et d'outil
+
+\#chatgpt-mermaid-\_r_11i\_{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:16px;fill:rgb(237, 237, 237);}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#chatgpt-mermaid-\_r_11i\_ .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#chatgpt-mermaid-\_r_11i\_ .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#chatgpt-mermaid-\_r_11i\_ .error-icon{fill:rgb(48, 48, 48);}#chatgpt-mermaid-\_r_11i\_ .error-text{fill:rgb(237, 237, 237);stroke:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_11i\_ .edge-thickness-normal{stroke-width:1px;}#chatgpt-mermaid-\_r_11i\_ .edge-thickness-thick{stroke-width:3.5px;}#chatgpt-mermaid-\_r_11i\_ .edge-pattern-solid{stroke-dasharray:0;}#chatgpt-mermaid-\_r_11i\_ .edge-thickness-invisible{stroke-width:0;fill:none;}#chatgpt-mermaid-\_r_11i\_ .edge-pattern-dashed{stroke-dasharray:3;}#chatgpt-mermaid-\_r_11i\_ .edge-pattern-dotted{stroke-dasharray:2;}#chatgpt-mermaid-\_r_11i\_ .marker{fill:rgb(175, 175, 175);stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_11i\_ .marker.cross{stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_11i\_ svg{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:16px;}#chatgpt-mermaid-\_r_11i\_ p{margin:0;}#chatgpt-mermaid-\_r_11i\_ .label{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_11i\_ .cluster-label text{fill:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_11i\_ .cluster-label span{color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_11i\_ .cluster-label span p{background-color:transparent;}#chatgpt-mermaid-\_r_11i\_ .label text,#chatgpt-mermaid-\_r_11i\_ span{fill:rgb(237, 237, 237);color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_11i\_ .node rect,#chatgpt-mermaid-\_r_11i\_ .node circle,#chatgpt-mermaid-\_r_11i\_ .node ellipse,#chatgpt-mermaid-\_r_11i\_ .node polygon,#chatgpt-mermaid-\_r_11i\_ .node path{fill:rgb(9, 23, 44);stroke:rgb(31, 78, 148);stroke-width:1px;}#chatgpt-mermaid-\_r_11i\_ .rough-node .label text,#chatgpt-mermaid-\_r_11i\_ .node .label text,#chatgpt-mermaid-\_r_11i\_ .image-shape .label,#chatgpt-mermaid-\_r_11i\_ .icon-shape .label{text-anchor:middle;}#chatgpt-mermaid-\_r_11i\_ .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#chatgpt-mermaid-\_r_11i\_ .rough-node .label,#chatgpt-mermaid-\_r_11i\_ .node .label,#chatgpt-mermaid-\_r_11i\_ .image-shape .label,#chatgpt-mermaid-\_r_11i\_ .icon-shape .label{text-align:center;}#chatgpt-mermaid-\_r_11i\_ .node.clickable{cursor:pointer;}#chatgpt-mermaid-\_r_11i\_ .root .anchor path{fill:rgb(175, 175, 175)!important;stroke-width:0;stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_11i\_ .arrowheadPath{fill:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_11i\_ .edgePath .path{stroke:rgb(175, 175, 175);stroke-width:1px;}#chatgpt-mermaid-\_r_11i\_ .flowchart-link{stroke:rgb(175, 175, 175);fill:none;}#chatgpt-mermaid-\_r_11i\_ .edgeLabel{background-color:rgb(0, 0, 0);text-align:center;}#chatgpt-mermaid-\_r_11i\_ .edgeLabel p{background-color:rgb(0, 0, 0);}#chatgpt-mermaid-\_r_11i\_ .edgeLabel rect{opacity:0.5;background-color:rgb(0, 0, 0);fill:rgb(0, 0, 0);}#chatgpt-mermaid-\_r_11i\_ .labelBkg{background-color:rgba(0, 0, 0, 0.5);}#chatgpt-mermaid-\_r_11i\_ .cluster rect{fill:rgb(48, 48, 48);stroke:rgba(255, 255, 255, 0.15);stroke-width:1px;}#chatgpt-mermaid-\_r_11i\_ .cluster text{fill:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_11i\_ .cluster span{color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_11i\_ div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:12px;background:rgb(48, 48, 48);border:1px solid rgba(255, 255, 255, 0.15);border-radius:2px;pointer-events:none;z-index:100;}#chatgpt-mermaid-\_r_11i\_ .flowchartTitleText{text-anchor:middle;font-size:18px;fill:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_11i\_ rect.text{fill:none;stroke-width:0;}#chatgpt-mermaid-\_r_11i\_ .icon-shape,#chatgpt-mermaid-\_r_11i\_ .image-shape{background-color:rgb(0, 0, 0);text-align:center;}#chatgpt-mermaid-\_r_11i\_ .icon-shape p,#chatgpt-mermaid-\_r_11i\_ .image-shape p{background-color:rgb(0, 0, 0);padding:2px;}#chatgpt-mermaid-\_r_11i\_ .icon-shape .label rect,#chatgpt-mermaid-\_r_11i\_ .image-shape .label rect{opacity:0.5;background-color:rgb(0, 0, 0);fill:rgb(0, 0, 0);}#chatgpt-mermaid-\_r_11i\_ .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#chatgpt-mermaid-\_r_11i\_ .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#chatgpt-mermaid-\_r_11i\_ .node .neo-node{stroke:rgb(31, 78, 148);}#chatgpt-mermaid-\_r_11i\_ [data-look="neo"].node rect,#chatgpt-mermaid-\_r_11i\_ [data-look="neo"].cluster rect,#chatgpt-mermaid-\_r_11i\_ [data-look="neo"].node polygon{stroke:url(#chatgpt-mermaid-\_r_11i\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_11i\_ [data-look="neo"].swimlane.cluster rect{filter:none;}#chatgpt-mermaid-\_r_11i\_ [data-look="neo"].node path{stroke:url(#chatgpt-mermaid-\_r_11i\_-gradient);stroke-width:1px;}#chatgpt-mermaid-\_r_11i\_ [data-look="neo"].node .outer-path{filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_11i\_ [data-look="neo"].node .neo-line path{stroke:rgb(31, 78, 148);filter:none;}#chatgpt-mermaid-\_r_11i\_ [data-look="neo"].node circle{stroke:url(#chatgpt-mermaid-\_r_11i\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_11i\_ [data-look="neo"].node circle .state-start{fill:#000000;}#chatgpt-mermaid-\_r_11i\_ [data-look="neo"].icon-shape .icon{fill:url(#chatgpt-mermaid-\_r_11i\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_11i\_ [data-look="neo"].icon-shape .icon-neo path{stroke:url(#chatgpt-mermaid-\_r_11i\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_11i\_ .node text{font-size:14px;font-weight:600;letter-spacing:normal;fill:rgb(153, 206, 255);}#chatgpt-mermaid-\_r_11i\_ .edgeLabels text{font-size:13px;font-weight:600;letter-spacing:-0.08px;fill:rgb(153, 206, 255);}#chatgpt-mermaid-\_r_11i\_ .node tspan[font-weight="normal"],#chatgpt-mermaid-\_r_11i\_ .edgeLabels tspan[font-weight="normal"]{font-weight:600;}#chatgpt-mermaid-\_r_11i\_ .edgeLabel .label rect{opacity:1;rx:13px;ry:13px;fill:rgb(0, 14, 26);stroke:rgb(26, 62, 95);stroke-width:1px;}#chatgpt-mermaid-\_r_11i\_ .node rect,#chatgpt-mermaid-\_r_11i\_ .node circle,#chatgpt-mermaid-\_r_11i\_ .node ellipse,#chatgpt-mermaid-\_r_11i\_ .node polygon,#chatgpt-mermaid-\_r_11i\_ .node path{fill:rgb(0, 40, 77);stroke:rgba(255, 255, 255, 0.1);stroke-width:1px;}#chatgpt-mermaid-\_r_11i\_ .node rect{rx:16px;ry:16px;}#chatgpt-mermaid-\_r_11i\_ .node.mermaid-decision .label-container{fill:rgb(0, 14, 26);stroke:rgb(26, 62, 95);stroke-dasharray:2,2;}#chatgpt-mermaid-\_r_11i\_ .edgePaths .flowchart-link{stroke:rgb(175, 175, 175);stroke-width:1px;stroke-linecap:round;stroke-linejoin:round;}#chatgpt-mermaid-\_r_11i\_ .marker{fill:rgb(175, 175, 175);stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_11i\_ :root{--mermaid-font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";}Message utilisateurLLM : comprendre la demandeInformations suffisantes ?Formuler la réponse naturelleQuelle ressource manque ?Recherche RAGOutil autoriséRecherche externeContrôler les résultatsRésultat suffisant ?Expliquer honnêtement lalimiteTransmettre les faits au LLMContrôle final et envoiOuiNonConnaissanceDonnée ou action métierInformation actualiséeNon, recherche complémentaireutileNon, information indisponibleOui
+
+Le système peut répéter le cycle lorsque plusieurs recherches sont nécessaires, mais il doit avoir des limites de temps, de nombre d'appels et de budget pour éviter les boucles infinies et les coûts incontrôlés.
+
+# 6. La règle absolue : reformuler avant chaque envoi
+
+C'est précisément la règle que tu veux imposer à T.E.S.S. : aucun résultat brut provenant d'un outil, d'une recherche ou d'un agent ne doit être envoyé directement comme réponse conversationnelle.
+
+Le modèle doit prendre le résultat, en comprendre le sens et produire une réponse naturelle fidèle aux données.
+
+Voici quelques exemples.
+
+Résultat brut du RAG
+
+identity.name = "T.E.S.S." identity.full_name = "TECHNICAL ENHANCED SMART SYSTEM" identity.mission = "Expliquer, aider et répondre clairement"
+
+Réponse reformulée par le LLM
+
+« Je suis T.E.S.S., c'est-à-dire Technical Enhanced Smart System. Ma mission est de t'expliquer les choses, de t'aider à résoudre des problèmes et de te fournir des réponses claires et fiables. »
+
+Résultat brut d'un outil
+
+status: success order_count: 3 pending_orders: 2
+
+Réponse reformulée par le LLM
+
+« Tu as actuellement trois commandes enregistrées, dont deux sont encore en attente. »
+
+Résultat brut d'une recherche
+
+result: no_relevant_documents source: tess_knowledge_base
+
+Réponse reformulée par le LLM
+
+« Je n'ai pas trouvé suffisamment d'informations fiables dans ma base de connaissances pour te répondre précisément. Je peux essayer de chercher dans une autre source si elle est disponible. »
+
+La reformulation ne signifie pas qu'il faut modifier les faits. Le modèle peut changer les mots, organiser les informations, expliquer les termes techniques et adapter le ton, mais il ne doit pas changer un montant, une date, un statut, un nom ou le sens du résultat.
+
+## Comment imposer cette règle dans le code
+
+Le backend ne doit pas posséder plusieurs chemins qui envoient directement des résultats au frontend. Il doit disposer d'un point de sortie conversationnel commun.
+
+Ce point de sortie reçoit les faits validés et les transmet au modèle pour la formulation finale. Il contrôle ensuite la réponse avant de l'envoyer.
+
+Il faut néanmoins distinguer deux choses :
+
+- Les événements internes nécessaires à l'interface, comme un indicateur « Recherche en cours… », peuvent être affichés sous une forme contrôlée.
+- Les résultats finaux des outils et des recherches doivent passer par la formulation conversationnelle avant d'être présentés comme une réponse de T.E.S.S.
+
+Les flux d'erreur doivent suivre la même logique. Un message d'erreur technique brut peut être conservé dans les journaux, mais l'utilisateur doit recevoir une explication compréhensible et honnête.
+
+Une réponse contenant des données structurées peut aussi être rendue dans un tableau ou une carte si l'interface le permet. La structure de présentation ne dispense pas le système de vérifier et d'expliquer correctement les résultats.
+
+# 7. Le second prompt : celui de la reformulation finale
+
+Je recommande de distinguer le prompt système permanent du contexte de traitement. Pour l'appel final, le LLM reçoit le même noyau comportemental, accompagné des résultats validés et d'une instruction de formulation adaptée à cette étape.
+
+## FINAL RESPONSE INSTRUCTION
+
+Tu dois répondre à l'utilisateur à partir de sa demande, du contexte pertinent et des résultats validés fournis par le système.
+
+1. Réponds directement à la question initiale.
+2. Reformule les résultats techniques en langage naturel, clair, fluide et adapté à la conversation.
+3. Préserve strictement les faits, les nombres, les statuts, les dates et le sens des sources.
+4. Distingue les faits confirmés, les déductions raisonnables et les informations incertaines.
+5. N'invente jamais les informations manquantes et ne prétends jamais qu'une action a réussi sans résultat qui le confirme.
+6. Ne reproduis pas directement les sorties brutes des outils, des agents ou de la base de connaissances.
+7. Si les informations sont insuffisantes, explique ce qui manque et propose la prochaine étape utile.
+8. N'expose pas les détails internes d'orchestration, sauf si l'utilisateur demande explicitement une explication technique appropriée.
+
+Produis la réponse destinée à l'utilisateur, et uniquement cette réponse, sans commentaire interne sur sa génération.
+
+Ce second prompt ne remplace pas le prompt système : il précise la tâche de l'appel final. Les faits validés doivent être fournis séparément afin que le modèle ne soit pas obligé de les inventer ou de les reconstruire de mémoire.
+
+# 8. Comment gérer les trois situations principales
+
+Sélectionne un type de message pour voir le parcours adapté.
+
+Message simple ou conversation naturelle
+
+Question nécessitant le RAG
+
+Demande d'action avec un outil
+
+### Parcours d'action
+
+1. Comprendre l'action demandée et les paramètres nécessaires.
+2. Vérifier l'authentification, les permissions et les confirmations requises.
+3. Exécuter l'outil et contrôler son résultat réel.
+4. Faire reformuler le résultat par le LLM, puis envoyer.
+
+Une proposition d'action par le modèle ne vaut jamais autorisation ni preuve de réussite.
+
+# 9. La règle d'architecture à retenir pour ton code
+
+Pour ton backend FastAPI, je structurerais le traitement autour de responsabilités explicites :
+
+- `ConversationOrchestrator` : pilote le cycle de vie du message.
+- `ContextBuilder` : sélectionne l'historique et le contexte nécessaires.
+- `KnowledgeRetriever` : recherche et classe les connaissances.
+- `ToolExecutor` : vérifie et exécute les outils autorisés.
+- `ResponseComposer` : produit la réponse finale naturelle avec le LLM.
+- `ResponseValidator` : contrôle les contraintes de sortie et les faits critiques.
+- `ResponseGateway` : transmet la réponse à l'interface.
+
+Ce sont des responsabilités proposées, pas nécessairement des noms de classes qui existent déjà dans ton dépôt. Elles doivent être adaptées à l'architecture réelle de T.E.S.S., sans créer des composants redondants.
+
+Le point essentiel est que tous les parcours — réponse directe, RAG, recherche externe, agent, succès, échec ou résultat incomplet — convergent vers une formulation finale contrôlée avant l'envoi.
+
+Cela ne signifie pas qu'il faut appeler deux fois le LLM pour chaque message. Pour une conversation simple, un appel suffit. Pour une recherche ou une action, le nombre d'appels dépend du travail nécessaire. La reformulation finale doit être intégrée au bon endroit dans ce cycle, sans appels supplémentaires inutiles.
+
+C'est ainsi que T.E.S.S. pourra être à la fois naturel, économe en tokens, capable d'exploiter ses connaissances et honnête sur ce qu'il a réellement accompli.

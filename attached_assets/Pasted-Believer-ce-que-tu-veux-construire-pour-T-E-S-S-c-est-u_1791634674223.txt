@@ -1,0 +1,543 @@
+Believer, ce que tu veux construire pour T.E.S.S., c'est un système qui donne l'impression d'avoir un véritable fil de pensée et de travail : il comprend la conversation, sait dans quel contexte il se trouve, choisit ses outils, consulte ses agents si nécessaire, reçoit leurs résultats, poursuit le travail et explique naturellement ce qu'il fait à l'utilisateur.
+
+Et tu veux que cela fonctionne aussi bien avec 20 agents qu'avec 60, sans envoyer les 60 définitions au modèle à chaque message, sans relire toute la conversation à chaque tour et sans multiplier les appels LLM inutiles.
+
+La clé est de séparer trois choses : la conversation avec l'utilisateur, l'état réel du travail et le cycle de décision du modèle. Ces trois éléments communiquent, mais ils ne doivent pas être confondus.
+
+# 1. L'architecture générale de T.E.S.S.
+
+Frontend T.E.S.S.
+
+Messages, activités visibles, résultats, confirmations et état des tâches
+
+Conversation Runtime
+
+Sessions, historique, contexte actif, dossiers et état conversationnel
+
+Orchestrateur central — le contrôleur
+
+Décisions, permissions, budget, sélection des capacités, gestion des tours et des erreurs
+
+LLM
+
+Comprend, décide de la prochaine étape, formule
+
+Mémoire et RAG
+
+Faits, documents, historique et état persistant
+
+Registre des capacités
+
+20, 60 ou davantage d'agents et d'outils référencés
+
+Policy & sécurité
+
+Permissions, validations, limites et approbations
+
+Exécution des capacités sélectionnées
+
+MarketAgent · EmergencyAgent · BankAgent · CityMapAgent · autres services
+
+L'orchestrateur n'est pas un deuxième LLM. C'est du code qui contrôle le processus. Le LLM ne devrait pas avoir à gérer lui-même la sécurité, la comptabilité des tours, les permissions ou la coordination des tâches en arrière-plan.
+
+Il est également important de distinguer un agent d'un outil :
+
+- Un outil est une opération définie : consulter une commande, rechercher un document, créer un dossier ou demander un paiement.
+- Un agent est un composant spécialisé qui peut regrouper plusieurs outils et appliquer une logique métier.
+- Un LLM est le modèle qui comprend la demande, choisit parmi les capacités qu'on lui présente et formule la réponse.
+- L'orchestrateur est le code qui décide comment faire fonctionner ces éléments ensemble.
+
+Un agent n'a pas nécessairement besoin de son propre LLM. Un MarketAgent peut être un service métier classique avec plusieurs fonctions, tandis qu'un autre agent peut utiliser un modèle si sa tâche exige réellement du raisonnement.
+
+# 2. Ce qui se passe exactement lorsqu'un utilisateur envoie un message
+
+Il faut distinguer deux niveaux : le tour utilisateur, qui commence lorsqu'un message arrive, et les tours internes, qui représentent les décisions successives nécessaires pour traiter ce message.
+
+Un seul message utilisateur peut nécessiter un appel LLM, plusieurs appels, ou aucun appel LLM si une opération déterministe suffit.
+
+Voici le cycle général.
+
+\#chatgpt-mermaid-\_r_14r\_{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:16px;fill:rgb(237, 237, 237);}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#chatgpt-mermaid-\_r_14r\_ .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#chatgpt-mermaid-\_r_14r\_ .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#chatgpt-mermaid-\_r_14r\_ .error-icon{fill:rgb(48, 48, 48);}#chatgpt-mermaid-\_r_14r\_ .error-text{fill:rgb(237, 237, 237);stroke:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_14r\_ .edge-thickness-normal{stroke-width:1px;}#chatgpt-mermaid-\_r_14r\_ .edge-thickness-thick{stroke-width:3.5px;}#chatgpt-mermaid-\_r_14r\_ .edge-pattern-solid{stroke-dasharray:0;}#chatgpt-mermaid-\_r_14r\_ .edge-thickness-invisible{stroke-width:0;fill:none;}#chatgpt-mermaid-\_r_14r\_ .edge-pattern-dashed{stroke-dasharray:3;}#chatgpt-mermaid-\_r_14r\_ .edge-pattern-dotted{stroke-dasharray:2;}#chatgpt-mermaid-\_r_14r\_ .marker{fill:rgb(175, 175, 175);stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_14r\_ .marker.cross{stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_14r\_ svg{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:16px;}#chatgpt-mermaid-\_r_14r\_ p{margin:0;}#chatgpt-mermaid-\_r_14r\_ .label{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_14r\_ .cluster-label text{fill:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_14r\_ .cluster-label span{color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_14r\_ .cluster-label span p{background-color:transparent;}#chatgpt-mermaid-\_r_14r\_ .label text,#chatgpt-mermaid-\_r_14r\_ span{fill:rgb(237, 237, 237);color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_14r\_ .node rect,#chatgpt-mermaid-\_r_14r\_ .node circle,#chatgpt-mermaid-\_r_14r\_ .node ellipse,#chatgpt-mermaid-\_r_14r\_ .node polygon,#chatgpt-mermaid-\_r_14r\_ .node path{fill:rgb(9, 23, 44);stroke:rgb(31, 78, 148);stroke-width:1px;}#chatgpt-mermaid-\_r_14r\_ .rough-node .label text,#chatgpt-mermaid-\_r_14r\_ .node .label text,#chatgpt-mermaid-\_r_14r\_ .image-shape .label,#chatgpt-mermaid-\_r_14r\_ .icon-shape .label{text-anchor:middle;}#chatgpt-mermaid-\_r_14r\_ .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#chatgpt-mermaid-\_r_14r\_ .rough-node .label,#chatgpt-mermaid-\_r_14r\_ .node .label,#chatgpt-mermaid-\_r_14r\_ .image-shape .label,#chatgpt-mermaid-\_r_14r\_ .icon-shape .label{text-align:center;}#chatgpt-mermaid-\_r_14r\_ .node.clickable{cursor:pointer;}#chatgpt-mermaid-\_r_14r\_ .root .anchor path{fill:rgb(175, 175, 175)!important;stroke-width:0;stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_14r\_ .arrowheadPath{fill:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_14r\_ .edgePath .path{stroke:rgb(175, 175, 175);stroke-width:1px;}#chatgpt-mermaid-\_r_14r\_ .flowchart-link{stroke:rgb(175, 175, 175);fill:none;}#chatgpt-mermaid-\_r_14r\_ .edgeLabel{background-color:rgb(0, 0, 0);text-align:center;}#chatgpt-mermaid-\_r_14r\_ .edgeLabel p{background-color:rgb(0, 0, 0);}#chatgpt-mermaid-\_r_14r\_ .edgeLabel rect{opacity:0.5;background-color:rgb(0, 0, 0);fill:rgb(0, 0, 0);}#chatgpt-mermaid-\_r_14r\_ .labelBkg{background-color:rgba(0, 0, 0, 0.5);}#chatgpt-mermaid-\_r_14r\_ .cluster rect{fill:rgb(48, 48, 48);stroke:rgba(255, 255, 255, 0.15);stroke-width:1px;}#chatgpt-mermaid-\_r_14r\_ .cluster text{fill:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_14r\_ .cluster span{color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_14r\_ div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:12px;background:rgb(48, 48, 48);border:1px solid rgba(255, 255, 255, 0.15);border-radius:2px;pointer-events:none;z-index:100;}#chatgpt-mermaid-\_r_14r\_ .flowchartTitleText{text-anchor:middle;font-size:18px;fill:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_14r\_ rect.text{fill:none;stroke-width:0;}#chatgpt-mermaid-\_r_14r\_ .icon-shape,#chatgpt-mermaid-\_r_14r\_ .image-shape{background-color:rgb(0, 0, 0);text-align:center;}#chatgpt-mermaid-\_r_14r\_ .icon-shape p,#chatgpt-mermaid-\_r_14r\_ .image-shape p{background-color:rgb(0, 0, 0);padding:2px;}#chatgpt-mermaid-\_r_14r\_ .icon-shape .label rect,#chatgpt-mermaid-\_r_14r\_ .image-shape .label rect{opacity:0.5;background-color:rgb(0, 0, 0);fill:rgb(0, 0, 0);}#chatgpt-mermaid-\_r_14r\_ .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#chatgpt-mermaid-\_r_14r\_ .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#chatgpt-mermaid-\_r_14r\_ .node .neo-node{stroke:rgb(31, 78, 148);}#chatgpt-mermaid-\_r_14r\_ [data-look="neo"].node rect,#chatgpt-mermaid-\_r_14r\_ [data-look="neo"].cluster rect,#chatgpt-mermaid-\_r_14r\_ [data-look="neo"].node polygon{stroke:url(#chatgpt-mermaid-\_r_14r\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_14r\_ [data-look="neo"].swimlane.cluster rect{filter:none;}#chatgpt-mermaid-\_r_14r\_ [data-look="neo"].node path{stroke:url(#chatgpt-mermaid-\_r_14r\_-gradient);stroke-width:1px;}#chatgpt-mermaid-\_r_14r\_ [data-look="neo"].node .outer-path{filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_14r\_ [data-look="neo"].node .neo-line path{stroke:rgb(31, 78, 148);filter:none;}#chatgpt-mermaid-\_r_14r\_ [data-look="neo"].node circle{stroke:url(#chatgpt-mermaid-\_r_14r\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_14r\_ [data-look="neo"].node circle .state-start{fill:#000000;}#chatgpt-mermaid-\_r_14r\_ [data-look="neo"].icon-shape .icon{fill:url(#chatgpt-mermaid-\_r_14r\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_14r\_ [data-look="neo"].icon-shape .icon-neo path{stroke:url(#chatgpt-mermaid-\_r_14r\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_14r\_ .node text{font-size:14px;font-weight:600;letter-spacing:normal;fill:rgb(153, 206, 255);}#chatgpt-mermaid-\_r_14r\_ .edgeLabels text{font-size:13px;font-weight:600;letter-spacing:-0.08px;fill:rgb(153, 206, 255);}#chatgpt-mermaid-\_r_14r\_ .node tspan[font-weight="normal"],#chatgpt-mermaid-\_r_14r\_ .edgeLabels tspan[font-weight="normal"]{font-weight:600;}#chatgpt-mermaid-\_r_14r\_ .edgeLabel .label rect{opacity:1;rx:13px;ry:13px;fill:rgb(0, 14, 26);stroke:rgb(26, 62, 95);stroke-width:1px;}#chatgpt-mermaid-\_r_14r\_ .node rect,#chatgpt-mermaid-\_r_14r\_ .node circle,#chatgpt-mermaid-\_r_14r\_ .node ellipse,#chatgpt-mermaid-\_r_14r\_ .node polygon,#chatgpt-mermaid-\_r_14r\_ .node path{fill:rgb(0, 40, 77);stroke:rgba(255, 255, 255, 0.1);stroke-width:1px;}#chatgpt-mermaid-\_r_14r\_ .node rect{rx:16px;ry:16px;}#chatgpt-mermaid-\_r_14r\_ .node.mermaid-decision .label-container{fill:rgb(0, 14, 26);stroke:rgb(26, 62, 95);stroke-dasharray:2,2;}#chatgpt-mermaid-\_r_14r\_ .edgePaths .flowchart-link{stroke:rgb(175, 175, 175);stroke-width:1px;stroke-linecap:round;stroke-linejoin:round;}#chatgpt-mermaid-\_r_14r\_ .marker{fill:rgb(175, 175, 175);stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_14r\_ :root{--mermaid-font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";}Nouveau message utilisateurCharger l'état de laconversationConstruire le contexte minimalAppel LLM : décider de laprochaine étapeDécision du modèleFormulation naturelle finaleRecherche RAGValidation par l'orchestrateurQuestion de clarificationExécuter l'outil autoriséRetour des résultatsContrôler si le résultat suffitAppel LLM de synthèseAfficher la question àl'utilisateurContrôle final et envoiMettre à jour l'état et lamémoireRéponse directeBesoin de connaissancesBesoin d'un outilInformations manquantesNon, autre étape utileOui
+
+Dans ce diagramme, les appels au modèle sont des points de décision, pas des étapes obligatoires à chaque message.
+
+## Le tour 1 — comprendre la demande
+
+L'utilisateur écrit :
+
+> « Trouve-moi un téléphone à vendre sur B-Market à moins de 200 dollars. »
+
+L'orchestrateur prépare un contexte compact et l'envoie au LLM.
+
+Le modèle reçoit :
+
+- Le prompt système permanent.
+- Le nouveau message.
+- Un résumé utile de la conversation.
+- L'état du contexte actif, s'il existe.
+- Les capacités pertinentes, par exemple la recherche de produits sur B-Market.
+- Les règles de sortie et les contraintes nécessaires.
+
+Le modèle doit alors choisir entre répondre directement, demander une précision ou proposer une action à l'orchestrateur.
+
+Dans ce cas, il peut demander l'utilisation d'un outil de recherche de produits avec le budget fourni.
+
+## Le tour 2 — valider la décision
+
+Le modèle ne lance pas directement le code métier. Il renvoie une demande structurée à l'orchestrateur, par exemple :
+
+```
+
+{
+  "type": "tool_call",
+  "tool": "market.search_products",
+  "arguments": {
+    "category": "telephone",
+    "max_price": 200,
+    "currency": "USD"
+  }
+}
+
+```
+
+Cet exemple est un format illustratif, pas le schéma existant de ton dépôt.
+
+L'orchestrateur vérifie alors :
+
+- L'outil existe-t-il réellement ?
+- Les arguments respectent-ils son contrat ?
+- L'utilisateur a-t-il le droit de l'utiliser ?
+- L'opération est-elle autorisée dans le contexte actuel ?
+- Le budget d'exécution et le nombre d'appels restent-ils dans les limites ?
+
+Si tout est valide, il exécute l'outil. Sinon, il refuse, demande une confirmation ou renvoie au modèle une erreur exploitable.
+
+## Le tour 3 — récupérer le résultat
+
+L'outil peut renvoyer une liste de produits, des prix, des identifiants, des disponibilités ou un état d'échec.
+
+L'orchestrateur ne doit pas transmettre tout le contenu brut au modèle. Il sélectionne les champs utiles, supprime les données confidentielles et limite le résultat à ce qui est nécessaire.
+
+Par exemple, si la recherche renvoie 200 produits, il peut retenir les dix résultats les plus pertinents, ou moins si la demande le permet.
+
+Le modèle reçoit ensuite les résultats validés et peut soit produire la réponse finale, soit demander une autre étape utile.
+
+## Le tour 4 — répondre à l'utilisateur
+
+Le modèle transforme les résultats en langage naturel :
+
+> « J'ai trouvé plusieurs téléphones correspondant à ton budget sur B-Market. Voici les options les plus pertinentes à moins de 200 dollars. »
+
+L'interface peut ensuite afficher les produits dans des cartes structurées, avec les prix et les liens vérifiés.
+
+La phrase naturelle vient du LLM. Les prix, identifiants et liens proviennent des résultats vérifiés. Le modèle ne doit pas les inventer.
+
+Principe fondamental : le modèle propose la prochaine étape, l'orchestrateur la contrôle, l'outil l'exécute et le modèle explique le résultat.
+
+# 3. Les prompts réels : permanents, contextuels et spécialisés
+
+Pour éviter la consommation inutile de tokens, T.E.S.S. ne doit pas réécrire un prompt gigantesque pour chaque message. Il doit construire un contexte à partir de blocs limités, chacun ayant une responsabilité précise.
+
+Bloc A — prompt système permanent
+
+Stable
+
+Identité courte, mission, règles de vérité, comportement conversationnel et sécurité générale.
+
+Bloc B — contexte de session
+
+Variable
+
+Résumé pertinent, intention actuelle, dossier actif et éléments récents indispensables.
+
+Bloc C — connaissances récupérées
+
+À la demande
+
+Faits ou passages de documents qui répondent à la question en cours.
+
+Bloc D — outils disponibles pour ce tour
+
+À la demande
+
+Descriptions et schémas des seules capacités pertinentes pour la tâche actuelle.
+
+Bloc E — résultats d'exécution
+
+Après action
+
+Résultats vérifiés, références, statuts et erreurs utiles à la synthèse finale.
+
+Ces blocs ne doivent pas tous être remplis à chaque fois. Le prompt système reste court. Le contexte de session est préparé pour la demande actuelle. Les documents, outils et résultats sont ajoutés seulement si le parcours l'exige.
+
+### Exemple d'un petit prompt permanent
+
+Tu es T.E.S.S., une IA conversationnelle conçue pour expliquer, aider et répondre clairement.
+
+Comprends la demande et son contexte avant de répondre ou de proposer une action.
+
+Utilise uniquement les connaissances et résultats disponibles pour établir les faits. Lorsque des informations ou des outils sont nécessaires, demande-les par les mécanismes autorisés.
+
+Ne fabrique jamais de données, de sources ou de résultats. Respecte les permissions et les confirmations requises.
+
+Réponds toujours à l'utilisateur en langage naturel, de manière claire et adaptée à la conversation. Transforme les résultats techniques en explications fidèles et compréhensibles. Signale honnêtement les incertitudes et les échecs.
+
+Ce noyau est volontairement petit. Le modèle n'a pas besoin de recevoir toute la documentation de T.E.S.S. pour dire bonjour ou expliquer une notion générale.
+
+Une nuance importante : les prompts ne sont pas les seuls facteurs de coût. Les messages d'historique, les schémas d'outils, les résultats RAG et les tokens de sortie sont également comptabilisés. Le prompt système peut être répété dans les requêtes, sauf si le fournisseur permet de mettre en cache certains préfixes.
+
+# 4. Comment fonctionner avec 20, 40 ou 60 agents
+
+Le nombre d'agents dans ton système ne doit pas déterminer la taille du contexte envoyé au LLM.
+
+Il faut créer un registre central des capacités dans lequel chaque agent et chaque outil sont décrits par des métadonnées compactes.
+
+Par exemple :
+
+| Champ       | Exemple                                    |
+| ----------- | ------------------------------------------ |
+| Identifiant | `market.search_products`                   |
+| Domaine     | Market                                     |
+| Fonction    | Rechercher des produits selon des critères |
+| Entrées     | Catégorie, prix maximal, devise            |
+| Permissions | Consultation autorisée                     |
+| Coût estimé | Faible                                     |
+| Statut      | Opérationnel                               |
+| Contrat     | Schéma des arguments et du résultat        |
+
+Le registre contient les 60 agents, mais le modèle ne reçoit pas nécessairement les 60 définitions.
+
+Le fonctionnement est plutôt le suivant :
+
+1. L'orchestrateur identifie les domaines plausibles à partir de la demande et du contexte.
+2. Il récupère les capacités pertinentes dans le registre.
+3. Il présente au modèle les outils nécessaires pour accomplir la tâche.
+4. Si le modèle rencontre un besoin supplémentaire, il peut demander une nouvelle capacité à travers un mécanisme contrôlé.
+5. L'orchestrateur valide cette demande, puis expose l'outil pertinent au tour suivant.
+
+Pour 60 agents, tu pourrais donc n'exposer que trois ou quatre outils au modèle pour un message donné. Ce nombre est un exemple, pas une limite fixe : une demande réellement complexe peut nécessiter davantage de capacités.
+
+Il faut toutefois éviter de créer un autre LLM lourd chargé de classifier chaque message avant le LLM principal. Un routage déterministe léger, les métadonnées des outils et, lorsque c'est utile, une petite décision du modèle peuvent suffire.
+
+Le registre complet appartient au système ; le contexte utile au tour appartient au modèle.
+
+# 5. Le plus important : un même chat peut gérer plusieurs domaines
+
+C'est là que T.E.S.S. doit être plus intelligent qu'un chatbot organisé autour d'un seul sujet.
+
+Imaginons qu'un utilisateur ouvre une seule conversation. Il recherche un téléphone sur B-Market, signale ensuite une urgence, puis consulte une opération financière. Le système ne doit pas créer automatiquement trois conversations distinctes, ni continuer à traiter tous les messages comme s'ils concernaient le marché.
+
+Il doit distinguer la conversation globale, l'intention de chaque message et les dossiers de travail actifs.
+
+## Les trois niveaux de contexte
+
+### Niveau 1 — Conversation globale
+
+Le fil complet de discussion, son résumé, la langue, les préférences pertinentes et les références aux échanges passés.
+
+### Niveau 2 — Intention du message actuel
+
+Ce que l'utilisateur veut maintenant : rechercher un produit, signaler un danger, vérifier un paiement ou simplement discuter.
+
+### Niveau 3 — Dossiers de travail
+
+Les tâches persistantes : une recherche B-Market, un dossier d'urgence, un paiement ou plusieurs opérations en cours.
+
+Ces trois niveaux sont indispensables.
+
+La conversation globale fournit la continuité. L'intention actuelle détermine le parcours à utiliser. Les dossiers conservent l'état détaillé des tâches sans obliger le système à relire tous les messages qui les ont créées.
+
+## Scénario A — marché, puis urgence, puis banque
+
+Voici une simulation complète.
+
+MESSAGE 1 · MARCHÉ
+
+Utilisateur
+
+« Trouve-moi un téléphone à moins de 200 dollars. »
+
+ORCHESTRATEUR
+
+Intention : recherche de produit. Le contexte marché est créé ou activé. L'outil de recherche est sélectionné.
+
+ACTIVITÉ AFFICHÉE : Recherche de téléphones sur B-Market…
+
+MESSAGE 2 · URGENCE
+
+Utilisateur
+
+« Il y a un accident juste devant moi, crée un dossier d'urgence. »
+
+ORCHESTRATEUR
+
+Nouvelle intention : urgence. Le dossier marché reste conservé. Le système active le parcours d'urgence, vérifie les informations nécessaires et les capacités réellement disponibles.
+
+ACTIVITÉ AFFICHÉE : Préparation du dossier d'urgence…
+
+MESSAGE 3 · BANQUE
+
+Utilisateur
+
+« Maintenant, vérifie si mon paiement a été débité. »
+
+ORCHESTRATEUR
+
+Nouvelle intention : consultation financière. Le dossier d'urgence reste indépendant. L'orchestrateur vérifie l'identité, les permissions et la référence du paiement si nécessaire.
+
+ACTIVITÉ AFFICHÉE : Vérification du statut du paiement…
+
+Le point fondamental est que le contexte actif change, mais que la conversation ne perd pas les autres dossiers.
+
+Le paiement ne doit pas être interprété comme une étape du dossier d'urgence. La recherche du téléphone ne doit pas disparaître. Et le simple fait d'avoir parlé d'une banque ne doit pas autoriser l'accès aux données financières.
+
+## Scénario B — revenir à un dossier précédent
+
+Après ces échanges, l'utilisateur écrit :
+
+> « Reviens au téléphone que tu avais trouvé. »
+
+T.E.S.S. ne doit pas recommencer la conversation depuis zéro.
+
+Il doit retrouver le dossier de recherche B-Market lié à la conversation, vérifier son état et reprendre là où il s'était arrêté. Si les prix ou les disponibilités ont besoin d'être actualisés, il effectue une nouvelle vérification.
+
+Il ne faut pas dépendre uniquement du dernier message ou d'un résumé général pour cela. Le dossier doit disposer d'un identifiant, d'un type, d'un état, des résultats pertinents et des références aux actions précédentes.
+
+## Scénario C — plusieurs sujets dans une même phrase
+
+L'utilisateur écrit :
+
+> « Cherche-moi un téléphone à moins de 200 dollars et regarde aussi si mon dernier paiement est passé. »
+
+L'orchestrateur détecte deux objectifs : une recherche de produits et une consultation financière.
+
+Il peut exécuter les deux parcours en parallèle si leurs dépendances, leurs autorisations et leurs contraintes le permettent. Sinon, il les traite successivement.
+
+Le modèle reçoit ensuite les résultats nécessaires et formule une réponse cohérente, par exemple avec deux sections courtes : « Téléphones trouvés » et « Statut du paiement ».
+
+Le modèle ne doit pas pouvoir consulter le compte bancaire simplement parce qu'un outil bancaire existe dans le registre. L'accès doit être vérifié pour cette demande précise.
+
+## Scénario D — un sujet ancien est mentionné implicitement
+
+L'utilisateur écrit :
+
+> « Et pour celui-là, il est toujours disponible ? »
+
+Le système doit rechercher le référent dans le contexte pertinent. Si un seul téléphone vient d'être discuté, il peut comprendre la référence. Si plusieurs produits ont été évoqués, il doit demander lequel.
+
+L'intelligence contextuelle ne signifie pas qu'il faut deviner à tout prix. Elle signifie qu'il faut exploiter le contexte disponible et reconnaître les ambiguïtés importantes.
+
+# 6. Comment éviter de gaspiller les tokens dans une conversation de 200 messages
+
+C'est l'un des problèmes les plus importants à résoudre dès la conception.
+
+Supposons que l'utilisateur ait envoyé 200 messages dans un même chat. Si T.E.S.S. renvoie les 200 messages, tous les outils et toutes les instructions à chaque nouvel appel LLM, le coût augmente, la latence peut se dégrader et le modèle peut perdre de vue les informations importantes.
+
+La solution n'est pas de supprimer tout l'historique. Il faut conserver l'historique, mais ne transmettre au modèle que le contexte nécessaire au tour actuel.
+
+## Les quatre couches de mémoire
+
+1\. Historique complet
+
+Tous les messages originaux, horodatages, résultats visibles et références aux événements. Conservés selon la politique de rétention, mais pas nécessairement tous transmis au LLM.
+
+2\. Résumé conversationnel
+
+Résumé compact des sujets abordés, des décisions prises, des préférences pertinentes et des références importantes. Mis à jour périodiquement.
+
+3\. État structuré des dossiers
+
+État courant des recherches, paiements, urgences et autres tâches. Stocké dans des structures de données fiables, pas uniquement dans un paragraphe généré par le modèle.
+
+4\. Mémoire persistante et connaissances
+
+Informations utiles à long terme, documents de référence et connaissances vérifiées. Récupérés uniquement lorsqu'ils sont pertinents et autorisés.
+
+### Exemple d'un contexte compact après 200 messages
+
+Le modèle n'a pas besoin de recevoir 200 messages si le système peut lui fournir quelque chose comme ceci :
+
+```
+
+{
+  "conversation_summary": "L'utilisateur a recherché un téléphone sur B-Market, créé un dossier d'urgence et demandé la vérification d'un paiement.",
+  "current_intent": "market.check_product_availability",
+  "active_work_items": [
+    {
+      "id": "market_case_42",
+      "status": "results_found",
+      "reference": "product_918"
+    },
+    {
+      "id": "emergency_case_17",
+      "status": "awaiting_confirmation"
+    },
+    {
+      "id": "payment_check_08",
+      "status": "completed"
+    }
+  ],
+  "recent_relevant_messages": [
+    "Utilisateur : Reviens au téléphone que tu avais trouvé.",
+    "Contexte : Le produit concerné est product_918."
+  ]
+}
+
+```
+
+Ce JSON est illustratif. Dans le véritable système, les dossiers, statuts et références doivent provenir des données réelles du backend, et non être considérés comme vrais simplement parce qu'un résumé les mentionne.
+
+Pour une demande qui concerne le paiement, l'orchestrateur construirait plutôt un contexte centré sur le paiement. Pour un message de conversation générale, il n'aurait peut-être besoin que de quelques messages récents et du résumé.
+
+### Comment actualiser la mémoire
+
+Il faut éviter de résumer toute la conversation à chaque message. Le système peut :
+
+- conserver les derniers échanges utiles dans leur forme originale ;
+- mettre à jour le résumé lorsqu'un seuil de messages ou de tokens est atteint, ou lorsqu'un événement important survient ;
+- enregistrer séparément les changements d'état des dossiers ;
+- récupérer à la demande des messages anciens ou des résultats spécifiques ;
+- appliquer une politique d'expiration et de suppression aux données sensibles.
+
+Une autre règle essentielle : le résumé sert à retrouver le contexte, mais il ne remplace jamais la source de vérité pour une transaction, un solde bancaire ou un statut d'urgence.
+
+Le nombre de messages du chat ne doit donc pas déterminer directement la taille du prompt. C'est la quantité de contexte réellement utile à la tâche qui doit la déterminer.
+
+# 7. Comment T.E.S.S. doit montrer son activité sur le frontend
+
+Tu veux que T.E.S.S. soit vivant : une première phrase d'activité apparaît, puis une deuxième, puis une troisième, à mesure que le travail avance.
+
+C'est réalisable. Il faut toutefois distinguer les événements d'activité réellement exécutés du raisonnement privé détaillé du modèle.
+
+T.E.S.S. ne doit pas afficher une chaîne de pensée interne brute. Il doit afficher des explications courtes, utiles et fidèles aux étapes réelles du traitement.
+
+## Exemple d'affichage progressif
+
+T.E.S.S.
+
+Traitement en cours
+
+Actif
+
+Étape terminée
+
+J'ai identifié ta demande : retrouver le téléphone recherché précédemment.
+
+Étape terminée
+
+J'ai retrouvé le dossier de recherche associé à cette conversation.
+
+En cours
+
+Je vérifie maintenant si le produit est toujours disponible.
+
+Réponse finale
+
+J'ai retrouvé le téléphone que tu avais sélectionné. Je vérifie sa disponibilité actuelle avant de te confirmer s'il est encore proposé.
+
+L'interface affiche des étapes au fur et à mesure, puis la réponse finale. Dans cet exemple, la réponse finale ne doit être envoyée qu'une fois le contrôle de disponibilité terminé si elle prétend confirmer cette disponibilité.
+
+## D'où viennent ces phrases ?
+
+Elles ne doivent pas toutes être inventées par un LLM.
+
+Il faut deux sources d'événements :
+
+A. Les événements de l'orchestrateur. Ils indiquent les étapes réellement commencées, terminées ou échouées : recherche lancée, dossier retrouvé, outil exécuté, confirmation requise.
+
+B. Les résumés d'activité du modèle. Lorsque le modèle propose une opération, T.E.S.S. peut afficher une explication courte et compréhensible, à condition que le système confirme que cette opération est autorisée et qu'elle va réellement être exécutée.
+
+Le frontend ne doit jamais afficher « Paiement effectué » simplement parce que le modèle a proposé un appel de paiement. Cette phrase n'est justifiée qu'après confirmation du résultat par le service concerné.
+
+Les messages d'activité doivent aussi être distincts de la réponse finale, pour que l'utilisateur puisse suivre le travail sans confondre les étapes avec le résultat.
+
+# 8. Le protocole entre le backend et le frontend
+
+Pour réaliser ce comportement, le backend doit envoyer des événements structurés en temps réel, par exemple via le WebSocket existant de T.E.S.S. ou via un flux HTTP compatible avec le streaming.
+
+Il faut séparer les événements d'activité des messages de réponse.
+
+Voici un protocole illustratif :
+
+```
+
+{
+  "type": "activity",
+  "conversation_id": "conv_123",
+  "turn_id": "turn_208",
+  "event_id": "evt_01",
+  "status": "running",
+  "stage": "knowledge_retrieval",
+  "message": "Je retrouve les informations utiles dans le dossier."
+}
+
+```
+
+Le backend pourrait émettre plusieurs événements pour le même tour :
+
+| Type d'événement        | Utilité                                          |
+| ----------------------- | ------------------------------------------------ |
+| `turn.started`          | Le traitement du message commence.               |
+| `activity.started`      | Une étape commence.                              |
+| `activity.completed`    | Une étape s'est terminée.                        |
+| `activity.failed`       | Une étape a échoué.                              |
+| `confirmation.required` | Une action nécessite l'accord de l'utilisateur.  |
+| `response.delta`        | Un fragment de la réponse finale est disponible. |
+| `response.completed`    | La réponse finale est terminée.                  |
+| `turn.failed`           | Le tour ne peut pas aboutir.                     |
+
+Ces noms sont des conventions proposées, pas des événements dont je peux confirmer l'existence dans ton backend.
+
+Le frontend utilise `conversation_id` et `turn_id` pour rattacher les activités au bon message. Il peut afficher les étapes dans un bloc extensible sous le message utilisateur, puis faire apparaître progressivement la réponse finale.
+
+Il doit également gérer les événements dupliqués, les délais, les interruptions de connexion, l'annulation et la reprise du flux. Un événement reçu deux fois ne doit pas créer deux activités identiques.
+
+# 9. Les règles qui rendent ce système réellement efficace
+
+Voici les principes que je retiendrais pour l'architecture de T.E.S.S.
+
+Une seule conversation, plusieurs dossiers indépendants
+
+Le chat conserve la continuité, tandis que les tâches marché, urgence et banque possèdent chacune leur propre état.
+
+L'intention est recalculée à chaque nouveau message
+
+Le système ne reste pas enfermé dans le domaine du premier message. Il utilise le contexte, mais accepte qu'un nouveau besoin apparaisse.
+
+Le LLM ne reçoit que les outils pertinents
+
+Les 60 agents peuvent exister dans le registre sans être tous chargés dans chaque requête.
+
+L'orchestrateur contrôle le cycle d'exécution
+
+Il vérifie les demandes d'outils, applique les permissions, limite les boucles et gère les erreurs.
+
+Le modèle reformule toujours la réponse finale
+
+Aucun résultat brut d'outil ne devient directement une réponse conversationnelle. Les données structurées peuvent toutefois être rendues visuellement par le frontend.
+
+Le frontend affiche des activités réelles
+
+L'utilisateur voit ce que T.E.S.S. est en train de faire, sans exposer la chaîne de pensée privée, les secrets ou les détails internes inutiles.
+
+# 10. La synthèse de l'architecture
+
+Le principe directeur peut être résumé ainsi :
+
+## Un message → une décision adaptée → zéro ou plusieurs opérations → une réponse naturelle
+
+Le nombre d'agents, de messages dans l'historique et de domaines disponibles ne doit pas entraîner mécaniquement une augmentation du prompt.
+
+- Le LLM comprend la demande et propose la prochaine étape.
+- L'orchestrateur décide comment cette étape sera exécutée en respectant les politiques.
+- Le RAG fournit les connaissances nécessaires.
+- Les outils et agents exécutent les opérations autorisées.
+- La mémoire structurée conserve l'état des dossiers.
+- Le LLM reformule les résultats vérifiés en langage naturel.
+- Le frontend montre les activités confirmées, puis la réponse finale.
+
+Le véritable objectif est de faire de T.E.S.S. un système conversationnel continu, capable de travailler sur plusieurs sujets dans un même chat, de reprendre des tâches anciennes, de mobiliser ses capacités au besoin et de conserver une expérience naturelle.
+
+La décision technique la plus importante : ne construis pas un système dans lequel le LLM doit tout savoir à chaque tour. Construis un système dans lequel il reçoit exactement ce qu'il lui faut pour décider de la prochaine étape, tandis que l'orchestrateur conserve la maîtrise du contexte, de l'exécution et de la sécurité.
+
+C'est cette architecture qui permettra de passer de 20 à 60 agents sans transformer chaque message en une requête gigantesque, et de donner à T.E.S.S. une présence vivante sur le frontend sans sacrifier la fiabilité ni le budget.

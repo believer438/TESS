@@ -1098,6 +1098,19 @@ class DialogueLLMAgent:
         if not outcome.get("capability_question") and information_need not in {"knowledge", "capability"}:
             return None
         identity_scope = str(outcome.get("information_scope") or "").casefold() == "identity"
+        normalized_text = " ".join(str(text).casefold().split())
+        inventory_question = DialogueLLMAgent._is_capability_inventory_question(normalized_text)
+        safety_question = any(
+            marker in normalized_text
+            for marker in ("danger", "urgence", "kidnap", "incendie", "accident")
+        )
+        if (
+            not identity_scope
+            and (outcome.get("capability_question") or information_need == "capability")
+            and not inventory_question
+            and not safety_question
+        ):
+            return None
 
         evidence = outcome.get("relevant_memory")
         evidence = evidence if isinstance(evidence, list) else []
@@ -1113,9 +1126,7 @@ class DialogueLLMAgent:
                 verified.append((str(metadata.get("knowledge_id") or ""), content))
 
         available: list[str] = []
-        normalized_text = " ".join(str(text).casefold().split())
         technical_question = DialogueLLMAgent._is_technical_capability_question(normalized_text)
-        inventory_question = DialogueLLMAgent._is_capability_inventory_question(normalized_text)
         public_sections = (
             ("platform_capabilities", "agents", "tools", "services")
             if technical_question or inventory_question
@@ -1134,7 +1145,11 @@ class DialogueLLMAgent:
                 if label and label not in available:
                     available.append(label)
 
-        if not identity_scope and (information_need == "capability" or outcome.get("capability_question")) and (available or verified):
+        capability_query = information_need == "capability" or outcome.get("capability_question")
+        if capability_query and not identity_scope and not inventory_question:
+            return None
+
+        if not identity_scope and capability_query and (available or verified):
             if available:
                 external_available = (technical_question or inventory_question) and any(
                     isinstance(capabilities.get(section), list)
@@ -1181,7 +1196,7 @@ class DialogueLLMAgent:
                 ]
                 return " ".join(mission_facts[:3] or [content for _, content in verified][:3])
             grounded = " ".join((structured_identity or [content for _, content in verified])[:3])
-            if available:
+            if available and inventory_question:
                 answer = f"{grounded} Capacités actuellement disponibles : {', '.join(available[:4])}."
                 semantic_query = str(outcome.get("information_query") or text).casefold()
                 safety_context = bool(outcome.get("semantic_safety_risk")) or any(
@@ -1198,7 +1213,7 @@ class DialogueLLMAgent:
                 return answer
             return grounded
 
-        if available:
+        if available and inventory_question:
             return "TESS peut actuellement : " + "; ".join(available[:4]) + "."
         return None
 
@@ -1279,6 +1294,9 @@ class DialogueLLMAgent:
             "quelles sont tes capacités", "quelles sont tes capacites",
             "tes fonctionnalités", "tes fonctionnalites", "tout ce que tu peux",
             "toutes tes capacités", "toutes tes capacites", "comment peux-tu m'aider",
+            "en quoi tu peux m'aider", "en quoi peux-tu m'aider",
+            "tu sais faire quoi", "tu peux faire quoi",
+            "quels outils", "quels agents", "quels services",
             "tes agents", "tes outils", "tes services", "agents disponibles",
             "outils disponibles", "services disponibles", "inventaire complet",
         )

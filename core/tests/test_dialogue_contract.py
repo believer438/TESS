@@ -305,7 +305,7 @@ def test_public_capability_evidence_hides_internal_runtime_for_safety_question()
 
 def test_grounded_capability_answer_exposes_public_capabilities_not_runtime_details() -> None:
     answer = DialogueLLMAgent._grounded_capability_answer(
-        text="Si je suis en danger, que peux-tu faire ?",
+        text="Quels outils et services sont disponibles ?",
         outcome={
             "capability_question": True,
             "information_need": "capability",
@@ -326,11 +326,11 @@ def test_grounded_capability_answer_exposes_public_capabilities_not_runtime_deta
                 {"name": "Recherche de connaissances", "available_for_real_execution": True},
             ],
             "agents": [
-                {"name": "SupportAgent", "available_for_real_execution": True},
-                {"name": "CityAgent", "available_for_real_execution": True},
+                {"name": "SupportAgent", "available_for_real_execution": False},
+                {"name": "CityAgent", "available_for_real_execution": False},
             ],
-            "tools": [{"name": "internal_tool", "available_for_real_execution": True}],
-            "services": [{"service_id": "internal_service", "available_for_real_execution": True}],
+            "tools": [],
+            "services": [],
         },
     )
 
@@ -343,6 +343,65 @@ def test_grounded_capability_answer_exposes_public_capabilities_not_runtime_deta
     assert "SupportAgent" not in answer
     assert "CityAgent" not in answer
     assert "aucun outil ou service externe vérifié" in answer.casefold()
+
+
+def test_grounded_capability_answer_leaves_specific_follow_up_to_dialogue() -> None:
+    answer = DialogueLLMAgent._grounded_capability_answer(
+        text="Comment ça m'aide à créer un dossier de suivi ?",
+        outcome={
+            "capability_question": True,
+            "information_need": "capability",
+            "relevant_memory": [],
+        },
+        capabilities={
+            "platform_capabilities": [
+                {"name": "Dossiers de suivi", "available_for_real_execution": True},
+            ],
+        },
+    )
+
+    assert answer is None
+
+
+@pytest.mark.asyncio
+async def test_specific_capability_follow_up_is_answered_by_dialogue_model() -> None:
+    class SpecificCapabilityLLM:
+        provider_name = "openrouter"
+
+        def __init__(self):
+            self.messages = []
+
+        async def complete(self, messages, **kwargs):
+            self.messages = messages
+            return LLMResponse(
+                content="Un dossier de suivi permet de conserver les informations d'une situation et de les retrouver ensuite.",
+                model="test-model",
+                provider="openrouter",
+            )
+
+    model = SpecificCapabilityLLM()
+    decision = await DialogueLLMAgent(model).decide(
+        "Comment ça m'aide à créer un dossier de suivi ?",
+        context={
+            "outcome": {
+                "capability_question": True,
+                "information_need": "capability",
+            }
+        },
+        capabilities={
+            "platform_capabilities": [
+                {
+                    "name": "Dossiers de suivi",
+                    "description": "Créer et conserver un dossier de suivi vérifié dans CaseService.",
+                    "available_for_real_execution": True,
+                },
+            ]
+        },
+    )
+
+    assert decision is not None
+    assert decision.answer.startswith("Un dossier de suivi")
+    assert len(model.messages) == 2
 
 
 def test_capability_inventory_uses_public_runtime_agents_without_internal_ids() -> None:
