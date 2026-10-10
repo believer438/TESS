@@ -18,7 +18,9 @@ class LLMBudgetExceeded(RuntimeError):
 @dataclass
 class LLMRequestBudget:
     request_id: str
-    max_model_calls: int = 3
+    # Une demande documentée peut nécessiter classification, recherche,
+    # formulation finale et une seule reformulation de contrôle.
+    max_model_calls: int = 4
     max_prompt_tokens: int = 4500
     max_completion_tokens: int = 768
     # Hard per-provider envelope. The gateway may reduce the prompt before
