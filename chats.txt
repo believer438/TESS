@@ -250,3 +250,15 @@ leurs connecteurs le prouvent réellement.
   ne contient plus provider, modèle, PgVector, noms d'agents/outils ni fiches
   runtime. La réponse publique reste limitée aux trois capacités vérifiées et
   n'affirme aucune action externe exécutée.
+
+### 2026-10-10 — Atlas — séparation finale transport/observabilité
+
+- `e93c901` retire aussi `self_knowledge.CAPABILITIES`; `f83714d` puis
+  `a5e8171` retirent du payload invité `llm_budget`, `routing`, `timings_ms`,
+  `input_profile` et les diagnostics LLM. Les diagnostics restent côté
+  monitoring/logs.
+- Après déploiement EC2 sur `a5e8171`, readiness est `READY`, avec 4 agents,
+  base/identité/LLM/RAG `UP` et 662 documents.
+- Contrôle production danger final : `PUBLIC_RUNTIME_LEAK=NO`; réponse limitée
+  à Conversation TESS, Dossiers de suivi et Recherche de connaissances, sans
+  provider, modèle, PgVector, agent, outil ou fiche runtime.
