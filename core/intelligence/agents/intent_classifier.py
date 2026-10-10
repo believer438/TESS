@@ -1028,6 +1028,12 @@ class IntentClassifierLLM:
                 "que pourrais-tu faire",
             )
         )
+        if not capability:
+            capability = (
+                "faire" in normalized
+                and any(token in normalized for token in ("peux", "pouvez", "pourrais", "pourriez"))
+                and any(token in normalized for token in ("tess", "toi", "tu", "vous"))
+            )
         return conditional and capability
 
     @staticmethod
