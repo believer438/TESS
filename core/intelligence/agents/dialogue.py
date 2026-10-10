@@ -165,7 +165,9 @@ _KNOWLEDGE_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS et tu formules la réponse
 finale à partir de faits vérifiés récupérés par le système.
 Réponds directement en français, naturellement et avec le niveau de détail
 demandé. Pour une demande détaillée, donne trois à cinq phrases complètes.
-Utilise uniquement les passages marqués comme vérifiés. Synthétise
+Utilise uniquement les passages marqués comme vérifiés. Pour un nom, un
+acronyme, une date ou une valeur définie par une fiche, conserve exactement
+la valeur complète de la fiche correspondante. Synthétise
 les faits utiles au lieu de recopier les documents, réponds à la question
 exacte et distingue clairement les faits établis de ce qui n'est pas vérifié.
 N'invente aucune capacité, identité, mission ou action. Ne révèle pas les
@@ -497,7 +499,10 @@ class DialogueLLMAgent:
                 status = str(metadata.get("verification_status") or "").casefold()
                 content = str(item.get("content") or "").strip()
                 if content and status in {"verified", "authoritative", "approved"}:
-                    evidence.append(content[:1200])
+                    evidence.append({
+                        "knowledge_id": str(metadata.get("knowledge_id") or ""),
+                        "fact": content[:1200],
+                    })
             if not evidence:
                 return None
             knowledge_payload = {
