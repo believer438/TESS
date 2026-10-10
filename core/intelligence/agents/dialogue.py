@@ -718,15 +718,36 @@ class DialogueLLMAgent:
             logger.warning("Dialogue LLM indisponible: %s", exc)
             if context.get("dialogue_state") == "safety_intake":
                 return self._safety_intake_fallback(context)
+            grounded = self._grounded_capability_answer(
+                text=text,
+                outcome=outcome,
+                capabilities=capabilities or {},
+            )
+            if grounded:
+                return DialogueDecision(kind="ANSWER", intent="grounded_knowledge", answer=grounded)
             return None
         if response.fallback or not response.structured:
             if context.get("dialogue_state") == "safety_intake":
                 return self._safety_intake_fallback(context)
+            grounded = self._grounded_capability_answer(
+                text=text,
+                outcome=outcome,
+                capabilities=capabilities or {},
+            )
+            if grounded:
+                return DialogueDecision(kind="ANSWER", intent="grounded_knowledge", answer=grounded)
             return None
         try:
             decision = DialogueDecision.model_validate(response.structured)
         except Exception as exc:
             logger.warning("Décision dialogue invalide: %s", exc)
+            grounded = self._grounded_capability_answer(
+                text=text,
+                outcome=outcome,
+                capabilities=capabilities or {},
+            )
+            if grounded:
+                return DialogueDecision(kind="ANSWER", intent="grounded_knowledge", answer=grounded)
             return None
         status = str(outcome.get("status", ""))
         safety_intake = context.get("dialogue_state") == "safety_intake"
