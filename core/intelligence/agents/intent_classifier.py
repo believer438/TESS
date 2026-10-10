@@ -134,10 +134,15 @@ class IntentClassifierLLM:
         # capacités de TESS ne doit jamais ouvrir un dossier d'incident.
         hypothetical_safety_question = self._is_hypothetical_safety_question(text)
         identity_question = self._is_identity_question(text)
+        architecture_question = self._is_architecture_question(text)
         # L'identité canonique est prioritaire sur l'inventaire runtime :
         # « Qui es-tu ? » doit consulter les faits d'identité, pas répondre
         # avec la liste des capacités disponibles.
-        capability_question = self._is_capability_question(text) and not identity_question
+        capability_question = (
+            self._is_capability_question(text)
+            and not identity_question
+            and not architecture_question
+        )
         action_clarification = (
             self._clarification_for_sensitive_action(text, baseline)
             if not model_backed else None
@@ -396,6 +401,9 @@ class IntentClassifierLLM:
             and str(merged.metadata.get("information_need") or "none").casefold() == "none"
             and not is_casual_conversation(text)
             and len(text.strip()) >= 18
+            and not identity_question
+            and not architecture_question
+            and not capability_question
         ):
             routed_information = await self._route_information_need(text)
             if routed_information is not None:
@@ -539,15 +547,16 @@ class IntentClassifierLLM:
                 "requested_action": None,
                 "metadata": conversation_metadata,
             })
-        elif identity_question or informational_question or informational_request or capability_question:
+        elif identity_question or architecture_question or informational_question or informational_request or capability_question:
             semantic_information_need = (
-                "knowledge" if identity_question else "capability" if capability_question else str(
+                "knowledge" if identity_question or architecture_question else "capability" if capability_question else str(
                     merged.metadata.get("information_need") or "none"
                 ).casefold()
             )
             semantic_information_query = (
                 merged.metadata.get("information_query")
                 or ("identité et mission de TESS" if identity_question else None)
+                or ("fonctionnement et architecture de TESS" if architecture_question else None)
                 or (text if capability_question else None)
             )
             merged = merged.model_copy(update={
@@ -566,7 +575,11 @@ class IntentClassifierLLM:
                     "capability_question": capability_question,
                     "information_need": semantic_information_need,
                     "information_query": semantic_information_query,
-                    "information_scope": "identity" if identity_question else merged.metadata.get("information_scope"),
+                    "information_scope": (
+                        "identity" if identity_question
+                        else "architecture" if architecture_question
+                        else merged.metadata.get("information_scope")
+                    ),
                     "action_not_requested": True,
                 },
             })
@@ -1025,6 +1038,30 @@ class IntentClassifierLLM:
             "sur toi", "sur t.e.s.s.", "à propos de toi", "a propos de toi",
             "plus de détails", "plus de details", "en détail", "en detail",
             "détaille", "detaille",
+            "t'es qui", "t’es qui", "t es qui",
+        )
+        return any(marker in normalized for marker in markers)
+
+    @staticmethod
+    def _is_architecture_question(text: str) -> bool:
+        """Route questions about TESS's operation to verified architecture RAG.
+
+        These are knowledge requests, not requests for the live capability
+        catalogue. Keeping the distinction here prevents an architecture
+        explanation from being flooded with every registered tool.
+        """
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        markers = (
+            "comment tu fonctionnes",
+            "comment tu fonctionnes ?",
+            "comment fonctionnes-tu",
+            "comment fonctionnes tu",
+            "comment fonctionne tess",
+            "ton fonctionnement",
+            "votre fonctionnement",
+            "explique ton fonctionnement",
+            "explique-moi ton fonctionnement",
+            "explique moi ton fonctionnement",
         )
         return any(marker in normalized for marker in markers)
 
