@@ -1,4 +1,4 @@
-from core.api.routes.chat import _public_relevant_memory
+from core.api.routes.chat import _public_relevant_memory, _sanitize_guest_data
 
 
 def test_public_relevant_memory_removes_runtime_internal_metadata() -> None:
@@ -60,3 +60,18 @@ def test_public_relevant_memory_removes_runtime_internal_metadata() -> None:
     assert "PgVectorStore" not in serialized
     assert "49 outils" not in serialized
     assert "planifiées" not in serialized
+
+
+def test_guest_data_removes_provider_and_model_details() -> None:
+    sanitized = _sanitize_guest_data({
+        "intelligence": {"provider": "groq", "fallback": False},
+        "llm_budget": {"providers": ["groq"], "models": ["qwen"], "model_calls": 2},
+        "routing": {"providers": ["groq"], "models": ["qwen"]},
+        "self_knowledge": {"AVAILABLE_NOW": {"llm_provider": "groq", "llm_model": "qwen", "capability_count": 3}},
+    })
+
+    serialized = str(sanitized)
+    assert "groq" not in serialized
+    assert "qwen" not in serialized
+    assert sanitized["llm_budget"] == {"model_calls": 2}
+    assert sanitized["self_knowledge"]["AVAILABLE_NOW"] == {"capability_count": 3}

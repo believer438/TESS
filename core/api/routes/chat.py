@@ -71,6 +71,29 @@ def _public_relevant_memory(value: object) -> list[dict[str, object]]:
     return public
 
 
+def _sanitize_guest_data(value: dict[str, object]) -> dict[str, object]:
+    """Remove provider and routing internals from the guest response payload."""
+    data = dict(value)
+    for key in ("intelligence", "llm_budget", "routing"):
+        section = data.get(key)
+        if isinstance(section, dict):
+            section = dict(section)
+            for internal_key in ("provider", "model", "providers", "models", "llm_provider", "llm_model"):
+                section.pop(internal_key, None)
+            data[key] = section
+    self_knowledge = data.get("self_knowledge")
+    if isinstance(self_knowledge, dict):
+        self_knowledge = dict(self_knowledge)
+        available = self_knowledge.get("AVAILABLE_NOW")
+        if isinstance(available, dict):
+            available = dict(available)
+            for internal_key in ("llm_provider", "llm_model"):
+                available.pop(internal_key, None)
+            self_knowledge["AVAILABLE_NOW"] = available
+        data["self_knowledge"] = self_knowledge
+    return data
+
+
 async def _process_message(
     body: ChatMessageRequest,
     user: ChatUserDep,
@@ -251,6 +274,8 @@ async def _process_message(
     # never serialize runtime internals through the public chat contract.
     if "relevant_memory" in result.data:
         result.data["relevant_memory"] = _public_relevant_memory(result.data["relevant_memory"])
+    if is_guest:
+        result.data = _sanitize_guest_data(result.data)
     return result
 
 
