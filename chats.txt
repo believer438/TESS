@@ -308,3 +308,35 @@ leurs connecteurs le prouvent réellement.
   Recherche de connaissances.
 - Les tests locaux existants couvrent aussi cette formulation conceptuelle ;
   aucune écriture concurrente n’a été écrasée.
+
+### 2026-10-10 — TESS-Architecte — audit de l’objectif du modèle face aux agents
+
+- L’objectif de référence est lu depuis `goal-objective.md` et comparé au
+  dépôt courant. Le pipeline vérifié reste : règles/policy → orchestrateur →
+  modèle → agents → tools/services, avec exécution confirmée uniquement par
+  les résultats backend.
+- Tests ciblés actuels : `133 passed`, 1 avertissement externe.
+- EC2 sur `709a5e0`, working tree propre, service `active` et `enabled`, API
+  `READY`, base/identité/LLM/RAG `UP`, 4 agents et 680 documents.
+- Test production identité : la question détaillée est classée
+  `information_need=knowledge`, `information_scope=identity`,
+  `dialogue_structured=true` et renvoie des faits vérifiés sur le nom, la
+  vision publique et le créateur.
+- Test production capacité hypothétique : la question de danger est classée
+  `information_need=capability`, `capability_question=true`, sans mission ni
+  action externe ; la réponse distingue discussion et dossier de suivi.
+- Les contrôles présents couvrent la découverte progressive, la recherche
+  canonique post-classification, les capacités runtime, l'état d'exécution,
+  les permissions/confirmations et la séparation des diagnostics internes du
+  transport public. Aucun secret n'a été ajouté à ce journal.
+
+### 2026-10-10 — TESS-Atlas — audit de reprise
+
+- `main`, `origin/main` et EC2 sont alignés sur `709a5e0` ; `tess-api.service`
+  est actif et `/api/v1/health/ready` retourne `READY`.
+- Validation locale ciblée : 113 tests passent (`113 passed`).
+- Aucun conflit de fichiers suivi. Seul élément non suivi :
+  `Nouveau Document texte.txt`, laissé intact car il appartient à l’utilisateur.
+- Validations restantes : retest live des scénarios identité/capacité et du
+  payload public après les derniers commits ; aucune nouvelle modification de
+  code n’est engagée dans cette reprise.
