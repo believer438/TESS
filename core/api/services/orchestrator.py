@@ -482,7 +482,10 @@ class OrchestratorService:
         # ne doit pas transformer une liste de phrases connue en routeur
         # lexical : une formulation nouvelle doit atteindre DialogueLLMAgent,
         # qui peut demander le catalogue via capability_request.
-        capability_question = bool(report.get("capability_question"))
+        capability_question = bool(report.get("capability_question")) or (
+            str(result.intent.entities.get("information_need") or "none").casefold()
+            == "capability"
+        )
         dialogue_state = report.get("dialogue_state")
         if knowledge_gate.must_admit_unknown and not dialogue_state:
             dialogue_state = "knowledge_gap"
