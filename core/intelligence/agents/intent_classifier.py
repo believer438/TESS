@@ -124,12 +124,14 @@ class IntentClassifierLLM:
         # developer-authored phrase catalogue.
         informational_question = False
         informational_request = False
-        # Une question sur les capacités doit être séparée d'un signalement
-        # réel. « Que peux-tu faire si je suis en danger ? » demande un
-        # inventaire runtime ; ce n'est pas encore la déclaration « je suis en
-        # danger ». Cette distinction protège la question de capacité avant le
-        # garde-fou safety_intake ci-dessous.
-        hypothetical_safety_question = self._is_hypothetical_safety_question(text)
+        # En production, le classifieur sémantique est l'autorité du sens.
+        # Les helpers lexicaux ne doivent pas préempter une phrase complète
+        # (« en danger » ne suffit pas à conclure à une déclaration réelle).
+        # Ils restent uniquement le filet de secours du mode dégradé sans LLM.
+        heuristic_fallback = not model_backed
+        hypothetical_safety_question = (
+            self._is_hypothetical_safety_question(text) if heuristic_fallback else False
+        )
         identity_question = self._is_identity_question(text)
         # L'identité canonique est prioritaire sur l'inventaire runtime :
         # « Qui es-tu ? » doit consulter les faits d'identité, pas répondre
@@ -162,10 +164,10 @@ class IntentClassifierLLM:
                     "action_not_requested": True,
                 },
             })
-        if self._is_digital_compromise(text):
+        if heuristic_fallback and self._is_digital_compromise(text):
             guarded = self._safety_intake_result(baseline, text=text, digital=True)
             return self._mark_alert_intake(guarded, text) if alert_mode else guarded
-        if (
+        if heuristic_fallback and (
             (self._is_sensitive_situation(text) and not hypothetical_safety_question)
             or self._is_past_safety_report(text)
         ):
