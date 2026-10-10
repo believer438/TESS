@@ -1945,13 +1945,15 @@ class TessOrchestrator:
         from core.knowledge.runtime import build_runtime_knowledge
 
         canonical_memory: list[dict[str, Any]] = []
-        if knowledge_scope in {"identity", "architecture", "governance", "none"}:
+        if knowledge_scope in {"identity", "mission", "architecture", "governance", "none"}:
             try:
                 from core.knowledge.canonical import CanonicalKnowledgeStore
 
                 canonical_categories = (
                     {"identity", "mission"}
                     if knowledge_scope == "identity"
+                    else {"mission"}
+                    if knowledge_scope == "mission"
                     else {knowledge_scope}
                 )
                 records = (

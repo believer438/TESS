@@ -384,6 +384,12 @@ leurs connecteurs le prouvent réellement.
 - Défaut signalé : le registre runtime existe, mais la vue envoyée au dialogue ne gardait que les trois capacités générales.
 - Correction prévue : exposer, pour une demande d'inventaire complet, les noms/descriptions vérifiés des agents, outils et domaines réellement disponibles, sans identifiants internes ni secrets. Les questions de danger gardent une réponse publique limitée.
 
+### 2026-10-10 — Codex — séparation identité / rôle / mission
+
+- Retest utilisateur : « quel est votre rôle ? » et « à quoi sert votre présence ? » reprenaient le créateur et le nom de TESS.
+- Cause : ces demandes étaient classées dans le scope `identity`, dont le formatter sélectionnait d'abord les faits d'identité.
+- Correction prévue : ajouter un scope canonique `mission` pour le rôle, le but et l'utilité, avec sélection exclusive des faits `tess.mission.*` sauf question mixte identité + mission.
+
 ### 2026-10-10 — Codex — supervision de salle
 
 - Inventaire effectué sur `chats.txt`, `agents.md` et `docs/architecture.md`.

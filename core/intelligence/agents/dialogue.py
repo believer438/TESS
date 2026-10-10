@@ -520,6 +520,8 @@ class DialogueLLMAgent:
                         ("tess.identity.", "tess.mission.")
                     ):
                         continue
+                    if information_scope == "mission" and not knowledge_id.startswith("tess.mission."):
+                        continue
                     evidence.append({
                         "knowledge_id": knowledge_id,
                         "fact": content[:1200],
@@ -1156,6 +1158,12 @@ class DialogueLLMAgent:
                 # plusieurs faits d'identité.
                 selected = (identity_facts[:2] + mission_facts[:2]) or structured_identity[:4]
                 return " ".join(selected)
+            if str(outcome.get("information_scope") or "").casefold() == "mission":
+                mission_facts = [
+                    content for knowledge_id, content in verified
+                    if knowledge_id.startswith("tess.mission.")
+                ]
+                return " ".join(mission_facts[:3] or [content for _, content in verified][:3])
             grounded = " ".join((structured_identity or [content for _, content in verified])[:3])
             if available:
                 answer = f"{grounded} Capacités actuellement disponibles : {', '.join(available[:4])}."

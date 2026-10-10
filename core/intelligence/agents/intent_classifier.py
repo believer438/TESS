@@ -77,7 +77,7 @@ Les règles et la policy TESS valident toujours ta sortie."""
 _INFORMATION_ROUTER_SYSTEM_PROMPT = """Tu es le routeur sémantique de sources de TESS.
 Tu ne réponds pas à l'utilisateur et tu ne déclenches aucune action. Analyse
 uniquement le besoin d'information dans le message et réponds en JSON strict :
-{"information_need":"none|knowledge|memory|capability","information_query":"...","information_scope":"identity|architecture|governance|runtime|memory|none"}.
+{"information_need":"none|knowledge|memory|capability","information_query":"...","information_scope":"identity|mission|architecture|governance|runtime|memory|none"}.
 Utilise knowledge pour un fait documenté, l'identité, la mission, l'architecture
 ou une règle de TESS ; memory pour une référence à une conversation ou à une
 préférence de l'utilisateur ; capability pour ce qui est disponible ou
@@ -134,6 +134,7 @@ class IntentClassifierLLM:
         # capacités de TESS ne doit jamais ouvrir un dossier d'incident.
         hypothetical_safety_question = self._is_hypothetical_safety_question(text)
         identity_question = self._is_identity_question(text)
+        mission_question = self._is_mission_question(text)
         architecture_question = self._is_architecture_question(text)
         # L'identité canonique est prioritaire sur l'inventaire runtime :
         # « Qui es-tu ? » doit consulter les faits d'identité, pas répondre
@@ -557,15 +558,17 @@ class IntentClassifierLLM:
                 "requested_action": None,
                 "metadata": conversation_metadata,
             })
-        elif identity_question or architecture_question or informational_question or informational_request or capability_question:
+        elif identity_question or mission_question or architecture_question or informational_question or informational_request or capability_question:
             semantic_information_need = (
-                "knowledge" if identity_question or architecture_question else "capability" if capability_question else str(
+                "knowledge" if identity_question or mission_question or architecture_question else "capability" if capability_question else str(
                     merged.metadata.get("information_need") or "none"
                 ).casefold()
             )
             semantic_information_query = (
                 merged.metadata.get("information_query")
-                or ("identité et mission de TESS" if identity_question else None)
+                or ("identité et mission de TESS" if identity_question and mission_question else None)
+                or ("identité de TESS" if identity_question else None)
+                or ("rôle, but et utilité de TESS" if mission_question else None)
                 or ("fonctionnement et architecture de TESS" if architecture_question else None)
                 or (text if capability_question else None)
             )
@@ -587,6 +590,7 @@ class IntentClassifierLLM:
                     "information_query": semantic_information_query,
                     "information_scope": (
                         "identity" if identity_question
+                        else "mission" if mission_question
                         else "architecture" if architecture_question
                         else merged.metadata.get("information_scope")
                     ),
@@ -658,7 +662,7 @@ class IntentClassifierLLM:
         if need not in {"none", "knowledge", "memory", "capability"}:
             return None
         scope = str(structured.get("information_scope") or "none").casefold().strip()
-        if scope not in {"identity", "architecture", "governance", "runtime", "memory", "none"}:
+        if scope not in {"identity", "mission", "architecture", "governance", "runtime", "memory", "none"}:
             scope = "none"
         return {
             "information_need": need,
@@ -1043,13 +1047,29 @@ class IntentClassifierLLM:
             "qui est tess", "qui es-tu", "qui es tu", "qui êtes-vous",
             "qui etes-vous", "quel est ton nom", "qui t'a créé",
             "qui t'a cree", "qui t’as créé", "qui t’as cree",
-            "ta mission", "mission de tess", "quelle est sa mission",
             "ton identité", "ton identite", "identité de tess",
             "identite de tess", "présente-moi ta nature", "presente-moi ta nature",
             "sur toi", "sur t.e.s.s.", "à propos de toi", "a propos de toi",
             "plus de détails", "plus de details", "en détail", "en detail",
             "détaille", "detaille",
             "t'es qui", "t’es qui", "t es qui",
+        )
+        return any(marker in normalized for marker in markers)
+
+    @staticmethod
+    def _is_mission_question(text: str) -> bool:
+        """Route role, purpose and usefulness questions to mission knowledge."""
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        markers = (
+            "ton rôle", "ton role", "votre rôle", "votre role",
+            "quel est votre rôle", "quel est votre role",
+            "quel est ton rôle", "quel est ton role",
+            "ta mission", "votre mission", "mission de tess",
+            "quelle est sa mission", "quel est le but de ta présence",
+            "quel est le but de ta presence", "à quoi sert ta présence",
+            "a quoi sert ta presence", "à quoi sers-tu", "a quoi sers-tu",
+            "tu peux m'aider en quoi", "tu peux m aider en quoi",
+            "peux-tu m'aider", "peux tu m'aider", "peux-tu aider",
         )
         return any(marker in normalized for marker in markers)
 
