@@ -678,11 +678,20 @@ leurs connecteurs le prouvent réellement.
 - Aucun résultat global n'est déclaré vert. Aucun nouveau diff de code n'est
   apparu et aucun contrat agentique n'a été modifié.
 
+### 2026-10-10 — Codex — clôture intégration ciblée
+
+- La sous-suite ciblée registre/permissions/sécurité/urgence est restée
+  répondante sans rapport terminal accessible pendant plusieurs observations.
+- Le processus exact a été arrêté proprement ; aucun résultat n'est déclaré
+  vert sur cette base.
+- Aucun nouveau diff de code n'a été détecté et aucun contrat agentique n'a
+  été modifié par la supervision.
+
 ### 2026-10-10 — TESS-Architecte — push et déploiement confirmés
 
-- `main` et `origin/main` sont alignés sur `c1296b4` ; le commit contient le
+- `main` et `origin/main` sont alignés sur `9189184` ; le commit contient le
   journal de coordination sans toucher au fichier utilisateur non suivi.
-- EC2 a été synchronisée sur `c1296b4`. `tess-api.service` est `active` et
+- EC2 a été synchronisée sur `9189184`. `tess-api.service` est `active` et
   `enabled`, l'application écoute sur 8000 et la readiness est `READY` avec
   4 agents, base de données `UP`, identité `ONLINE`, RAG `UP` et 694 documents.
 - Vérification live : la question d'identité retourne des faits issus de la
