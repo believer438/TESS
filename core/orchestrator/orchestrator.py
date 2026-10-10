@@ -2124,9 +2124,8 @@ class TessOrchestrator:
 
         user_roles = self._resolve_user_roles(input_data)
         domain = intent_result.classified_domain
-        base_handler = self.workflow_engine._agent_handler
-        self.workflow_engine._agent_handler = self._wrap_workflow_handler(
-            base_handler,
+        secured_handler = self._wrap_workflow_handler(
+            self.workflow_engine._agent_handler,
             input_data=input_data,
             correlation_id=correlation_id,
             mission_id=mission_id,
@@ -2151,14 +2150,12 @@ class TessOrchestrator:
             or not intent_result.requires_confirmation
         )
 
-        try:
-            execution = await self.workflow_engine.execute(
-                workflow_id,
-                wf_ctx,
-                auto_confirm=auto_confirm,
-            )
-        finally:
-            self.workflow_engine._agent_handler = base_handler
+        execution = await self.workflow_engine.execute(
+            workflow_id,
+            wf_ctx,
+            auto_confirm=auto_confirm,
+            agent_handler=secured_handler,
+        )
 
         self._persist_workflow_to_mission_memory(
             mission_id,

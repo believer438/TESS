@@ -216,6 +216,7 @@ class WorkflowEngine:
         auto_confirm: bool = False,
         idempotency_key: str | None = None,
         cancellation_event: asyncio.Event | None = None,
+        agent_handler: AgentHandler | None = None,
     ) -> WorkflowExecution:
         workflow = self.get_workflow(workflow_id)
         if workflow is None:
@@ -256,7 +257,14 @@ class WorkflowEngine:
                 return execution
             execution.levels_executed.append(level)
             tasks = [
-                self._run_step(step_map[step_id], ctx, auto_confirm=auto_confirm, execution=execution, cancellation_event=cancellation_event)
+                self._run_step(
+                    step_map[step_id],
+                    ctx,
+                    auto_confirm=auto_confirm,
+                    execution=execution,
+                    cancellation_event=cancellation_event,
+                    agent_handler=agent_handler or self._agent_handler,
+                )
                 for step_id in level
             ]
             results = await asyncio.gather(*tasks)
@@ -322,6 +330,7 @@ class WorkflowEngine:
         auto_confirm: bool,
         execution: WorkflowExecution,
         cancellation_event: asyncio.Event | None = None,
+        agent_handler: AgentHandler | None = None,
     ) -> StepResult:
         started = datetime.utcnow().isoformat()
 
@@ -370,7 +379,16 @@ class WorkflowEngine:
             if cancellation_event and cancellation_event.is_set():
                 return StepResult(step.id, step.agent, step.action, StepStatus.CANCELLED, error="Exécution annulée", started_at=started, completed_at=datetime.utcnow().isoformat())
             try:
-                output = await asyncio.wait_for(loop.run_in_executor(self._executor, self._agent_handler, step.agent, step.action, ctx), timeout=step.timeout_ms / 1000)
+                output = await asyncio.wait_for(
+                    loop.run_in_executor(
+                        self._executor,
+                        agent_handler or self._agent_handler,
+                        step.agent,
+                        step.action,
+                        ctx,
+                    ),
+                    timeout=step.timeout_ms / 1000,
+                )
                 if not isinstance(output, dict):
                     raise TypeError("Le handler doit retourner un objet JSON")
                 output_status = str(output.get("status", "")).upper()
