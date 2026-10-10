@@ -644,6 +644,8 @@ class DialogueLLMAgent:
                 return None
             if not answer:
                 return None
+            if self._mentions_unverified_contact(answer, outcome):
+                return self._safety_intake_fallback(context)
             if on_token is not None:
                 await on_token(answer)
             return DialogueDecision(kind="ANSWER", intent="general_query", answer=answer)
