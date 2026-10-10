@@ -180,8 +180,11 @@ class TessOrchestrator:
         enriched_text, resolved_refs = self.context_engine.resolve_references(
             input_data.session_id,
             input_data.text,
+            input_data.user_id,
         )
-        tess_ctx = self.context_engine.assemble(input_data.session_id)
+        tess_ctx = self.context_engine.assemble(
+            input_data.session_id, input_data.user_id
+        )
         supplied_memory = input_data.context.get("relevant_memory") if isinstance(input_data.context, dict) else None
         # An empty preloaded list is not evidence that retrieval was decided
         # against: the semantic classifier still has to choose the source
@@ -953,26 +956,15 @@ class TessOrchestrator:
         allowed_capabilities = {
             capability for values in capabilities.values() for capability in values
         } | set(tool_ids)
-        tasks: list[MissionTask] = []
-        known_ids: set[str] = set()
-        for step in llm_plan.steps:
-            agent_id = step.agent_hint or (agents[0] if agents else "")
-            action = step.action.strip()
-            if not action or agent_id not in allowed_agents or action not in allowed_capabilities:
-                continue
-            dependencies = [dep for dep in step.dependencies if dep in known_ids]
-            tasks.append(
-                MissionTask(
-                    mission_id=mission_id,
-                    capability=action,
-                    assigned_agent=agent_id,
-                    dependencies=dependencies,
-                    priority=priority,
-                    input={"intent": intent, "llm_step_id": step.step_id},
-                )
-            )
-            known_ids.add(step.step_id)
-
+        tasks = self._materialize_llm_tasks(
+            mission_id=mission_id,
+            intent=intent,
+            priority=priority,
+            steps=llm_plan.steps,
+            allowed_agents=allowed_agents,
+            allowed_capabilities=allowed_capabilities,
+            default_agent=agents[0] if agents else "",
+        )
         if not tasks:
             return local_plan, "deterministic_invalid_llm_plan"
 
@@ -986,6 +978,67 @@ class TessOrchestrator:
         )
         candidate.parallel_groups = self.planning_agent._compute_parallel_groups(tasks)
         return candidate, "llm_validated"
+
+    @staticmethod
+    def _materialize_llm_tasks(
+        *,
+        mission_id: str,
+        intent: str,
+        priority: Any,
+        steps: list[Any],
+        allowed_agents: set[str],
+        allowed_capabilities: set[str],
+        default_agent: str,
+    ) -> list[MissionTask] | None:
+        """Transforme un plan LLM en tâches après validation des références.
+
+        Le retour ``None`` signifie que le plan est invalide. Les dépendances
+        sont résolues en deux passes afin de supporter les références vers des
+        étapes déclarées plus loin et de rejeter toute référence inconnue au
+        lieu de l'ignorer silencieusement.
+        """
+        accepted_steps: list[tuple[Any, str, str]] = []
+        step_ids: set[str] = set()
+        for step in steps:
+            agent_id = step.agent_hint or default_agent
+            action = step.action.strip()
+            if not action or agent_id not in allowed_agents or action not in allowed_capabilities:
+                continue
+            if not step.step_id or step.step_id in step_ids:
+                return None
+            step_ids.add(step.step_id)
+            accepted_steps.append((step, agent_id, action))
+
+        if not accepted_steps:
+            return None
+
+        tasks: list[MissionTask] = []
+        step_to_task_id: dict[str, str] = {}
+        task_by_step: dict[str, MissionTask] = {}
+        for step, agent_id, action in accepted_steps:
+            task = MissionTask(
+                mission_id=mission_id,
+                capability=action,
+                assigned_agent=agent_id,
+                priority=priority,
+                input={"intent": intent, "llm_step_id": step.step_id},
+            )
+            tasks.append(task)
+            step_to_task_id[step.step_id] = task.task_id
+            task_by_step[step.step_id] = task
+
+        for step, _, _ in accepted_steps:
+            unknown_dependencies = [
+                dependency for dependency in step.dependencies
+                if dependency not in step_to_task_id
+            ]
+            if unknown_dependencies:
+                logger.warning("Plan LLM rejeté: dépendances inconnues %s", unknown_dependencies)
+                return None
+            task_by_step[step.step_id].dependencies = [
+                step_to_task_id[dependency] for dependency in step.dependencies
+            ]
+        return tasks
 
     async def _execute_plan(
         self,
@@ -1009,6 +1062,25 @@ class TessOrchestrator:
         while not graph.all_completed():
             ready_tasks = graph.get_ready_tasks()
             if not ready_tasks:
+                error = "DEADLOCKED_PLAN: dépendance inconnue ou cycle détecté"
+                pending = [
+                    task for task in graph.tasks
+                    if task.status == ExecutionStatus.PENDING
+                ]
+                for task in pending:
+                    graph.mark_failed(task.task_id, error)
+                    await self.mission_system.update_task(
+                        mission_id,
+                        task.task_id,
+                        status=ExecutionStatus.FAILED,
+                        error=error,
+                    )
+                    results.append({
+                        "success": False,
+                        "error": error,
+                        "task_id": task.task_id,
+                    })
+                await self.mission_system.update_status(mission_id, MissionStatus.FAILED)
                 break
 
             wave_results = await asyncio.gather(
@@ -1499,13 +1571,11 @@ class TessOrchestrator:
 
     def _ensure_session_context(self, input_data: ProcessMessageInput) -> None:
         session_id = input_data.session_id
-        if self.context_engine.get(session_id) is None:
-            permissions = list(
-                input_data.context.get(
-                    "permissions",
-                    ["location:read", "notification:send"],
-                )
-            )
+        existing = self.context_engine.get(session_id)
+        if existing is not None and existing.user.user_id != input_data.user_id:
+            raise ValueError("session_id déjà associé à un autre utilisateur")
+        if existing is None:
+            permissions = list(input_data.context.get("permissions", []))
             self.context_engine.create_default(
                 session_id,
                 input_data.user_id,

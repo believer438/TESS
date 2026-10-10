@@ -70,8 +70,7 @@ def compact_capability_catalog(
             or domain in str(item.get("id", "")).lower()
             or domain in str(item.get("description", "")).lower()
         ]
-        if selected:
-            agents = selected
+        agents = selected
     if query.strip():
         agents.sort(key=lambda item: _relevance_score(item, query, domain), reverse=True)
     agents = agents[:max_agents]
@@ -83,8 +82,7 @@ def compact_capability_catalog(
             or domain in str(item.get("id", "")).lower()
             or domain in str(item.get("description", "")).lower()
         ]
-        if selected_tools:
-            tools = selected_tools
+        tools = selected_tools
     if query.strip():
         tools.sort(key=lambda item: _relevance_score(item, query, domain), reverse=True)
     return {

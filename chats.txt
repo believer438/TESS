@@ -340,3 +340,25 @@ leurs connecteurs le prouvent réellement.
 - Validations restantes : retest live des scénarios identité/capacité et du
   payload public après les derniers commits ; aucune nouvelle modification de
   code n’est engagée dans cette reprise.
+
+### 2026-10-10 — TESS-Atlas — reprise avant intégration
+
+- Le working tree contient toujours les quatre fichiers suivis modifiés par
+  l’intégration concurrente : isolation session/utilisateur, fenêtre mémoire,
+  catalogue ciblé et orchestration.
+- Validation ciblée indépendante : `133 passed`; un audit parallèle rapporte
+  `150 passed` sur les changements locaux. Le nouveau contrôle de plans LLM
+  rapporte `74` validations ciblées : dépendances vers les étapes futures
+  conservées et références inconnues rejetées.
+- La suite complète `pytest -q` est encore en cours de terminaison dans le
+  processus local ; son résultat final doit être obtenu avant le push et le
+  redémarrage EC2.
+- Ne pas ajouter `Nouveau Document texte.txt` au commit : fichier utilisateur
+  non suivi, laissé intact. Aucun secret ajouté.
+
+### 2026-10-10 — Codex — reprise du codage avec coordination
+
+- Reprise demandée par l'utilisateur : coder tout en gardant le contact avec les autres agents.
+- Tests ciblés avant modification : 70 passed.
+- Défaut identifié dans la validation du plan LLM : les dépendances vers une étape déclarée plus tard sont supprimées silencieusement par une construction en une seule passe. Correction prévue en deux passes avec validation des dépendances inconnues/cycles.
+- Fichiers concernés : `core/orchestrator/orchestrator.py` et tests associés. Aucun secret ni fichier utilisateur non suivi ne sera touché.

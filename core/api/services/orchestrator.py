@@ -175,7 +175,10 @@ class OrchestratorService:
         authorization: str | None = None,
         request_context: dict | None = None,
     ) -> ChatMessageResponse:
-        if self._context_engine.get(user.session_id) is None:
+        existing_context = self._context_engine.get(user.session_id)
+        if existing_context is not None and existing_context.user.user_id != user.user_id:
+            raise ValueError("session_id déjà associé à un autre utilisateur")
+        if existing_context is None:
             self._context_engine.create_default(
                 session_id=user.session_id,
                 user_id=user.user_id,
@@ -321,9 +324,9 @@ class OrchestratorService:
         )
 
         resolved_text, references = self._context_engine.resolve_references(
-            user.session_id, effective_text
+            user.session_id, effective_text, user.user_id
         )
-        tess_ctx = self._context_engine.assemble(user.session_id)
+        tess_ctx = self._context_engine.assemble(user.session_id, user.user_id)
         retrieve_memory = getattr(self._orchestrator, "_retrieve_relevant_memory", None)
         # Un message court peut tout de même demander explicitement la base
         # documentaire interne. Dans ce cas, le mode « léger » ne doit pas

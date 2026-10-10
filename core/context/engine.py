@@ -73,15 +73,21 @@ class ContextEngine:
         self._contexts[session_id] = ctx
         return ctx
 
-    def get(self, session_id: str) -> TessContext | None:
-        return self._contexts.get(session_id)
+    def get(self, session_id: str, user_id: str | None = None) -> TessContext | None:
+        """Retourne le contexte seulement s'il appartient au bon utilisateur."""
+        context = self._contexts.get(session_id)
+        if context is None:
+            return None
+        if user_id is not None and context.user.user_id != user_id:
+            return None
+        return context
 
     def set(self, session_id: str, context: TessContext) -> None:
         self._contexts[session_id] = context
 
-    def assemble(self, session_id: str) -> TessContext | None:
+    def assemble(self, session_id: str, user_id: str | None = None) -> TessContext | None:
         """Construit une vue contextuelle complète à partir des sources."""
-        ctx = self.get(session_id)
+        ctx = self.get(session_id, user_id)
         if ctx is None:
             return None
 
@@ -95,7 +101,9 @@ class ContextEngine:
 
         self._enrich_geo_from_memory(ctx)
 
-        turns = self.memory.conversation.get_turns(session_id)
+        # Le contexte live est une fenêtre de travail, pas un historique
+        # illimité. La mémoire durable reste consultable à la demande.
+        turns = self.memory.conversation.get_turns(session_id)[-12:]
         ctx.conversation.turns = [
             ConversationTurn(
                 role=t["role"],
@@ -199,12 +207,13 @@ class ContextEngine:
         self,
         session_id: str,
         text: str,
+        user_id: str | None = None,
     ) -> tuple[str, list[ResolvedReference]]:
         """
         Résout les références contextuelles dans le texte.
         Ex: « emmène-moi là-bas » → destination affichée à l'écran.
         """
-        ctx = self.assemble(session_id)
+        ctx = self.assemble(session_id, user_id)
         if ctx is None:
             return text, []
 

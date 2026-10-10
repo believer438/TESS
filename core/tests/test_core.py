@@ -8,15 +8,16 @@ import pytest
 
 from core.agents.stubs import register_demo_agents
 from core.events.bus import AsyncEventBus, EventType, create_event_envelope
-from core.mission.models import MissionTask
+from core.mission.models import MissionTask, MissionType
 from core.mission.system import MissionSystem
 from core.mission.task_graph import TaskGraph
 from core.orchestrator.agent_bus import AgentCommunicationBus, AgentMessageType
-from core.orchestrator.orchestrator import ProcessMessageInput, create_tess_core
+from core.orchestrator.orchestrator import TessOrchestrator, ProcessMessageInput, create_tess_core
 from core.orchestrator.planning_agent import PlanningAgent
 from core.autonomy import SecureAgentBus
 from core.registry.agent_registry import AgentRegistry
 from core.types.common import ExecutionStatus, MissionPriority, MissionStatus, TraceContext
+from core.intelligence.types import PlanningStep
 
 
 @pytest.fixture
@@ -255,6 +256,38 @@ class TestPlanningAgent:
 
 
 class TestOrchestrator:
+    @pytest.mark.asyncio
+    async def test_llm_plan_preserves_forward_dependencies(
+        self, registry: AgentRegistry
+    ) -> None:
+        agent_id = "location-agent"
+        plan_tasks = TessOrchestrator._materialize_llm_tasks(
+            mission_id="mission-forward",
+            intent="test",
+            priority=MissionPriority.P3,
+            allowed_agents={agent_id},
+            allowed_capabilities={"resolve_location"},
+            default_agent=agent_id,
+            steps=[
+                PlanningStep(
+                    step_id="second",
+                    action="resolve_location",
+                    agent_hint=agent_id,
+                    dependencies=["first"],
+                ),
+                PlanningStep(
+                    step_id="first",
+                    action="resolve_location",
+                    agent_hint=agent_id,
+                ),
+            ],
+        )
+
+        assert plan_tasks is not None
+        second = next(task for task in plan_tasks if task.input["llm_step_id"] == "second")
+        first = next(task for task in plan_tasks if task.input["llm_step_id"] == "first")
+        assert second.dependencies == [first.task_id]
+
     @pytest.mark.asyncio
     async def test_general_conversation_does_not_create_mission(
         self, registry: AgentRegistry, trace: TraceContext

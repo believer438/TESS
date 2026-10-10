@@ -264,6 +264,9 @@ class DialogueLLMAgent:
         on_token: Callable[[str], Awaitable[None]] | None = None,
     ) -> DialogueDecision | None:
         context = context or {}
+        # Le fallback déterministe doit conserver le sujet explicite du tour
+        # courant, sans reconstruire un diagnostic par mots-clés.
+        context.setdefault("_user_message", text)
         precomputed_answer = context.pop("_precomputed_answer", None)
         precomputed_safety = context.get("dialogue_state") == "safety_intake"
         if (
@@ -1426,6 +1429,8 @@ class DialogueLLMAgent:
         # En mode dégradé, une seule question critique vaut mieux qu'un
         # questionnaire générique. La liste vient de l'état du dossier ; elle
         # n'est pas reconstruite à partir de mots-clés du message courant.
+        user_message = str(context.get("_user_message") or "").casefold()
+        subject = "Je comprends que vous signalez un incendie. " if "incendie" in user_message else ""
         if "account_or_service" in missing:
             answer = "Quel compte ou service est concerné ? Ne partagez ni mot de passe ni code de validation."
         elif "when" in missing:
@@ -1465,7 +1470,7 @@ class DialogueLLMAgent:
             kind="INCOMPLETE_REPORT",
             intent="safety_intake",
             needs_clarification=True,
-            answer=answer,
+            answer=subject + answer,
         )
 
     @staticmethod

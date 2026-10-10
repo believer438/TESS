@@ -33,6 +33,24 @@ class TestMemorySystem:
 
 
 class TestContextEngine:
+    def test_session_context_isolated_by_user(self) -> None:
+        engine = ContextEngine(MemorySystem())
+        engine.create_default("shared-session", "user-a")
+        assert engine.get("shared-session", "user-a") is not None
+        assert engine.get("shared-session", "user-b") is None
+
+    def test_live_context_keeps_only_recent_turns(self) -> None:
+        mem = MemorySystem()
+        engine = ContextEngine(mem)
+        engine.create_default("bounded-session", "user-a")
+        for index in range(20):
+            engine.record_turn("bounded-session", "user", f"message-{index}")
+
+        context = engine.assemble("bounded-session", "user-a")
+        assert context is not None
+        assert len(context.conversation.turns) == 12
+        assert context.conversation.turns[0].content == "message-8"
+
     def test_resolve_la_bas(self) -> None:
         mem = MemorySystem()
         engine = ContextEngine(mem)

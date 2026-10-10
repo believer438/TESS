@@ -703,6 +703,32 @@ def test_safety_dialogue_rejects_vague_question() -> None:
     ) is False
 
 
+def test_capability_catalog_does_not_leak_other_domains_on_no_match() -> None:
+    compact = compact_capability_catalog(
+        {
+            "agents": [
+                {
+                    "id": "bank-agent",
+                    "description": "consultation bancaire",
+                    "domains": ["finance"],
+                    "available_for_real_execution": True,
+                }
+            ],
+            "tools": [
+                {
+                    "id": "get_balance",
+                    "description": "consulter un solde",
+                    "agents": ["bank-agent"],
+                    "available_for_real_execution": True,
+                }
+            ],
+        },
+        domain="emergency",
+    )
+    assert compact["agents"] == []
+    assert compact["tools"] == []
+
+
 @pytest.mark.asyncio
 async def test_concrete_classifier_clarification_does_not_trigger_second_llm_call() -> None:
     class MustNotBeCalled(StructuredLLM):
