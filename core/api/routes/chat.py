@@ -49,7 +49,16 @@ def _public_relevant_memory(value: object) -> list[dict[str, object]]:
             continue
         visibility = str(metadata.get("visibility") or "public").casefold()
         status = str(metadata.get("verification_status") or "").casefold()
+        source_type = str(metadata.get("source_type") or "").casefold()
+        knowledge_status = str(metadata.get("knowledge_status") or "").casefold()
+        category = str(metadata.get("category") or "").casefold()
         if visibility not in {"public", ""} or status not in {"verified", "authoritative", "approved"}:
+            continue
+        if (
+            source_type == "runtime_authoritative"
+            or knowledge_status == "planned"
+            or category in {"runtime", "agents", "tools", "workflows"}
+        ):
             continue
         public.append({
             "content": content,
