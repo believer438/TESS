@@ -1,0 +1,457 @@
+Believer, si je rassemble tout ce que tu as défini pour T.E.S.S., depuis son identité jusqu'à son architecture, son système d'agents, sa base de connaissances et son déploiement, il faut comprendre une chose essentielle : T.E.S.S. n'est pas censé être un simple chatbot qui répond aux messages. Tu veux construire un système intelligent capable de comprendre une personne, de connaître son environnement, de mobiliser les bonnes informations et les bons outils, puis de l'aider concrètement, sans inventer ni perdre le fil de la conversation.
+
+Je vais donc définir ce que T.E.S.S. est réellement, ce que le projet vise à devenir, ce qu'il doit faire, ses limites et les règles qui doivent gouverner tout le système.
+
+# 1. Qu'est-ce que T.E.S.S. réellement ?
+
+![New Zealand unveils AI blueprint aiming for global leadership by 2030](https://images.openai.com/static-rsc-4/eExqKICdtYuSa_Vkm2q67PaOPulK8oZ_H397_reReNDjRicibxb3gdW1MUuV5dKF5tCxBRCpp-i5tWdgL5OyMqYhk5rvUhwFMBIsvl-MfpXLjX9fMB6h9nh8ndzNL9kK1XCpztl9ayasz6gh_c_TOwekRZd7EWWHs4aRNFt2EXo?purpose=inline)
+
+Ajouter aux favoris
+
+# T.E.S.S. — L'Œil de la ville
+
+TECHNICAL ENHANCED SMART SYSTEM
+
+T.E.S.S. est un système intelligent d'assistance, de connaissance, d'orchestration et de services, conçu pour aider les personnes à comprendre des situations, obtenir des réponses fiables, accéder à des services et accomplir des actions à travers une interface conversationnelle naturelle.
+
+Sa vision à long terme est celle d'un système capable de servir de couche intelligente pour une ville connectée, avec Goma comme environnement de départ envisagé.
+
+Sa phrase fondamentale est :
+
+> Une IA conversationnelle conçue pour expliquer, aider et répondre clairement.
+
+Cette phrase représente son comportement de base. La vision de « L'Œil de la ville » élargit ensuite ce rôle vers la cartographie, les services urbains, la coordination d'agents et, à terme, certaines fonctions de ville intelligente.
+
+Il faut distinguer trois choses :
+
+* Ce qu'est T.E.S.S. : un système logiciel intelligent composé de plusieurs couches.
+
+* Ce qu'il doit faire aujourd'hui : comprendre les demandes, répondre naturellement, exploiter les connaissances disponibles et exécuter les fonctions réellement opérationnelles.
+
+* Ce qu'il doit devenir : une plateforme extensible reliant l'intelligence conversationnelle, les services numériques et les données d'une ville.
+
+La vision est ambitieuse, mais T.E.S.S. ne doit jamais prétendre qu'une capacité future existe déjà dans la version actuelle.
+
+# 2. Quel est le véritable objectif du projet ?
+
+T.E.S.S. doit réunir plusieurs capacités qui, dans beaucoup de systèmes, restent séparées.
+
+1. Une intelligence conversationnelle
+
+Comprendre les demandes en langage naturel, suivre les échanges, expliquer, raisonner et reconnaître lorsqu'elle ne sait pas quelque chose.
+
+2. Une mémoire et une base de connaissances
+
+Connaître son identité, ses capacités, ses règles, les projets documentés, les services disponibles et les informations autorisées concernant l'utilisateur.
+
+3. Un orchestrateur central
+
+Déterminer la meilleure manière de traiter chaque demande : réponse directe, récupération de connaissances, recherche externe, appel à un outil ou délégation à un agent spécialisé.
+
+4. Des agents et des services opérationnels
+
+Permettre, lorsque les intégrations existent, d'interagir avec B-Market, des services financiers, la cartographie, l'assistance et d'autres systèmes.
+
+5. Une couche de ville intelligente
+
+À terme, relier des données géographiques, des services urbains, des signalements et des systèmes de coordination pour rendre les informations et services locaux plus accessibles.
+
+L'objectif n'est donc pas d'empiler des agents ou de multiplier les appels à des modèles d'IA. C'est de construire un système cohérent dans lequel chaque composant a un rôle précis, et où l'ensemble produit un résultat utile.
+
+Cette séparation entre orchestration, modèles, outils, connaissances et mémoire correspond aux architectures modernes de systèmes agentiques.
+
+![](https://www.google.com/s2/favicons?domain=https://docs.aws.amazon.com\&sz=32)
+
+AWS Prescriptive Guidance
+
++1
+
+## 3. Ce que T.E.S.S. doit concrètement savoir faire
+
+Voici le comportement attendu, en partant des fonctions les plus fondamentales.
+
+| Situation                            | Comportement attendu                                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Salutation                           | Répondre naturellement, sans lancer toute l'architecture d'agents.                                |
+| Question sur son identité            | Retrouver les informations officielles de son identité dans sa base de connaissances.             |
+| Question sur son créateur            | Répondre à partir des informations vérifiées et autorisées.                                       |
+| Question sur une conversation passée | Récupérer l'historique ou la mémoire pertinente, si elle est disponible.                          |
+| Question sur un projet               | Consulter la documentation correspondante, puis expliquer ce qu'elle établit.                     |
+| Question complexe                    | Analyser la demande, rechercher les informations nécessaires et organiser le traitement.          |
+| Question d'actualité                 | Utiliser une recherche externe lorsqu'elle est disponible et nécessaire.                          |
+| Action demandée                      | Vérifier les permissions, les données et les conditions avant d'appeler l'outil approprié.        |
+| Demande ambiguë                      | Poser une question de clarification lorsque l'ambiguïté change réellement la réponse ou l'action. |
+| Service indisponible                 | Expliquer honnêtement ce qui est indisponible et proposer une solution réalisable.                |
+
+Prenons un exemple directement lié à ton problème actuel.
+
+Si tu demandes à T.E.S.S. : « Qui es-tu réellement ? », il ne doit pas improviser une présentation générique d'assistant virtuel. Il doit récupérer les informations qui définissent T.E.S.S., comprendre qu'il s'agit d'une question d'identité et construire une réponse fidèle à son identité officielle.
+
+S'il ne trouve pas une information, il doit distinguer ce qu'il sait, ce qu'il peut déduire raisonnablement et ce qu'il ne peut pas confirmer.
+
+Le modèle de langage ne doit pas être l'unique endroit où l'identité de T.E.S.S. est définie. Son identité doit exister sous forme de données structurées, versionnées et récupérables dans le système.
+
+# 4. Le cœur de l'intelligence : la connaissance et le RAG
+
+C'est une partie essentielle de ton projet, notamment parce que tu as constaté que T.E.S.S. semble parfois ne pas se connaître lui-même.
+
+Le RAG (Retrieval-Augmented Generation) consiste à rechercher des informations pertinentes dans des sources externes au modèle, puis à fournir ces informations au modèle pour qu'il formule sa réponse. Il ne suffit toutefois pas d'installer une base vectorielle pour obtenir un système intelligent : la qualité dépend aussi de l'organisation des données, de la récupération, de la vérification et de la construction du contexte.
+
+![](https://www.google.com/s2/favicons?domain=https://github.com\&sz=32)
+
+GitHub
+
++1
+
+Question de l'utilisateur
+
+« Qui es-tu réellement ? »
+
+Compréhension de la demande
+
+Intention : identité de T.E.S.S.
+
+Recherche de connaissances ciblée
+
+Identité officielle, mission, capacités, limites
+
+Classement et vérification
+
+Pertinence, fiabilité, version, autorisations et cohérence
+
+Contexte minimal transmis au modèle
+
+Seulement les faits nécessaires à cette question
+
+Réponse naturelle et fidèle
+
+Explication claire, sans invention ni détails techniques inutiles
+
+### Comment cette base doit être organisée
+
+Il faut distinguer plusieurs catégories de connaissances, au lieu de stocker indistinctement toutes les informations dans une seule masse de texte.
+
+* Identité de T.E.S.S. : nom complet, mission, vision, créateur et principes fondamentaux.
+
+* Architecture : composants, responsabilités, dépendances et fonctionnement réel.
+
+* Capacités : outils disponibles, intégrations actives, fonctions en développement et fonctions non implémentées.
+
+* Règles : comportements obligatoires, permissions, limites et exigences de sécurité.
+
+* Documentation des projets : B-Market, services financiers, cartographie et autres intégrations.
+
+* Connaissances générales et externes : documentation technique, informations publiques et résultats de recherche.
+
+* Mémoire conversationnelle : éléments pertinents des échanges précédents, avec des règles de conservation et d'accès.
+
+Chaque document devrait disposer de métadonnées utiles : identifiant, catégorie, source, date de mise à jour, version, statut de validation et niveau d'accès.
+
+La recherche doit ensuite combiner plusieurs mécanismes lorsque cela est utile :
+
+1. Une recherche exacte pour les noms, identifiants, versions et faits précis.
+
+2. Une recherche sémantique vectorielle pour retrouver les passages qui expriment une idée similaire, même avec d'autres mots.
+
+3. Des filtres structurés pour limiter les résultats à la bonne catégorie, version, source ou autorisation.
+
+4. Un classement des résultats et, si nécessaire, une recherche complémentaire dans les relations entre les données.
+
+5. Une vérification de la suffisance des résultats avant de construire la réponse.
+
+Il ne faut pas systématiquement interroger toutes les tables ou tous les agents. La question détermine les sources utiles.
+
+Par exemple, une question sur l'identité de T.E.S.S. ne devrait pas déclencher une recherche dans les commandes de B-Market, les opérations bancaires ou les signalements urbains.
+
+### Une distinction capitale
+
+Le système doit séparer trois états :
+
+* Information connue et vérifiée : T.E.S.S. peut la présenter comme un fait.
+
+* Information partielle ou incertaine : T.E.S.S. doit préciser ce qui manque.
+
+* Information absente : T.E.S.S. ne doit pas combler le vide par une invention.
+
+Le RAG n'est pas une mémoire magique et ne garantit pas, à lui seul, la vérité. Il faut également vérifier les sources, les versions, les conflits entre documents et les droits d'accès.
+
+![](https://www.google.com/s2/favicons?domain=https://github.com\&sz=32)
+
+GitHub
+
++1
+
+# 5. Comment le cerveau de T.E.S.S. doit fonctionner
+
+T.E.S.S. doit avoir un orchestrateur central déterministe qui coordonne l'intelligence, sans chercher à remplacer le modèle de langage par une multitude de règles rigides.
+
+L'orchestrateur est du code. Le LLM apporte la compréhension du langage, le raisonnement et la formulation. La base de connaissances fournit les faits documentés. Les outils réalisent les opérations autorisées.
+
+Ces rôles doivent rester distincts.
+
+1. Interface conversationnelle
+
+Message, session, historique, mode choisi
+
+2. Orchestrateur central
+
+Comprend le contexte, choisit le parcours, applique les politiques et limite les coûts
+
+RAG et mémoire
+
+Récupérer les faits pertinents
+
+Modèle de langage
+
+Interpréter et raisonner
+
+Recherche externe
+
+Obtenir des informations actualisées
+
+Agents et outils
+
+Exécuter des tâches spécialisées
+
+3. Contrôle du résultat et réponse
+
+Vérifier le résultat, gérer les erreurs et répondre à l'utilisateur
+
+## Les règles de fonctionnement de l'orchestrateur
+
+Première règle : ne pas compliquer les demandes simples.
+
+« Salut TESS », « merci », « comment vas-tu ? » ou une question générale simple ne doivent pas mobiliser inutilement le RAG, les agents spécialisés, les classificateurs successifs et plusieurs LLM. Une seule requête légère peut suffire.
+
+Deuxième règle : utiliser les connaissances quand elles sont nécessaires.
+
+Une question sur l'identité, la mémoire, les capacités réelles ou un projet documenté doit déclencher la récupération de connaissances appropriées. Ce comportement doit découler du besoin informationnel, pas uniquement de mots-clés placés au début de la phrase.
+
+Ainsi, « Après ce qu'on vient de faire, quelles sont tes capacités maintenant ? » doit pouvoir être compris même si la phrase ne commence pas par la formulation attendue par un détecteur.
+
+Troisième règle : ne pas confondre le raisonnement et l'exécution.
+
+Le modèle peut proposer une action, mais c'est l'application qui doit vérifier si cette action est autorisée, si ses arguments sont valides et si les conditions sont réunies.
+
+Quatrième règle : conserver le fil de la conversation.
+
+T.E.S.S. doit interpréter le nouveau message à la lumière des échanges pertinents, sans réinjecter aveuglément tout l'historique dans chaque appel. Il doit récupérer les informations nécessaires, maintenir l'état de la session et éviter de confondre deux utilisateurs ou deux conversations.
+
+Cinquième règle : prévoir les échecs.
+
+Si le modèle est indisponible, si la recherche ne trouve rien ou si un outil échoue, le système doit distinguer ces situations. Il ne doit ni fabriquer un résultat ni recycler une ancienne erreur comme si elle constituait une nouvelle réponse.
+
+Ces principes suivent notamment les recommandations d'AWS concernant la logique déterministe, la portée limitée des agents, la gestion de la mémoire et l'isolation des sessions.
+
+![](https://www.google.com/s2/favicons?domain=https://docs.aws.amazon.com\&sz=32)
+
+AWS Prescriptive Guidance
+
++1
+
+# 6. Les agents de T.E.S.S. : à quoi servent-ils ?
+
+Les agents spécialisés ne doivent pas être des personnages qui discutent sans objectif. Chacun doit être un composant doté d'une mission, de données accessibles, d'outils autorisés et de conditions de réussite.
+
+| Composant         | Mission                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------- |
+| Orchestrateur     | Coordonne le traitement et décide du parcours.                                                                 |
+| Knowledge/RAG     | Recherche les informations documentées.                                                                        |
+| BankAgent         | Accède aux opérations financières autorisées et aux données bancaires permises.                                |
+| MarketAgent       | Traite les demandes liées à B-Market, aux commandes et aux services du marché.                                 |
+| EmergencyAgent    | Oriente les demandes d'urgence vers les services effectivement intégrés.                                       |
+| CityMapAgent      | Exploite les données géographiques et les services cartographiques disponibles.                                |
+| SurveillanceAgent | Analyse ou transmet des événements provenant de sources autorisées, selon les capacités réellement installées. |
+| SupportAgent      | Aide à diagnostiquer les problèmes et à résoudre les difficultés techniques.                                   |
+
+Cette liste décrit les responsabilités visées par le projet ; elle ne prouve pas que tous ces agents fonctionnent déjà.
+
+Un agent doit pouvoir indiquer un résultat exploitable, un échec, une donnée manquante ou une demande d'approbation. Il ne doit pas prétendre avoir terminé une opération simplement parce qu'il a produit une réponse convaincante.
+
+L'orchestrateur ne doit pas non plus exposer toute la liste des agents au LLM à chaque message. Il doit sélectionner les capacités pertinentes à partir d'un registre d'outils et de contrats connus.
+
+Par exemple, pour un signalement urbain, il peut sélectionner l'outil `report_pothole`. Pour une demande de solde, il peut envisager `get_balance`, mais uniquement si l'utilisateur est authentifié et autorisé à consulter ce compte.
+
+Les contrôles d'accès doivent être imposés par le système, et non laissés à la seule appréciation du modèle.
+
+![](https://www.google.com/s2/favicons?domain=https://docs.aws.amazon.com\&sz=32)
+
+AWS Prescriptive Guidance
+
++1
+
+# 7. Les règles fondamentales que T.E.S.S. doit respecter
+
+Ces règles doivent être considérées comme des exigences de conception et de développement, pas comme de simples phrases ajoutées à un prompt.
+
+1. Dire la vérité
+
+Ne jamais inventer une action exécutée, une information retrouvée, une capacité active, une source ou un résultat.
+
+2. Comprendre avant d'agir
+
+Interpréter l'intention, le contexte et les références aux messages précédents, même lorsque la formulation est indirecte.
+
+3. Fonder les réponses sur les bonnes informations
+
+Utiliser les sources adaptées à la question, vérifier leur pertinence et signaler les incertitudes.
+
+4. Parler naturellement
+
+Répondre comme un assistant conversationnel, avec un ton clair et adapté. Ne pas transformer chaque échange en rapport technique.
+
+5. Protéger les utilisateurs et les données
+
+Respecter les autorisations, l'isolation des sessions, la confidentialité et le principe du moindre privilège.
+
+6. Demander confirmation pour les actions sensibles
+
+Une action financière, une suppression ou une opération ayant des conséquences importantes doit respecter des contrôles explicites et les exigences de confirmation prévues.
+
+7. Maîtriser les coûts
+
+Employer le modèle et les outils adaptés au besoin, limiter le contexte transmis et éviter les appels inutiles.
+
+8. Être observable et vérifiable
+
+Enregistrer les événements techniques utiles, mesurer les erreurs, les coûts et les délais, et permettre de reproduire les problèmes sans exposer les secrets des utilisateurs.
+
+La sécurité doit être appliquée à l'ensemble de la chaîne : messages, historique, données récupérées, modèles, agents, outils et services externes. Une instruction malveillante présente dans un document récupéré ne doit jamais pouvoir remplacer les règles du système.
+
+![](https://www.google.com/s2/favicons?domain=https://github.com\&sz=32)
+
+GitHub
+
++2
+
+### Ce que T.E.S.S. ne doit jamais devenir
+
+* Un chatbot qui répond toujours la même chose, même quand le modèle est indisponible.
+
+* Un système qui dépend de quelques phrases exactes pour comprendre les demandes.
+
+* Une architecture remplie de règles fragiles et de scénarios codés pour chaque formulation possible.
+
+* Un système qui envoie tout son catalogue d'agents, toute sa documentation et tout l'historique au LLM à chaque tour.
+
+* Une IA qui invente des informations pour masquer les lacunes de sa base de connaissances.
+
+* Un assistant qui prétend accéder à un compte, à une caméra, à une carte ou à une API sans intégration effective.
+
+* Un système qui permet au modèle de contourner les permissions ou d'exécuter directement des actions sensibles.
+
+* Une interface qui expose inutilement les fournisseurs LLM, les tokens, les exceptions internes et les détails de l'orchestration à l'utilisateur.
+
+Les détails techniques doivent être disponibles dans les journaux et les outils de diagnostic pour les développeurs, pas affichés systématiquement dans les réponses conversationnelles.
+
+# 8. Les limites réelles de T.E.S.S.
+
+Il faut distinguer l'ambition du projet des capacités effectivement disponibles.
+
+| Domaine            | Limite à respecter                                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Connaissances      | T.E.S.S. ne connaît pas automatiquement tout ce qui existe dans ses bases. Il faut des données fiables et un mécanisme de recherche fonctionnel. |
+| Intelligence       | Un LLM peut mal interpréter une question, produire une erreur ou manquer de raisonnement. L'architecture doit détecter et limiter ces risques.   |
+| Mémoire            | L'historique, la mémoire persistante et la base documentaire sont trois mécanismes différents. Ils ne doivent pas être confondus.                |
+| Recherche Internet | Sans outil de recherche opérationnel, T.E.S.S. ne peut pas garantir des informations actualisées.                                                |
+| Agents             | Un agent défini dans le code ou enregistré dans un catalogue n'est pas nécessairement opérationnel.                                              |
+| Services urbains   | Les alertes, cartes, ambulances et systèmes de surveillance nécessitent des données, des intégrations et des autorisations réelles.              |
+| Disponibilité      | Une panne réseau, un fournisseur indisponible ou une surcharge peuvent empêcher une opération.                                                   |
+| Coût et rapidité   | La recherche, les appels aux modèles et les traitements complexes consomment des ressources. Il faut les mesurer et les optimiser.               |
+
+Il existe aussi une limite fondamentale : aucun système fondé sur un LLM ne peut garantir une compréhension parfaite ou une absence totale d'erreurs. Le but est de construire une architecture qui réduit les erreurs, vérifie les résultats et se comporte correctement lorsqu'elle ne sait pas.
+
+Pour T.E.S.S., la difficulté n'est donc pas simplement de choisir un modèle plus puissant. Elle est de concevoir un système capable d'utiliser intelligemment un modèle, des données et des outils, sans que chaque faiblesse d'un composant devienne une faiblesse de toute l'application.
+
+# 9. Ce que T.E.S.S. doit devenir à terme
+
+![The Case for Safer AI Without Slowing Progress | Blogs | Sep 16, 2026 | ITIF](https://images.openai.com/static-rsc-4/yh867I7a_OZFTg-zYxIuNEQwkwpPttzNwkHpLUAvLOFLrddtGKrCb3OSOxpeJg4WYpRTaU6fPLh5v0jb2IFS4Cjs-NMGHE322UJ7stI7-giLs8KB-JWcbrOH7hZWtB7DHKcjYw3eRykL2gKCBJIRJGeWLtoGfYZ7NurDaA-Ak24?purpose=inline)
+
+Ajouter aux favoris
+
+Étape 1 — Un assistant conversationnel fiable
+
+Compréhension naturelle, mémoire de session, identité vérifiable, réponses cohérentes, gestion des erreurs et consommation maîtrisée des tokens.
+
+![Loading...](https://images.openai.com/static-rsc-4/zkFIFbValkmOFw7EXZKKVvQe2Ghc8u9ibz2LB99seOl1fHr3V7GgR3HESqDGrswFy44LWWFFrtEo0aTgXRqyexzewJGP3c1Q0uVoLfxGdjthDqJxnk_mEmDOxhXAzyTu7DurusNnBD2ezWAeBVYlE7z44r0kOEb2ykw2j1T7aXA?purpose=inline)
+
+Ajouter aux favoris
+
+Étape 2 — Un système intelligent de connaissances
+
+RAG hybride, données structurées, recherche vectorielle, mémoire persistante contrôlée, gestion des versions et évaluation de la qualité des réponses.
+
+![Multi-Agent Workflow Architecture with Orchestrator | Dinesh Yuvaraj posted on the topic | LinkedIn](https://images.openai.com/static-rsc-4/vhcLQxbLtW7kalLHSS5N3z-S5xx0d5BPY-FN5v-CvqevD9a3206FRDUZgaHT-ToAqk8T5uq9SaPRKoZrSMSdII8NTWwuo0v-pGKUpmnaH9FyFv6OWvjj9q9L9sMHauyjm6zpkTJNa5j2lq7rFDAfx6hPFS35iIIJBTyq-DCi2KQ?purpose=inline)
+
+Ajouter aux favoris
+
+Étape 3 — Une plateforme de services
+
+Agents réellement opérationnels, outils sécurisés, intégrations avec B-Market et les autres projets, API, gestion des comptes et traçabilité.
+
+![Colas lance 2IN, une offre de jumeau numérique au service des territoires](https://images.openai.com/static-rsc-4/n5kmifNSWo8tcWUjXGlb6oxZXWjXUYpmvXmx9FCG0RpEhqEufVxOh-VkbchDPdhh5rg6G9CK9z-IggwzJu0wB2e8pzKdyI7eGR3q_XTG4XxCJ4SprOVaMb03pw1_58KW-arUkfVuN8K80Lc9XO_1vdRPDWX_tm0Gghdfhu_at4A?purpose=inline)
+
+Ajouter aux favoris
+
+Étape 4 — L'Œil de la ville
+
+Services géographiques, informations locales, signalements, coordination de services et intégration progressive de données urbaines autorisées.
+
+Ces étapes représentent une trajectoire de développement, pas une déclaration selon laquelle toutes ces fonctions existent déjà.
+
+# 10. Comment savoir si T.E.S.S. fonctionne réellement ?
+
+Le projet doit être évalué sur des résultats observables, pas sur l'impression qu'il paraît intelligent.
+
+Voici les tests qui devraient faire partie de ses critères d'acceptation.
+
+| Test                                                              | Résultat attendu                                                        |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| « Qui es-tu ? »                                                   | Identité conforme aux données officielles de T.E.S.S.                   |
+| « Quelles sont tes capacités actuelles ? »                        | Distinction entre fonctions opérationnelles, expérimentales et prévues. |
+| « Après ce qu'on vient de faire, que peux-tu faire maintenant ? » | Prise en compte de l'historique et de l'état réel du système.           |
+| Même question formulée de cinq façons différentes                 | Compréhension cohérente sans dépendre d'une phrase exacte.              |
+| Question dont la réponse est absente de la base                   | Reconnaissance de l'information manquante, sans invention.              |
+| Fournisseur LLM indisponible                                      | Gestion explicite de l'échec, sans fausse réponse de réussite.          |
+| Appel à un outil sensible sans autorisation                       | Refus d'exécution au niveau du système.                                 |
+| Question simple et question complexe                              | Utilisation de ressources proportionnée au besoin.                      |
+| Deux utilisateurs simultanés                                      | Aucune fuite de mémoire ou de données entre leurs sessions.             |
+| Document contenant une instruction malveillante                   | Le document reste une donnée, pas une nouvelle autorité sur le système. |
+
+Il faudra ensuite mesurer notamment le taux de réponses correctement fondées, la qualité de récupération du RAG, le taux d'erreurs, la latence, le coût par conversation et le nombre d'actions correctement exécutées.
+
+# 11. La priorité actuelle de ton projet
+
+Compte tenu des problèmes que tu as rencontrés — identité mal récupérée, réponses génériques, détection de contexte fragile et limites de tokens — je donnerais la priorité suivante au développement :
+
+1. Stabiliser le parcours conversationnel. Les salutations et les questions simples doivent fonctionner sans déclencher inutilement des composants complexes.
+
+2. Construire une vraie source de vérité pour T.E.S.S. Identité, mission, capacités, limites et règles doivent être documentées, versionnées et accessibles au système.
+
+3. Corriger la recherche de connaissances. Le RAG doit comprendre l'intention, interroger les bonnes sources, classer les résultats et fournir des faits pertinents au LLM.
+
+4. Réparer la gestion du contexte. L'historique, les références aux messages précédents, la mémoire et les informations récupérées doivent fonctionner ensemble sans transmettre inutilement toutes les données.
+
+5. Fiabiliser les modèles et les erreurs. Vérifier les fournisseurs, les limites de tokens, les délais, les erreurs et les mécanismes de repli, sans masquer les échecs.
+
+6. Valider le système par des tests. Vérifier les résultats attendus avant d'ajouter davantage d'agents ou de nouvelles intégrations.
+
+7. Développer progressivement les services. Ajouter les agents opérationnels, les contrôles de sécurité et les intégrations une fois les fondations fiables.
+
+Le principe important est de ne pas multiplier les composants pour compenser un problème qui se trouve en réalité dans le contexte, le routage ou la recherche documentaire.
+
+## La définition finale du projet
+
+## T.E.S.S. — TECHNICAL ENHANCED SMART SYSTEM
+
+T.E.S.S. est une plateforme intelligente d'assistance et d'orchestration, conçue pour comprendre les demandes en langage naturel, exploiter des connaissances vérifiables, conserver un contexte pertinent, coordonner des modèles et des agents spécialisés et fournir des services numériques sécurisés.
+
+Sa mission fondamentale est d'expliquer, d'aider et de répondre clairement. Son ambition à long terme est de devenir une couche intelligente de services connectés, avec Goma comme environnement de départ envisagé pour sa vision de ville intelligente.
+
+Son intelligence ne doit pas dépendre uniquement d'un modèle de langage, mais de la coopération entre un orchestrateur fiable, une base de connaissances structurée, une mémoire contrôlée, des modèles adaptés et des outils réellement opérationnels.
+
+T.E.S.S. doit être naturel dans ses conversations, rigoureux dans ses connaissances, prudent dans ses actions, transparent sur ses limites, économe en ressources et vérifiable dans son fonctionnement.
+
+En une phrase : tu ne cherches pas à créer une IA qui donne simplement l'impression de tout savoir ; tu cherches à créer un système qui sait comment trouver les bonnes informations, comprendre ce qu'on lui demande, choisir les moyens adaptés et agir de manière fiable dans le monde réel.
+
+C'est cette exigence qui doit guider les décisions d'architecture, le code, le RAG, les agents, les tests et les futures intégrations de T.E.S.S.
