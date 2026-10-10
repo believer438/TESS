@@ -212,3 +212,27 @@ leurs connecteurs le prouvent réellement.
   aucune action externe n'a été déclarée exécutée. Ce point relève de la
   capacité fournisseur/quota, pas de la santé du service ni d'un secret à
   copier dans ce journal.
+
+### 2026-10-10 — Atlas — validation finale de l'alignement
+
+- Commits intégrés et poussés : `19a57c1` (circuit breaker LLM), `ff059bf`
+  (filtrage du contrat chat public) et `4d34546` (exclusion des fiches
+  runtime/planned du transport public).
+- EC2 synchronisée par `git pull --ff-only` sur `4d34546`; `tess-api` est
+  `active`, le working tree EC2 est propre et `/api/v1/health/ready` est
+  `READY`. Base, identité, LLM et PgVectorStore sont UP; 662 documents sont
+  indexés.
+- Tests locaux ciblés : `116 passed`.
+- Test production identité : les faits `tess.identity.*` et `tess.mission.*`
+  sont récupérés; aucune fiche runtime/provider/agent/tool n'est exposée au
+  client.
+- Test production capacité hypothétique : la réponse est limitée aux
+  capacités publiques vérifiées (Conversation TESS, Dossiers de suivi,
+  Recherche de connaissances); aucune fausse action ni capacité externe non
+  vérifiée n'est annoncée.
+- Test production danger réel : l'intake collecte les informations, crée un
+  dossier de suivi et confirme qu'aucun service externe n'a été contacté;
+  aucune action n'est déclarée exécutée.
+- Les deux fichiers locaux de vision `Qu'est-ce-que-TESS.txt` et
+  `Nouveau Document texte.txt` restent non suivis et inchangés. Aucun secret
+  n'a été ajouté à Git.
