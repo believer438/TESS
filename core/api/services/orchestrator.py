@@ -1376,14 +1376,18 @@ class OrchestratorService:
             # Une première intake de sécurité contient l'aide immédiate, la
             # prochaine question et la référence durable du dossier. Ne pas
             # couper cette référence à la limite conversationnelle standard.
-            max_chars=420
-            if saved_case is not None
-            and pending_case is None
-            and (
-                saved_case.domain in {"safety", "emergency"}
-                or saved_case.document_type == "security_report"
-            )
-            else 260,
+            max_chars=(
+                800
+                if data.get("information_need") in {"knowledge", "capability"}
+                else 420
+                if saved_case is not None
+                and pending_case is None
+                and (
+                    saved_case.domain in {"safety", "emergency"}
+                    or saved_case.document_type == "security_report"
+                )
+                else 260
+            ),
         )
 
         self._schedule_memory_persistence(
