@@ -988,6 +988,9 @@ class IntentClassifierLLM:
             "ta mission", "mission de tess", "quelle est sa mission",
             "ton identité", "ton identite", "identité de tess",
             "identite de tess", "présente-moi ta nature", "presente-moi ta nature",
+            "sur toi", "sur t.e.s.s.", "à propos de toi", "a propos de toi",
+            "plus de détails", "plus de details", "en détail", "en detail",
+            "détaille", "detaille",
         )
         return any(marker in normalized for marker in markers)
 

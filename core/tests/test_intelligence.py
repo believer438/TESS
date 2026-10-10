@@ -707,6 +707,16 @@ class TestIntentClassifierLLM:
         assert result.metadata["information_query"] == "identité et mission de TESS"
 
     @pytest.mark.asyncio
+    async def test_detailed_self_question_uses_canonical_identity_scope(self) -> None:
+        result = await IntentClassifierLLM(llm=HeuristicLLMProvider()).classify(
+            "Salut TESS, peux-tu me donner plus de détails sur toi ?"
+        )
+
+        assert result.metadata["information_need"] == "knowledge"
+        assert result.metadata["information_scope"] == "identity"
+        assert result.metadata["information_query"] == "identité et mission de TESS"
+
+    @pytest.mark.asyncio
     async def test_llm_cannot_emit_contradictory_general_action_state(self) -> None:
         class ContradictoryLLM:
             async def complete_json(self, messages):
