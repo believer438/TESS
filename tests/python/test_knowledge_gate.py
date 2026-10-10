@@ -81,4 +81,3 @@ def test_detailed_tess_question_accepts_verified_identity_evidence():
     )
     assert result.has_authoritative_evidence is True
     assert result.must_admit_unknown is False
-    assert result.must_admit_unknown is False
