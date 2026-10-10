@@ -347,7 +347,7 @@ def test_grounded_capability_answer_exposes_public_capabilities_not_runtime_deta
 
 def test_capability_inventory_uses_public_runtime_agents_without_internal_ids() -> None:
     public = DialogueLLMAgent._public_capability_catalog(
-        "Quelles sont toutes tes capacités ?",
+        "Quels sont tes agents et outils disponibles ?",
         {
             "platform_capabilities": [
                 {"name": "Conversation TESS", "available_for_real_execution": True},
@@ -417,6 +417,37 @@ def test_identity_scope_has_priority_over_capability_catalog() -> None:
     assert "TECHNICAL ENHANCED SMART SYSTEM" in answer
     assert "mission de T.E.S.S." in answer
     assert "Conversation TESS" not in answer
+
+
+def test_mission_scope_answers_role_without_repeating_identity_facts() -> None:
+    answer = DialogueLLMAgent._grounded_capability_answer(
+        text="Quel est votre rôle ?",
+        outcome={
+            "information_need": "knowledge",
+            "information_scope": "mission",
+            "relevant_memory": [
+                {
+                    "content": "T.E.S.S. a été conçu et développé par Shemu Muete Believer.",
+                    "metadata": {
+                        "knowledge_id": "tess.identity.creator",
+                        "verification_status": "verified",
+                    },
+                },
+                {
+                    "content": "La mission de T.E.S.S. est de réduire la distance entre une intention humaine et l'exécution réelle d'une tâche sous contrôle.",
+                    "metadata": {
+                        "knowledge_id": "tess.mission.intent_to_execution",
+                        "verification_status": "verified",
+                    },
+                },
+            ],
+        },
+        capabilities={},
+    )
+
+    assert answer is not None
+    assert "mission de T.E.S.S." in answer
+    assert "Shemu Muete Believer" not in answer
 
 
 def test_identity_scope_keeps_mission_after_multiple_identity_facts() -> None:

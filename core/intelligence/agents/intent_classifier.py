@@ -133,9 +133,9 @@ class IntentClassifierLLM:
         # provider est indisponible : une question conditionnelle sur les
         # capacités de TESS ne doit jamais ouvrir un dossier d'incident.
         hypothetical_safety_question = self._is_hypothetical_safety_question(text)
-        identity_question = self._is_identity_question(text)
-        mission_question = self._is_mission_question(text)
-        architecture_question = self._is_architecture_question(text)
+        identity_question = self._is_identity_question(text) if not model_backed else False
+        mission_question = self._is_mission_question(text) if not model_backed else False
+        architecture_question = self._is_architecture_question(text) if not model_backed else False
         # L'identité canonique est prioritaire sur l'inventaire runtime :
         # « Qui es-tu ? » doit consulter les faits d'identité, pas répondre
         # avec la liste des capacités disponibles.
@@ -395,6 +395,9 @@ class IntentClassifierLLM:
             if structured_result is not None
             else decision_baseline
         )
+        model_information_scope = str(
+            merged.metadata.get("information_scope") or ""
+        ).casefold()
         # Le LLM reste l'autorité sémantique pour les formulations nouvelles.
         # Le filet lexical couvre les tournures connues, mais une formulation
         # comme « en quoi peux-tu m'aider ? » doit aussi ouvrir le chemin du
@@ -402,7 +405,15 @@ class IntentClassifierLLM:
         if (
             model_backed
             and not self._has_explicit_action_request(text)
-            and str(merged.metadata.get("information_need") or "none").casefold() == "capability"
+            and (
+                str(merged.metadata.get("information_need") or "none").casefold() == "capability"
+                or (
+                    self._is_capability_question(text)
+                    and merged.intent_type == "general_query"
+                    and not merged.action_requested
+                    and str(merged.metadata.get("information_need") or "none").casefold() == "none"
+                )
+            )
         ):
             capability_question = True
         if (
@@ -558,18 +569,21 @@ class IntentClassifierLLM:
                 "requested_action": None,
                 "metadata": conversation_metadata,
             })
-        elif identity_question or mission_question or architecture_question or informational_question or informational_request or capability_question:
+        elif (
+            identity_question or mission_question or architecture_question
+            or model_information_scope in {"identity", "mission", "architecture"}
+            or informational_question or informational_request or capability_question
+        ):
             semantic_information_need = (
                 "knowledge" if identity_question or mission_question or architecture_question else "capability" if capability_question else str(
                     merged.metadata.get("information_need") or "none"
                 ).casefold()
             )
             semantic_information_query = (
-                merged.metadata.get("information_query")
-                or ("identité et mission de TESS" if identity_question and mission_question else None)
-                or ("identité de TESS" if identity_question else None)
-                or ("rôle, but et utilité de TESS" if mission_question else None)
-                or ("fonctionnement et architecture de TESS" if architecture_question else None)
+                "identité et mission de TESS" if identity_question
+                else "rôle, but et utilité de TESS" if mission_question
+                else "fonctionnement et architecture de TESS" if architecture_question
+                else merged.metadata.get("information_query")
                 or (text if capability_question else None)
             )
             merged = merged.model_copy(update={
@@ -1007,6 +1021,7 @@ class IntentClassifierLLM:
             r"que peux[- ]tu",
             r"que sais[- ]tu",
             r"comment peux[- ]tu m['’]aider",
+            r"en quoi peux[- ]tu m['’]aider",
             r"quelles? capacités?",
             r"(?:que|qu['’]est[- ]ce que) signifie(?:nt)?\s+tess",
             r"(?:c['’]est|ce est)[- ]quoi\s+tess",
@@ -1047,6 +1062,9 @@ class IntentClassifierLLM:
             "qui est tess", "qui es-tu", "qui es tu", "qui êtes-vous",
             "qui etes-vous", "quel est ton nom", "qui t'a créé",
             "qui t'a cree", "qui t’as créé", "qui t’as cree",
+            "qui a créé tess", "qui a cree tess", "qui a créé t.e.s.s.",
+            "qui a cree t.e.s.s.", "qui est le créateur de tess",
+            "qui est le createur de tess",
             "ton identité", "ton identite", "identité de tess",
             "identite de tess", "présente-moi ta nature", "presente-moi ta nature",
             "sur toi", "sur t.e.s.s.", "à propos de toi", "a propos de toi",
@@ -1065,11 +1083,12 @@ class IntentClassifierLLM:
             "quel est votre rôle", "quel est votre role",
             "quel est ton rôle", "quel est ton role",
             "ta mission", "votre mission", "mission de tess",
+            "rôle de tess", "role de tess",
             "quelle est sa mission", "quel est le but de ta présence",
-            "quel est le but de ta presence", "à quoi sert ta présence",
-            "a quoi sert ta presence", "à quoi sers-tu", "a quoi sers-tu",
-            "tu peux m'aider en quoi", "tu peux m aider en quoi",
-            "peux-tu m'aider", "peux tu m'aider", "peux-tu aider",
+            "quel est le but de ta presence", "but de votre présence",
+            "but de votre presence", "à quoi sert ta présence",
+            "a quoi sert ta presence", "à quoi sert votre présence",
+            "a quoi sert votre presence", "à quoi sers-tu", "a quoi sers-tu",
         )
         return any(marker in normalized for marker in markers)
 
@@ -1328,6 +1347,9 @@ class IntentClassifierLLM:
         information_query = llm_data.get("information_query")
         if isinstance(information_query, str) and information_query.strip():
             metadata["information_query"] = information_query.strip()[:500]
+        information_scope = str(llm_data.get("information_scope") or "none").strip().casefold()
+        if information_scope in {"identity", "mission", "architecture", "governance", "runtime", "memory", "none"}:
+            metadata["information_scope"] = information_scope
         conversation_answer = llm_data.get("conversation_answer")
         if isinstance(conversation_answer, str) and conversation_answer.strip():
             metadata["conversation_answer"] = conversation_answer.strip()

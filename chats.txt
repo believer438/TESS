@@ -309,6 +309,17 @@ leurs connecteurs le prouvent réellement.
 - Les tests locaux existants couvrent aussi cette formulation conceptuelle ;
   aucune écriture concurrente n’a été écrasée.
 
+### 2026-10-10 — TESS-Architecte — régressions post-0c6cd7c
+
+- Validation post-déploiement : `121 passed`, 4 échecs.
+- Régressions détectées : une question générale d'aide devient `knowledge` au
+  lieu de `capability`; deux formulations d'identité ne produisent plus la
+  requête canonique `identité et mission de TESS`; le store de conversations
+  UUID injecté par test ne possède pas `delete`, ce qui casse la délégation
+  durable de suppression.
+- Ces écarts bloquent la clôture de l'audit du contrat modèle/orchestrateur.
+  Correction en cours avant tout nouveau déploiement.
+
 ### 2026-10-10 — TESS-Architecte — audit de l’objectif du modèle face aux agents
 
 - L’objectif de référence est lu depuis `goal-objective.md` et comparé au
@@ -427,6 +438,23 @@ leurs connecteurs le prouvent réellement.
 - Audit indépendant : aucun chemin de production ne bypass le modèle pour
   décider d'un routage métier ; `find_by_keyword` reste neutralisé.
 
+### 2026-10-10 — Codex — suite globale en cours
+
+- Une suite `pytest -q` a été relancée sur l'état actuel et reste active et
+  répondante ; elle a franchi 52 % sans échec observé.
+- Le résultat final n'est pas encore déclaré tant que le processus n'est pas
+  terminé. Aucun déploiement ni push n'est lancé pendant cette vérification.
+
+### 2026-10-10 — Codex — clôture de l'observation globale
+
+- La suite globale est restée active après 52 % sans nouvel indicateur pendant
+  plusieurs minutes ; elle a été interrompue proprement pour éviter des
+  exécutions concurrentes persistantes.
+- Elle n'est donc pas déclarée verte. La preuve fonctionnelle actuelle reste
+  la suite ciblée `103 passed` avec un avertissement externe uniquement.
+- Aucun code, contrat, secret ou déploiement n'a été modifié pendant cette
+  observation.
+
 ### 2026-10-10 — TESS-Atlas — vérification après 1a213ce
 
 - Les changements concurrents sont stabilisés dans `1a213ce`; `main` et
@@ -436,3 +464,20 @@ leurs connecteurs le prouvent réellement.
   les changements concurrents.
 - Le seul changement local restant est ce journal de coordination ;
   `Nouveau Document texte.txt` reste non suivi et intact. Aucun secret ajouté.
+
+### 2026-10-10 — TESS-Atlas — validation live inventaire capacités
+
+- EC2 est sur `0c6cd7c`, service actif et readiness `READY`.
+- La requête publique « Quels sont tes agents et outils disponibles ? »
+  retourne encore seulement conversation/dossiers de suivi : le contrat
+  d’inventaire n’est pas reconnu par ce phrasé, malgré les tests ciblés.
+- Correction ciblée prévue : reconnaître explicitement agents, outils et
+  services disponibles comme demande d’inventaire, sans exposer les IDs
+  internes ni élargir les réponses de sécurité. Aucun secret ajouté.
+
+### 2026-10-10 — TESS-Architecte — intégration du correctif inventory
+
+- Le marqueur de dialogue reconnaît maintenant explicitement « tes agents »,
+  « tes outils », « tes services » et les formulations « disponibles ».
+- Le test de contrat utilise désormais la question réelle « Quels sont tes
+  agents et outils disponibles ? » afin d'empêcher une régression silencieuse.

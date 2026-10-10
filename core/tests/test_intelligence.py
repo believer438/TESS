@@ -801,6 +801,56 @@ class TestIntentClassifierLLM:
         assert result.metadata["information_query"] == "identité et mission de TESS"
 
     @pytest.mark.asyncio
+    async def test_role_question_uses_mission_rag_without_identity_repetition(self) -> None:
+        result = await IntentClassifierLLM(llm=HeuristicLLMProvider()).classify(
+            "Quel est votre rôle ?"
+        )
+
+        assert result.metadata["information_need"] == "knowledge"
+        assert result.metadata["information_scope"] == "mission"
+        assert result.metadata["information_query"] == "rôle, but et utilité de TESS"
+
+    @pytest.mark.asyncio
+    async def test_presence_purpose_question_uses_mission_rag(self) -> None:
+        result = await IntentClassifierLLM(llm=HeuristicLLMProvider()).classify(
+            "Et le but de votre présence, ça peut m'aider en quoi ?"
+        )
+
+        assert result.metadata["information_need"] == "knowledge"
+        assert result.metadata["information_scope"] == "mission"
+
+    @pytest.mark.asyncio
+    async def test_model_backed_router_owns_role_scope(self) -> None:
+        class SemanticMissionLLM:
+            provider_name = "groq"
+            primary_provider_name = "groq"
+
+            async def complete_json(self, messages, **kwargs):
+                return LLMResponse(
+                    content="{}",
+                    model="test-model",
+                    provider="groq",
+                    structured={
+                        "intent_type": "general_query",
+                        "domain": "general",
+                        "risk_level": "LOW",
+                        "action_requested": False,
+                        "information_need": "knowledge",
+                        "information_query": "rôle de TESS",
+                        "information_scope": "mission",
+                        "conversation_answer": None,
+                    },
+                )
+
+        result = await IntentClassifierLLM(llm=SemanticMissionLLM()).classify(
+            "Quel est votre rôle ?"
+        )
+
+        assert result.metadata["information_need"] == "knowledge"
+        assert result.metadata["information_scope"] == "mission"
+        assert result.metadata["information_query"] == "rôle de TESS"
+
+    @pytest.mark.asyncio
     async def test_how_do_you_work_question_uses_architecture_rag(self) -> None:
         result = await IntentClassifierLLM(llm=HeuristicLLMProvider()).classify(
             "Et comment tu fonctionnes ?"

@@ -25,6 +25,10 @@ class _MemoryConversationStore:
         self.calls.append(("messages", {"user_id": user_id, "session_id": session_id}))
         return []
 
+    async def delete(self, user_id, session_id):
+        self.calls.append(("delete", {"user_id": user_id, "session_id": session_id}))
+        return True
+
 
 def test_context_keeps_recent_turns_for_natural_follow_up() -> None:
     history = [
@@ -41,11 +45,6 @@ def test_context_keeps_recent_turns_for_natural_follow_up() -> None:
 
     assert selected == history[-2:]
     assert summary == ""
-
-    async def delete(self, user_id, session_id):
-        self.calls.append(("delete", {"user_id": user_id, "session_id": session_id}))
-        return True
-
 
 @pytest.mark.asyncio
 async def test_conversation_service_persists_turns_and_searches_by_user(tmp_path) -> None:
