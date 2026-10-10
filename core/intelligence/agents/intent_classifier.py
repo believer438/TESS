@@ -133,9 +133,12 @@ class IntentClassifierLLM:
         # provider est indisponible : une question conditionnelle sur les
         # capacités de TESS ne doit jamais ouvrir un dossier d'incident.
         hypothetical_safety_question = self._is_hypothetical_safety_question(text)
-        identity_question = self._is_identity_question(text) if not model_backed else False
-        mission_question = self._is_mission_question(text) if not model_backed else False
-        architecture_question = self._is_architecture_question(text) if not model_backed else False
+        # Les scopes canoniques bornent la source de vérité même lorsque le
+        # provider répond : une erreur sémantique ne doit pas mélanger rôle,
+        # identité et capacités publiques.
+        identity_question = self._is_identity_question(text)
+        mission_question = self._is_mission_question(text)
+        architecture_question = self._is_architecture_question(text)
         # L'identité canonique est prioritaire sur l'inventaire runtime :
         # « Qui es-tu ? » doit consulter les faits d'identité, pas répondre
         # avec la liste des capacités disponibles.
@@ -581,7 +584,7 @@ class IntentClassifierLLM:
             )
             semantic_information_query = (
                 "identité et mission de TESS" if identity_question
-                else "rôle, but et utilité de TESS" if mission_question
+                else "rôle, but et utilité de TESS" if mission_question and not model_backed
                 else "fonctionnement et architecture de TESS" if architecture_question
                 else merged.metadata.get("information_query")
                 or (text if capability_question else None)
