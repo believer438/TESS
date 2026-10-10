@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import os
 from typing import Any
 
 from agents.base.agent import AgentDefinition, AgentHandleInput, AgentHandleResult, BaseAgent
 from core.events.bus import AsyncEventBus
 from core.registry.tool_registry import InMemoryToolRegistry
-from core.integrations.connect import get_connect_service
 
 
 @dataclass
@@ -68,29 +66,13 @@ class ProductSearchAgent(BaseAgent):
 
         permissions = list(input.context.get("user_permissions", input.context.get("permissions", [])))
         try:
-            # La recherche B-Market est une intégration serveur configurée par
-            # l'opérateur. Elle ne demande pas une connexion OAuth distincte
-            # par utilisateur, mais conserve le contrôle de permission du tool.
             user_id = str(input.context.get("user_id", "system"))
-            service = get_connect_service().get_service(user_id, "ecommerce")
             if "commerce:read" not in permissions and "commerce:*" not in permissions and "admin:*" not in permissions and "*" not in permissions:
                 return AgentHandleResult(
                     agent_id=self.definition.id,
                     status="REJECTED",
                     message="Permission commerce:read requise.",
                     output={"error_type": "PermissionError"},
-                )
-            if service is None or service.status.value != "Connected":
-                return AgentHandleResult(
-                    agent_id=self.definition.id,
-                    status="REJECTED",
-                    message="Catalogue commerce indisponible : aucun connecteur PRODUCTION connecté.",
-                    output={
-                        "status": "UNAVAILABLE",
-                        "verified": False,
-                        "available_for_real_execution": False,
-                        "error_code": "ECOMMERCE_CONNECTOR_UNAVAILABLE",
-                    },
                 )
             raw = self._tool_registry.execute(
                 "search_product",

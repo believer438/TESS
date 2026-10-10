@@ -77,6 +77,42 @@ _AGENT_ALIASES = {
     "order-agent": "market-agent",
 }
 
+
+def _schema_error(value: Any, schema: dict[str, Any], path: str = "$") -> str | None:
+    """Valide le sous-ensemble JSON Schema utilisé par les tools TESS."""
+    expected = schema.get("type")
+    type_ok = {
+        "object": isinstance(value, dict),
+        "array": isinstance(value, list),
+        "string": isinstance(value, str),
+        "integer": isinstance(value, int) and not isinstance(value, bool),
+        "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+        "boolean": isinstance(value, bool),
+        "null": value is None,
+    }
+    if expected in type_ok and not type_ok[expected]:
+        return f"{path}: type attendu {expected}"
+    if isinstance(value, dict):
+        for name in schema.get("required", []):
+            if name not in value or value[name] is None:
+                return f"{path}.{name}: champ requis absent"
+        properties = schema.get("properties", {})
+        if schema.get("additionalProperties") is False:
+            unknown = sorted(set(value) - set(properties))
+            if unknown:
+                return f"{path}: propriétés inconnues {', '.join(unknown)}"
+        for name, child_schema in properties.items():
+            if name in value and isinstance(child_schema, dict):
+                error = _schema_error(value[name], child_schema, f"{path}.{name}")
+                if error:
+                    return error
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        for index, item in enumerate(value):
+            error = _schema_error(item, schema["items"], f"{path}[{index}]")
+            if error:
+                return error
+    return None
+
 # Permissions et risque par opération (surcharge)
 _OPERATION_META: dict[str, dict[str, Any]] = {
     "read_balance": {
@@ -280,17 +316,21 @@ class InMemoryToolRegistry:
             and effective_agent_id not in definition.agent_ids
         ):
             raise PermissionError(f"Agent non autorisé pour l'outil {tool_id}")
-        if permissions is not None:
-            granted = set(permissions)
-            if "*" not in granted and not all(
-                permission in granted
-                or f"{permission.split(':')[0]}:*" in granted
-                or "admin:*" in granted
-                for permission in definition.permissions
-            ):
-                raise PermissionError(f"Permissions insuffisantes pour l'outil {tool_id}")
-            if definition.confirmation_required and not confirmed:
-                raise PermissionError(f"Confirmation explicite requise pour l'outil {tool_id}")
+        # L'absence de permissions n'est jamais une autorisation implicite.
+        # Les appels internes doivent fournir explicitement le contexte de
+        # permissions, même lorsqu'il est vide.
+        if permissions is None:
+            raise PermissionError(f"Permissions explicites requises pour l'outil {tool_id}")
+        granted = set(permissions)
+        if "*" not in granted and not all(
+            permission in granted
+            or f"{permission.split(':')[0]}:*" in granted
+            or "admin:*" in granted
+            for permission in definition.permissions
+        ):
+            raise PermissionError(f"Permissions insuffisantes pour l'outil {tool_id}")
+        if definition.confirmation_required and not confirmed:
+            raise PermissionError(f"Confirmation explicite requise pour l'outil {tool_id}")
 
         params = params or {}
         required = set(definition.required_inputs)
@@ -311,7 +351,13 @@ class InMemoryToolRegistry:
             registered.binding.operation,
             params,
         )
-        return redact_secrets(result.to_dict())  # type: ignore[return-value]
+        payload = result.to_dict()
+        output_schema = definition.output_schema or {}
+        if output_schema:
+            schema_error = _schema_error(payload.get("data", {}), output_schema, "$.data")
+            if schema_error:
+                raise ValueError(f"Résultat invalide pour {tool_id}: {schema_error}")
+        return redact_secrets(payload)  # type: ignore[return-value]
 
     def register_if_absent(
         self,

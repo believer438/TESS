@@ -58,3 +58,9 @@ def test_workflow_handler_does_not_bypass_tool_confirmation() -> None:
             },
         )
 
+
+def test_tool_registry_rejects_missing_permission_context() -> None:
+    registry = _registry()
+    with pytest.raises(PermissionError, match="Permissions explicites requises"):
+        registry.execute("send_sms", "u1", {"to": "+243000000000", "body": "x"})
+

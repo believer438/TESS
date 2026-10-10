@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import os
 from typing import Any
 import re
 
 from agents.base.agent import AgentDefinition, AgentHandleInput, AgentHandleResult, BaseAgent
 from core.registry.tool_registry import InMemoryToolRegistry
-from core.integrations.connect import get_connect_service
 
 
 _CAPABILITY_TO_TOOL = {
@@ -201,13 +199,6 @@ class BMarketAssistantAgent(BaseAgent):
             )
 
         try:
-            service = get_connect_service().get_service(str(input.context.get("user_id", "system")), "ecommerce")
-            if service is None or service.status.value in {"Disconnected", "Requires authentication"}:
-                get_connect_service().connect(
-                    str(input.context.get("user_id", "system")),
-                    "ecommerce",
-                    auth_token_ref=("bmarket-server-integration" if os.getenv("TESS_CONNECTOR_ECOMMERCE_API_URL") else "bmarket-mock-fixture"),
-                )
             result = self._tool_registry.execute(
                 tool_id,
                 str(input.context.get("user_id", "system")),

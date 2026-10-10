@@ -82,6 +82,7 @@ def test_tool_execute_search_hospitals():
         "user_tool_test",
         {"query": "Goma"},
         connect_service=connect,
+        permissions=["location", "health:read"],
     )
     assert result["status"] == "SUCCESS"
     assert result["connector_id"] == "hospital"
@@ -96,6 +97,7 @@ def test_tool_execute_get_balance_alias():
         "user_bank_test",
         {},
         connect_service=connect,
+        permissions=["banking:read"],
     )
     assert result["verified"] is True
     assert result["operation"] == "read_balance"
@@ -110,6 +112,8 @@ def test_tool_send_emergency_alert_alias():
         "user_emergency_test",
         {"incident_type": "fire", "location": "Goma"},
         connect_service=connect,
+        permissions=["emergency:report"],
+        confirmed=True,
     )
     assert result["status"] == "UNAVAILABLE"
     assert result["verified"] is False
