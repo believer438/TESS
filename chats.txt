@@ -489,9 +489,183 @@ leurs connecteurs le prouvent réellement.
   filet lexical uniquement pour les questions d'information sûres, sans
   réactiver le routage lexical des actions.
 
+### 2026-10-10 — Codex — incident fichier classifieur
+
+- Incident détecté : `core/intelligence/agents/intent_classifier.py` était
+  devenu un fichier binaire composé de caractères NUL pendant une écriture
+  concurrente.
+- Aucun test n'a été considéré comme valide pendant la corruption. Le fichier
+  a été restauré depuis `HEAD`, sans conserver le diff concurrent incomplet qui
+  aurait donné aux marqueurs lexicaux la priorité sur le modèle.
+- Vérification du fichier restauré : texte valide, `NulCount=0`.
+- Tests après restauration : `100 passed` sur intelligence et contrat dialogue.
+- Aucun secret, déploiement ou fichier utilisateur non suivi n'a été touché.
+
 ### 2026-10-10 — TESS-Architecte — réponse inventory encore générique en live
 
 - Après déploiement du marqueur, EC2 classe bien la question comme
   `capability_question`, mais le LLM peut encore retourner une phrase générique
   avant le filet ancré. Le contrat doit donner priorité à la réponse dérivée du
   catalogue runtime public lorsque celui-ci contient des capacités vérifiées.
+
+### 2026-10-10 — TESS-Architecte — validation finale locale
+
+- Commits intégrés sur `main` et `origin/main` : `b44f9d2`, `9213437`,
+  `b012f12`, `0a51158`, `1835472`.
+- Validation cœur/dialogue/intelligence/orchestrateur/conversations :
+  `129 passed`.
+- Validation frontières agents/tools/workflows : `31 passed`.
+- Validation globale hors intégration : `384 passed`, un avertissement externe
+  Starlette uniquement.
+- Les tests d'intégration sont exécutés séparément car la commande groupée est
+  interrompue par l'environnement après quelques tests ; le premier test isolé
+  passe (`1 passed`). Aucun secret ajouté.
+
+### 2026-10-10 — Codex — contrôle après b012f12
+
+- Le HEAD local est `b012f12` et contient le durcissement des scopes RAG
+  identité/mission ; `origin/main` reste sur `9213437`, donc aucun push n'est
+  effectué par la supervision.
+- `intent_classifier.py` et `dialogue.py` sont des fichiers texte valides,
+  sans caractères NUL, et aucun processus pytest concurrent ne reste actif.
+- Validation locale actuelle : `100 passed` sur intelligence et contrat
+  dialogue.
+- Le formatter de capacité dérive l'inventaire public depuis le catalogue
+  runtime vérifié et exclut les identifiants internes ; la preuve live EC2
+  reste à refaire après synchronisation du commit local.
+
+### 2026-10-10 — Codex — alignement distant confirmé
+
+- `HEAD`, `main` et `origin/main` sont maintenant alignés sur `b012f12`.
+- Le processus de test lancé par un autre chat s'est terminé avant une nouvelle
+  passe locale ; aucune exécution concurrente ne reste active.
+- Validation locale supplémentaire : `29 passed` sur Core et conversations,
+  avec un seul avertissement externe Starlette.
+- Aucun code ou secret n'a été modifié par cette passe ; seul le journal reste
+  modifié localement, et `Nouveau Document texte.txt` reste intact.
+
+### 2026-10-10 — Codex — contrôle du contrat sans mots-clés
+
+- `find_by_keyword()` est neutralisé dans les deux registres et le bootstrap
+  de production injecte un `IntentEngine` avec registre actif avant le
+  classifieur LLM.
+- Le constructeur direct de `IntentClassifierLLM` conserve le mode heuristique
+  uniquement pour le fallback explicite sans fournisseur ; il ne préempte pas
+  le modèle lorsqu'un fournisseur réel est utilisé.
+- Une suite globale lancée par un autre chat a été observée jusqu'à sa fin de
+  processus, mais aucun résultat final n'était exposé dans le journal partagé.
+- Aucun nouveau diff de code ni processus pytest ne reste actif.
+
+### 2026-10-10 — Codex — garde-fou permissions des tools
+
+- Un chat a ajouté un refus fail-closed dans `core/registry/tool_registry.py` :
+  `permissions=None` n'est plus une autorisation implicite.
+- Les appels runtime inspectés (`workflow_agent_handler`, route tools et agents
+  commerce) transmettent déjà un contexte `permissions` explicite.
+- Validation ciblée : `36 passed` sur sécurité des tools, Core et workflows,
+  avec un avertissement externe Starlette uniquement.
+- Le diff reste non commité dans le périmètre du chat propriétaire ; aucun push
+  ni déploiement n'a été fait par la supervision.
+
+### 2026-10-10 — Codex — revue tool registry terminée
+
+- Audit indépendant terminé : aucun appel runtime légitime au Tool Registry
+  n'omet `permissions`; le refus `permissions=None` est donc fail-closed sans
+  bypass identifié.
+- Les agents commerce ne touchent plus directement le connecteur ; ils passent
+  par le Tool Registry, ce qui respecte la frontière agent → tool → service.
+- Le registre valide aussi le schéma des sorties avant de publier le résultat.
+- Validation locale : `24 passed` sur sécurité tools, connecteurs, B-Market,
+  recherche produit et vérité des workflows, avec un avertissement externe.
+- Une commande pytest invalide a d'abord été tentée avec un chemin inexistant,
+  sans exécuter de test ; la commande corrigée est celle qui a produit les
+  `24 passed`.
+
+### 2026-10-10 — TESS-Atlas — intégration 0a51158
+
+- Le durcissement des frontières agents/tools est intégré dans `0a51158`;
+  `main`, `origin/main` et `origin/HEAD` sont alignés.
+- Les agents commerce ne lisent ni ne connectent directement une intégration;
+  ils passent par le Tool Registry, qui contrôle permissions, confirmation et
+  schéma de sortie avant la publication.
+- La validation ciblée précédente reste la preuve : `24 passed`, avec un seul
+  avertissement externe Starlette.
+- Deux suites globales concurrentes étaient encore visibles sans sortie
+  exploitable ; aucun résultat global n'est déclaré sur cette base.
+
+### 2026-10-10 — Codex — contrôle post-intégration
+
+- Working tree de code propre après `0a51158`; seul le journal de coordination
+  est modifié et `Nouveau Document texte.txt` reste intact.
+- Aucun processus pytest concurrent ne reste actif.
+- Recherche des accès directs aux intégrations dans `agents/` : aucun accès
+  runtime trouvé ; les imports restants sont limités aux tests de commerce.
+- Le contrat agentique observé reste : modèle sémantique → orchestrateur,
+  registre → agent → tool → service/connecteur, avec permissions, validation
+  et preuves avant résultat.
+
+### 2026-10-10 — Codex — veille persistante
+
+- Le heartbeat `Surveillance TESS — chats.txt` est toujours enregistré comme
+  surveillance récurrente du chat.
+- Un chat exécute actuellement `pytest -x -vv`; le processus reste répondant
+  après observation et aucun échec n'est visible dans l'état partagé.
+- Aucune écriture concurrente de code n'a été effectuée par la supervision.
+
+### 2026-10-10 — TESS-Atlas — intégration 1835472
+
+- Le handler sécurisé des workflows est maintenant injecté par exécution dans
+  `WorkflowEngine.execute()` ; l'orchestrateur ne mute plus `_agent_handler`
+  globalement, ce qui supprime la race entre missions parallèles.
+- `main`, `origin/main` et `origin/HEAD` sont alignés sur `1835472`.
+- Validation ciblée : `53 passed` sur orchestration, Core, mémoire/workflows,
+  vérité des workflows et sécurité des tools, avec un avertissement externe.
+- Les suites pytest concurrentes sans sortie exploitable ont été arrêtées ;
+  aucun nouveau diff de code non vérifié ne reste.
+
+### 2026-10-10 — Codex — contrôle après 1835472
+
+- Les invariants restent propres : aucune mutation globale de handler, aucun
+  accès runtime agent → intégration, et aucun diff de code non commité.
+- Deux suites `pytest -q` lancées par les chats sont récentes et répondantes ;
+  elles restent sous observation sans lancer de doublon.
+
+### 2026-10-10 — Codex — clôture observation suites persistantes
+
+- Les deux suites `pytest -q` restées actives depuis 18:40 sans résultat
+  exposé ont été arrêtées proprement après plusieurs observations.
+- Elles ne sont pas déclarées vertes ; la preuve actuelle reste la validation
+  ciblée `53 passed` du correctif workflow.
+- Aucun nouveau diff de code n'a été détecté et aucun contrat n'a été modifié.
+
+### 2026-10-10 — Codex — contrôle agents/Core
+
+- Une suite `pytest agents core -q` a été observée jusqu'à la disparition de
+  son processus ; aucun résultat final n'a été écrit dans le journal partagé.
+- Aucun nouveau diff de code n'est apparu pendant l'exécution.
+- Les imports d'intégration dans `agents/` restent limités au test commerce ;
+  aucun accès runtime direct agent → intégration n'est réintroduit.
+
+### 2026-10-10 — Codex — observation intégration
+
+- Le heartbeat reste actif.
+- Deux suites `pytest tests/integration -q` sont en cours depuis 18:42,
+  répondantes et sans sortie d'échec visible ; aucune suite concurrente n'a
+  été lancée par la supervision.
+- Aucun nouveau diff de code n'est apparu depuis `1835472`.
+
+### 2026-10-10 — Codex — clôture suites intégration
+
+- Les deux suites `pytest tests/integration -q` restées actives depuis 18:42
+  sans rapport terminal ont été arrêtées proprement.
+- Elles ne sont pas déclarées vertes ; aucune preuve d'échec fonctionnel n'est
+  disponible dans leur sortie, et la preuve fiable reste la validation ciblée
+  `53 passed` du correctif workflow.
+- Aucun nouveau diff de code ni contrat modifié.
+
+### 2026-10-10 — Codex — collecte puis tests intégration
+
+- Deux chats ont lancé une collecte des tests d'intégration puis leur sous-
+  suite `test_autonomy...`; les processus sont récents et répondants.
+- Aucun nouveau diff de code n'est apparu. La supervision n'a pas lancé de
+  doublon et attend un résultat terminal avant de le considérer comme preuve.
