@@ -270,26 +270,30 @@ class DialogueLLMAgent:
         if not isinstance(outcome, dict):
             outcome = {}
 
-        # Une question sur l'identité ou les capacités ne doit jamais être
-        # abandonnée à une réponse générique du provider. Le modèle reste le
-        # formulateur principal, mais ce court chemin de secours est composé
-        # uniquement à partir des preuves RAG et du catalogue runtime déjà
-        # validés par l'orchestrateur. Il est donc indépendant de la qualité
-        # du petit modèle local ou d'une sortie cloud trop vague.
-        grounded_capability_answer = None
-        if context.get("dialogue_state") not in {"safety_intake", "alert_intake"}:
+        # Le modèle formule les réponses d'identité et de connaissance à
+        # partir des preuves RAG. Le filet déterministe reste réservé aux
+        # questions de capacité, afin qu'un provider qui renvoie une formule
+        # générique ne puisse pas inventer ou masquer l'état runtime vérifié.
+        if (
+            context.get("dialogue_state") not in {"safety_intake", "alert_intake"}
+            and (
+                outcome.get("capability_question")
+                or outcome.get("information_need") == "capability"
+            )
+        ):
             grounded_capability_answer = self._grounded_capability_answer(
                 text=text,
                 outcome=outcome,
                 capabilities=capabilities or {},
             )
-        if grounded_capability_answer:
-            return DialogueDecision(
-                kind="ANSWER",
-                intent="capability_question",
-                needs_clarification=False,
-                answer=grounded_capability_answer,
-            )
+            if grounded_capability_answer:
+                return DialogueDecision(
+                    kind="ANSWER",
+                    intent="capability_question",
+                    needs_clarification=False,
+                    answer=grounded_capability_answer,
+                )
+
         safety_intake = context.get("dialogue_state") in {"safety_intake", "alert_intake"}
         safety_outcome_for_route = outcome if isinstance(outcome, dict) else {}
         safety_case_for_route = (
