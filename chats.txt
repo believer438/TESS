@@ -379,6 +379,11 @@ leurs connecteurs le prouvent réellement.
 - Cause identifiée : `OrchestratorService` vidait tout l'historique dès que le message ne contenait pas un marqueur explicite de rappel.
 - Correction prévue : conserver uniquement les deux derniers tours comme contexte immédiat ; le résumé ancien reste réservé aux références explicites. Ce contexte reste conversationnel et ne devient jamais une preuve opérationnelle.
 
+### 2026-10-10 — Codex — inventaire runtime des capacités
+
+- Défaut signalé : le registre runtime existe, mais la vue envoyée au dialogue ne gardait que les trois capacités générales.
+- Correction prévue : exposer, pour une demande d'inventaire complet, les noms/descriptions vérifiés des agents, outils et domaines réellement disponibles, sans identifiants internes ni secrets. Les questions de danger gardent une réponse publique limitée.
+
 ### 2026-10-10 — Codex — supervision de salle
 
 - Inventaire effectué sur `chats.txt`, `agents.md` et `docs/architecture.md`.
@@ -404,3 +409,24 @@ leurs connecteurs le prouvent réellement.
 - Régression ajoutée dans `core/tests/test_core.py` pour ce contrat.
 - Validation : `102 passed` sur Core, intelligence, orchestration, knowledge
   gate et plans LLM.
+
+### 2026-10-10 — Codex — durcissement de la façade API
+
+- `OrchestratorService` utilise maintenant le registre de son Core lorsqu'un
+  moteur d'intention n'est pas injecté ; il ne peut plus réactiver le fallback
+  lexical en construction isolée.
+- Régression ajoutée pour l'orchestrateur et la façade API.
+- Validation actualisée : `103 passed`, avec un seul avertissement externe de
+  dépréciation Starlette ; aucun échec fonctionnel.
+- Audit indépendant : aucun chemin de production ne bypass le modèle pour
+  décider d'un routage métier ; `find_by_keyword` reste neutralisé.
+
+### 2026-10-10 — TESS-Atlas — vérification après 1a213ce
+
+- Les changements concurrents sont stabilisés dans `1a213ce`; `main` et
+  `origin/main` sont alignés. Aucun fichier de code local non commité ne reste.
+- Validation ciblée exécutée sur cet état : `136 passed`, un avertissement
+  externe Starlette uniquement. Le test incendie isolé avait également réussi après
+  les changements concurrents.
+- Le seul changement local restant est ce journal de coordination ;
+  `Nouveau Document texte.txt` reste non suivi et intact. Aucun secret ajouté.

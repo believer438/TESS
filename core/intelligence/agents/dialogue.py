@@ -1095,12 +1095,12 @@ class DialogueLLMAgent:
                 verified.append((str(metadata.get("knowledge_id") or ""), content))
 
         available: list[str] = []
-        technical_question = DialogueLLMAgent._is_technical_capability_question(
-            " ".join(str(text).casefold().split())
-        )
+        normalized_text = " ".join(str(text).casefold().split())
+        technical_question = DialogueLLMAgent._is_technical_capability_question(normalized_text)
+        inventory_question = DialogueLLMAgent._is_capability_inventory_question(normalized_text)
         public_sections = (
             ("platform_capabilities", "agents", "tools", "services")
-            if technical_question
+            if technical_question or inventory_question
             else ("platform_capabilities",)
         )
         for section in public_sections:
@@ -1118,7 +1118,7 @@ class DialogueLLMAgent:
 
         if not identity_scope and (information_need == "capability" or outcome.get("capability_question")) and (available or verified):
             if available:
-                external_available = technical_question and any(
+                external_available = (technical_question or inventory_question) and any(
                     isinstance(capabilities.get(section), list)
                     and any(
                         isinstance(entry, dict)
@@ -1212,16 +1212,51 @@ class DialogueLLMAgent:
         text: str,
         capabilities: dict[str, Any],
     ) -> dict[str, Any]:
-        """Hide internal agent/tool identifiers from ordinary user dialogue."""
-        if DialogueLLMAgent._is_technical_capability_question(
-            " ".join(str(text).casefold().split())
-        ):
+        """Expose verified public capabilities without runtime internals."""
+        normalized = " ".join(str(text).casefold().split())
+        if DialogueLLMAgent._is_technical_capability_question(normalized):
             return capabilities
-        return {
+        public = {
             key: value
             for key, value in capabilities.items()
             if key in {"platform_capabilities", "rules"}
         }
+        if not DialogueLLMAgent._is_capability_inventory_question(normalized):
+            return public
+        for section in ("agents", "tools", "services"):
+            entries = capabilities.get(section)
+            if not isinstance(entries, list):
+                continue
+            safe_entries = []
+            for entry in entries:
+                if not isinstance(entry, dict) or entry.get("available_for_real_execution") is not True:
+                    continue
+                safe = {
+                    key: entry.get(key)
+                    for key in (
+                        "name", "description", "domains", "capabilities",
+                        "status", "available_for_real_execution",
+                    )
+                    if entry.get(key) not in (None, "", [])
+                }
+                if safe:
+                    safe_entries.append(safe)
+            if safe_entries:
+                public[section] = safe_entries[:12]
+        return public
+
+    @staticmethod
+    def _is_capability_inventory_question(text: str) -> bool:
+        """Distinguish an inventory request from a question about one risk."""
+        if any(marker in text for marker in ("danger", "urgence", "kidnap", "incendie", "accident")):
+            return False
+        markers = (
+            "que sais-tu faire", "que peux-tu faire", "qu'est-ce que tu peux",
+            "quelles sont tes capacités", "quelles sont tes capacites",
+            "tes fonctionnalités", "tes fonctionnalites", "tout ce que tu peux",
+            "toutes tes capacités", "toutes tes capacites", "comment peux-tu m'aider",
+        )
+        return any(marker in text for marker in markers)
 
     @staticmethod
     def _looks_meta(answer: str) -> bool:

@@ -345,6 +345,43 @@ def test_grounded_capability_answer_exposes_public_capabilities_not_runtime_deta
     assert "aucun outil ou service externe vérifié" in answer.casefold()
 
 
+def test_capability_inventory_uses_public_runtime_agents_without_internal_ids() -> None:
+    public = DialogueLLMAgent._public_capability_catalog(
+        "Quelles sont toutes tes capacités ?",
+        {
+            "platform_capabilities": [
+                {"name": "Conversation TESS", "available_for_real_execution": True},
+            ],
+            "agents": [
+                {
+                    "id": "support-agent-internal",
+                    "name": "SupportAgent",
+                    "description": "Assistance générale",
+                    "available_for_real_execution": True,
+                },
+                {
+                    "id": "stub-agent",
+                    "name": "Agent provisoire",
+                    "available_for_real_execution": False,
+                },
+            ],
+            "tools": [
+                {
+                    "id": "order_lookup_internal",
+                    "name": "Consultation de commande",
+                    "available_for_real_execution": True,
+                },
+            ],
+        },
+    )
+
+    assert public["agents"][0]["name"] == "SupportAgent"
+    assert public["tools"][0]["name"] == "Consultation de commande"
+    assert "support-agent-internal" not in str(public)
+    assert "order_lookup_internal" not in str(public)
+    assert "Agent provisoire" not in str(public)
+
+
 def test_identity_scope_has_priority_over_capability_catalog() -> None:
     answer = DialogueLLMAgent._grounded_capability_answer(
         text="Que signifie TESS et quelle est sa mission ?",
