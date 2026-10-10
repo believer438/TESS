@@ -74,6 +74,10 @@ def _public_relevant_memory(value: object) -> list[dict[str, object]]:
 def _sanitize_guest_data(value: dict[str, object]) -> dict[str, object]:
     """Remove provider and routing internals from the guest response payload."""
     data = dict(value)
+    # The full catalog is an internal orchestration input. The public reply
+    # already contains the allowed human-readable capability summary.
+    for key in ("capabilities", "capability_resolution", "ecosystem_resolution"):
+        data.pop(key, None)
     for key in ("intelligence", "llm_budget", "routing"):
         section = data.get(key)
         if isinstance(section, dict):

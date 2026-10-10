@@ -75,3 +75,18 @@ def test_guest_data_removes_provider_and_model_details() -> None:
     assert "qwen" not in serialized
     assert sanitized["llm_budget"] == {"model_calls": 2}
     assert sanitized["self_knowledge"]["AVAILABLE_NOW"] == {"capability_count": 3}
+
+
+def test_guest_data_removes_internal_capability_catalog() -> None:
+    sanitized = _sanitize_guest_data({
+        "capabilities": {
+            "agents": [{"id": "support-agent", "name": "SupportAgent"}],
+            "tools": [{"id": "internal.lookup"}],
+        },
+        "capability_resolution": {"capability_id": "support-agent"},
+        "reply": "Je peux aider avec les capacités publiques vérifiées.",
+    })
+
+    assert "capabilities" not in sanitized
+    assert "capability_resolution" not in sanitized
+    assert sanitized["reply"].startswith("Je peux aider")
