@@ -177,6 +177,19 @@ class CatalogCaptureLLM:
         )
 
 
+class UnavailableCloudModel:
+    provider_name = "llm-gateway"
+    primary_provider_name = "groq"
+
+    async def complete(self, messages, **kwargs):
+        return LLMResponse(
+            content="",
+            model="unavailable",
+            provider="unavailable",
+            fallback=True,
+        )
+
+
 @pytest.mark.asyncio
 async def test_dialogue_model_can_never_authorize_execution() -> None:
     decision = await DialogueLLMAgent(StructuredLLM()).decide(
@@ -237,6 +250,30 @@ async def test_capability_question_is_formulated_by_the_model() -> None:
     assert decision is not None
     assert decision.answer == "Je peux répondre à tes questions et utiliser les capacités vérifiées."
     assert model.messages
+
+
+@pytest.mark.asyncio
+async def test_capability_question_uses_verified_fallback_when_model_is_unavailable() -> None:
+    decision = await DialogueLLMAgent(UnavailableCloudModel()).decide(
+        "Et en quoi tu peux m'aider ?",
+        context={
+            "outcome": {
+                "capability_question": True,
+                "information_need": "capability",
+            }
+        },
+        capabilities={
+            "platform_capabilities": [
+                {"name": "Conversation TESS", "available_for_real_execution": True},
+                {"name": "Recherche de connaissances", "available_for_real_execution": True},
+            ]
+        },
+    )
+
+    assert decision is not None
+    assert decision.intent == "capability_question"
+    assert "Conversation TESS" in decision.answer
+    assert "Recherche de connaissances" in decision.answer
 
 
 def test_public_capability_evidence_hides_internal_runtime_for_safety_question() -> None:

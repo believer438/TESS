@@ -484,6 +484,18 @@ class DialogueLLMAgent:
                     )
             except Exception as exc:
                 logger.warning("Inventaire des capacités indisponible: %s", exc)
+            grounded = self._grounded_capability_answer(
+                text=text,
+                outcome=outcome,
+                capabilities=capabilities or {},
+            )
+            if grounded:
+                return DialogueDecision(
+                    kind="ANSWER",
+                    intent="capability_question",
+                    needs_clarification=False,
+                    answer=grounded,
+                )
             return None
         knowledge_dialogue = bool(
             not local_dialogue
@@ -592,6 +604,20 @@ class DialogueLLMAgent:
                     )
             except Exception as exc:
                 logger.warning("Formulation des connaissances indisponible: %s", exc)
+            grounded = self._grounded_capability_answer(
+                text=text,
+                outcome=outcome,
+                # Architecture and identity answers must not be expanded with
+                # the runtime catalogue when the formulation provider is down.
+                capabilities={},
+            )
+            if grounded:
+                return DialogueDecision(
+                    kind="ANSWER",
+                    intent="knowledge_answer",
+                    needs_clarification=False,
+                    answer=grounded,
+                )
             return None
         if direct_cloud_dialogue:
             recent = []
