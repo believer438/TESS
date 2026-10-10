@@ -883,7 +883,12 @@ class OrchestratorService:
                     {
                         "id": "case_tracking",
                         "name": "Dossiers de suivi",
-                        "description": "Créer et conserver un dossier de suivi vérifié dans CaseService.",
+                        "description": (
+                            "Créer et retrouver un dossier lié à un problème ou une demande. "
+                            "Conserver les faits recueillis, les informations manquantes, le statut "
+                            "et l'historique, sous le compte de l'utilisateur. La création du dossier "
+                            "ne le transmet pas automatiquement à un service externe."
+                        ),
                         "status": "ONLINE",
                         "available_for_real_execution": True,
                     },

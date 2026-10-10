@@ -69,7 +69,10 @@ choisit pas une capacité absente du catalogue et n'exécute jamais directement
 un tool. Le catalogue transmis au LLM est filtré par domaine et limité aux
 champs nécessaires à la requête. Une question sur une capacité précise est
 formulée à partir de cette capacité; le repli qui énumère les capacités n'est
-utilisé que pour une demande explicite d'inventaire.
+utilisé que pour une demande explicite d'inventaire. Le dialogue local conserve
+les descriptions compactes des capacités plateforme même si le classifieur ne
+marque pas explicitement une relance comme question de capacité; les registres
+d'agents et d'outils spécialisés restent transmis à la demande.
 
 ## Suivis événementiels
 

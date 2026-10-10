@@ -771,6 +771,28 @@ class TestIntentClassifierLLM:
         assert result.metadata["capability_question"] is True
 
     @pytest.mark.asyncio
+    async def test_natural_capability_inventory_question_activates_runtime_catalog(self) -> None:
+        result = await IntentClassifierLLM(llm=HeuristicLLMProvider()).classify(
+            "Bon, il y a quelque chose en particulier que vous pouvez faire ?"
+        )
+
+        assert result.intent_type == "general_query"
+        assert result.action_requested is False
+        assert result.metadata["capability_question"] is True
+        assert result.metadata["informational_request"] is True
+
+    @pytest.mark.asyncio
+    async def test_capability_inventory_question_without_question_mark_is_recognized(self) -> None:
+        result = await IntentClassifierLLM(llm=HeuristicLLMProvider()).classify(
+            "bon et il y a quelque chose en particulier dont vous pouvez faire"
+        )
+
+        assert result.intent_type == "general_query"
+        assert result.action_requested is False
+        assert result.metadata["capability_question"] is True
+        assert result.metadata["informational_request"] is True
+
+    @pytest.mark.asyncio
     async def test_identity_mission_question_uses_canonical_knowledge_scope(self) -> None:
         result = await IntentClassifierLLM(llm=HeuristicLLMProvider()).classify(
             "Que signifie TESS et quelle est sa mission ?"

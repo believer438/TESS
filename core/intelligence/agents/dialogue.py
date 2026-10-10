@@ -128,9 +128,15 @@ de documenter. Pour une question ordinaire, réponds naturellement.
 Évite les formules répétitives comme « Je comprends que… » ou « C’est une
 situation stressante ». Ne reformule pas tout le récit : va directement à la
 question utile et adapte la phrase au dernier élément communiqué.
-Si le contexte indique capability_question, décris uniquement les agents et
-outils présents dans capabilities ; ne remplace pas cet inventaire par une
-promesse générique et n'invente aucune capacité.
+Pour une question sur TESS ou sur une fonction mentionnée dans l'échange,
+réponds à la question précise à partir de la capacité correspondante dans
+capabilities, même si un indicateur de classification est absent. Explique
+son utilité concrète si l'utilisateur demande comment elle l'aide; ne récite
+un inventaire que s'il le demande. Le catalogue décrit ce qui est réellement
+exposé par le runtime : n'invente pas d'agent, d'outil, d'envoi ou de résultat.
+Une question de capacité n'est pas une demande d'exécution. Si l'information
+disponible ne suffit pas, dis exactement ce qui n'est pas vérifié et demande
+la précision utile.
 """
 
 _CAPABILITY_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS et tu réponds à une question
@@ -146,6 +152,13 @@ mentionne pas les identifiants internes sauf si la personne demande les détails
 techniques. N'invente aucune capacité et ne prétends avoir exécuté une action.
 Ne réponds pas par une formule générique si le catalogue contient des
 capacités précises. Si un élément n'est pas vérifié, dis-le.
+Pour une question sur une capacité précise, réponds à son « comment » ou
+« pourquoi » à partir de l'entrée correspondante du catalogue : explique
+concrètement ce que cette fonction conserve ou permet, sans réciter tout
+l'inventaire. Une question sur la capacité ne demande pas de lancer l'action.
+Si la description ne suffit pas pour répondre à un détail, indique cette
+limite et pose une seule question utile; ne demande pas à l'utilisateur de
+reformuler une question déjà compréhensible.
 Ne recopie pas les passages RAG tels quels et ne termine jamais la réponse
 par « ... » ou « … ». Reformule les faits utiles pour la question précise.
 Pour une question non technique sur l'aide ou le danger, ne récite jamais le
@@ -727,8 +740,10 @@ class DialogueLLMAgent:
                     # omis pour une conversation ordinaire afin de ne pas
                     # faire lire des centaines de tokens au petit modèle.
                     "capabilities": (
-                        self._compact_local_capabilities(capabilities or {})
-                        if needs_capability_context else {}
+                        self._compact_local_capabilities(
+                            capabilities or {},
+                            include_specialized=needs_capability_context,
+                        )
                     ),
                 },
                 ensure_ascii=False,
@@ -1100,16 +1115,8 @@ class DialogueLLMAgent:
         identity_scope = str(outcome.get("information_scope") or "").casefold() == "identity"
         normalized_text = " ".join(str(text).casefold().split())
         inventory_question = DialogueLLMAgent._is_capability_inventory_question(normalized_text)
-        safety_question = any(
-            marker in normalized_text
-            for marker in ("danger", "urgence", "kidnap", "incendie", "accident")
-        )
-        if (
-            not identity_scope
-            and (outcome.get("capability_question") or information_need == "capability")
-            and not inventory_question
-            and not safety_question
-        ):
+        capability_query = information_need == "capability" or outcome.get("capability_question")
+        if capability_query and not identity_scope and not inventory_question:
             return None
 
         evidence = outcome.get("relevant_memory")
@@ -1145,13 +1152,20 @@ class DialogueLLMAgent:
                 if label and label not in available:
                     available.append(label)
 
-        capability_query = information_need == "capability" or outcome.get("capability_question")
-        if capability_query and not identity_scope and not inventory_question:
-            return None
-
         if not identity_scope and capability_query and (available or verified):
             if available:
-                external_available = (technical_question or inventory_question) and any(
+                available_entries = [
+                    entry
+                    for section in public_sections
+                    for entry in (
+                        capabilities.get(section)
+                        if isinstance(capabilities.get(section), list)
+                        else []
+                    )
+                    if isinstance(entry, dict)
+                    and entry.get("available_for_real_execution") is True
+                ]
+                external_available = any(
                     isinstance(capabilities.get(section), list)
                     and any(
                         isinstance(entry, dict)
@@ -1160,10 +1174,43 @@ class DialogueLLMAgent:
                     )
                     for section in ("tools", "services")
                 )
-                suffix = ""
-                if not external_available:
-                    suffix = " Aucun outil ou service externe vérifié n'est listé pour ce besoin."
-                return "Je suis TESS. Je peux actuellement : " + "; ".join(available[:5]) + "." + suffix
+                if inventory_question:
+                    response_parts = []
+                    platform_entries = capabilities.get("platform_capabilities", [])
+                    if isinstance(platform_entries, list):
+                        for entry in platform_entries:
+                            if not isinstance(entry, dict) or entry.get("available_for_real_execution") is not True:
+                                continue
+                            capability_id = str(entry.get("id") or "")
+                            if capability_id == "conversation":
+                                response_parts.append("répondre à tes questions et dialoguer naturellement")
+                            elif capability_id == "knowledge_retrieval":
+                                response_parts.append("rechercher des connaissances vérifiées quand le contexte le demande")
+                            elif capability_id == "case_tracking":
+                                response_parts.append(
+                                    "créer ou retrouver un dossier de suivi qui conserve les faits, "
+                                    "les informations manquantes, le statut et l'historique"
+                                )
+                    specialized = [
+                        str(entry.get("name") or "").strip()
+                        for entry in available_entries
+                        if entry.get("name")
+                        and entry.get("id") not in {
+                            "conversation", "knowledge_retrieval", "case_tracking",
+                        }
+                    ]
+                    if specialized:
+                        response_parts.extend(specialized[:3])
+                    if not response_parts:
+                        response_parts = available[:4]
+                    answer = "Je peux " + ", ".join(response_parts) + "."
+                    if not external_available:
+                        answer += (
+                            " Je ne peux pas annoncer d'appel, d'alerte ou de transmission "
+                            "à un service externe : aucun canal correspondant n'est vérifié ici."
+                        )
+                    return answer
+                return "Je suis TESS. Je peux actuellement : " + "; ".join(available[:5]) + "."
             return "Je suis TESS. Je ne peux confirmer aucune capacité opérationnelle supplémentaire dans le runtime actuel."
 
         if verified:
@@ -1296,6 +1343,7 @@ class DialogueLLMAgent:
             "toutes tes capacités", "toutes tes capacites", "comment peux-tu m'aider",
             "en quoi tu peux m'aider", "en quoi peux-tu m'aider",
             "tu sais faire quoi", "tu peux faire quoi",
+            "quelque chose en particulier", "y a-t-il quelque chose",
             "quels outils", "quels agents", "quels services",
             "tes agents", "tes outils", "tes services", "agents disponibles",
             "outils disponibles", "services disponibles", "inventaire complet",
@@ -1569,24 +1617,45 @@ class DialogueLLMAgent:
         return bool(re.search(r"\b(?:11|17|18|112|911|999)\b", answer))
 
     @staticmethod
-    def _compact_local_capabilities(capabilities: dict[str, Any]) -> dict[str, Any]:
+    def _compact_local_capabilities(
+        capabilities: dict[str, Any],
+        *,
+        include_specialized: bool = True,
+    ) -> dict[str, Any]:
         """Pass only decision-relevant catalog fields to the small local model."""
         if not isinstance(capabilities, dict):
             return {}
         compact: dict[str, Any] = {}
-        for section in ("agents", "tools", "workflows"):
+        sections = ("platform_capabilities",)
+        if include_specialized:
+            sections += ("agents", "tools", "services", "workflows")
+        for section in sections:
             items = capabilities.get(section)
             if not isinstance(items, list):
                 continue
-            compact[section] = [
-                {
-                    key: str(item.get(key))[:100]
-                    for key in ("id", "name", "domain", "supported_domains")
-                    if item.get(key) not in (None, "", [])
-                }
-                for item in items[:4]
-                if isinstance(item, dict)
-            ]
+            safe_items = []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("available_for_real_execution") is not True:
+                    continue
+                safe: dict[str, Any] = {}
+                for key in ("name", "description", "domain", "domains", "status"):
+                    value = item.get(key)
+                    if value in (None, "", []):
+                        continue
+                    safe[key] = (
+                        [str(entry)[:80] for entry in value[:4]]
+                        if isinstance(value, list)
+                        else str(value)[:240]
+                    )
+                safe["available_for_real_execution"] = True
+                if safe:
+                    safe_items.append(safe)
+                if len(safe_items) == (8 if section == "platform_capabilities" else 4):
+                    break
+            if safe_items:
+                compact[section] = safe_items
         return compact
 
 
