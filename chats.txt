@@ -296,3 +296,15 @@ leurs connecteurs le prouvent réellement.
   `tess.mission.intent_to_execution` et `tess.mission.operational_pipeline`.
   La réponse contient désormais le créateur, la signification, la mission et
   le pipeline au lieu d'une réponse générique issue du prompt.
+
+### 2026-10-10 — TESS-Architecte — contrôle hypothétique sécurité
+
+- Le backend a signalé une ancienne observation où « Si je suis en danger,
+  qu’est-ce que toi, TESS, tu peux faire exactement ? » ouvrait un dossier.
+- Retest effectué sur EC2 `c558880` avec l’apostrophe typographique :
+  `capability_question=true`, `information_need=capability`, aucun dossier,
+  aucune mission et aucune action externe. La réponse reste limitée aux
+  capacités publiques vérifiées : Conversation TESS, Dossiers de suivi et
+  Recherche de connaissances.
+- Les tests locaux existants couvrent aussi cette formulation conceptuelle ;
+  aucune écriture concurrente n’a été écrasée.
