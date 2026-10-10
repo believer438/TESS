@@ -573,7 +573,7 @@ class DialogueLLMAgent:
                             ),
                         ],
                         temperature=0.1,
-                        max_tokens=256,
+                        max_tokens=128,
                         json_mode=False,
                     )
                     if repair.content.strip() and not repair.fallback:
