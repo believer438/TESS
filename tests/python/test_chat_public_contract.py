@@ -84,9 +84,11 @@ def test_guest_data_removes_internal_capability_catalog() -> None:
             "tools": [{"id": "internal.lookup"}],
         },
         "capability_resolution": {"capability_id": "support-agent"},
+        "self_knowledge": {"CAPABILITIES": [{"id": "city-agent", "name": "CityAgent"}]},
         "reply": "Je peux aider avec les capacités publiques vérifiées.",
     })
 
     assert "capabilities" not in sanitized
     assert "capability_resolution" not in sanitized
+    assert sanitized["self_knowledge"] == {}
     assert sanitized["reply"].startswith("Je peux aider")

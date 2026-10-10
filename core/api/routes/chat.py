@@ -94,6 +94,7 @@ def _sanitize_guest_data(value: dict[str, object]) -> dict[str, object]:
             for internal_key in ("llm_provider", "llm_model"):
                 available.pop(internal_key, None)
             self_knowledge["AVAILABLE_NOW"] = available
+        self_knowledge.pop("CAPABILITIES", None)
         data["self_knowledge"] = self_knowledge
     return data
 
