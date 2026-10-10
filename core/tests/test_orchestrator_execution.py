@@ -103,6 +103,9 @@ def test_memory_retrieval_skips_greetings_but_keeps_safety_context():
     assert TessOrchestrator._should_retrieve_memory(
         "je veux retrouver les informations de mon dossier"
     ) is True
+    assert TessOrchestrator._should_retrieve_memory(
+        "TESS, donne-moi plus de détails sur toi"
+    ) is True
 
 
 @pytest.mark.asyncio

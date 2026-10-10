@@ -262,3 +262,21 @@ leurs connecteurs le prouvent réellement.
 - Contrôle production danger final : `PUBLIC_RUNTIME_LEAK=NO`; réponse limitée
   à Conversation TESS, Dossiers de suivi et Recherche de connaissances, sans
   provider, modèle, PgVector, agent, outil ou fiche runtime.
+### 2026-10-10 — TESS-Architecte — correction recherche avant réponse
+
+- Défaut reproduit conceptuellement dans la conversation utilisateur : le
+  chemin `direct_cloud_dialogue` pouvait répondre depuis le prompt même après
+  qu'une question détaillée avait demandé une recherche.
+- Correction locale : les formulations détaillées sur TESS (`plus de détails
+  sur toi`, `en détail`, `à propos de toi`, etc.) déclenchent le knowledge gate
+  et la récupération avant la réponse. Les preuves d'identité canonique sont
+  reconnues comme pertinentes ; la réponse ne doit plus être une formule
+  générique sans passage par le RAG.
+- Tests ciblés : `19 passed` (`test_knowledge_gate`,
+  `test_orchestrator_execution`, `test_runtime_knowledge`).
+- Fichiers modifiés : `core/knowledge/gate.py`,
+  `core/orchestrator/orchestrator.py`, tests associés.
+- À vérifier par le chat déploiement : test API réel avec « Salut TESS, tu peux
+  me donner plus de détails sur toi ? », puis « Quelle est ta mission ? » et
+  contrôler que la réponse contient les faits canoniques, pas seulement le
+  prompt. Ne pas exposer de secrets dans le journal.
