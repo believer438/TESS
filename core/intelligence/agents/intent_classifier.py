@@ -394,6 +394,16 @@ class IntentClassifierLLM:
             if structured_result is not None
             else decision_baseline
         )
+        # Le LLM reste l'autorité sémantique pour les formulations nouvelles.
+        # Le filet lexical couvre les tournures connues, mais une formulation
+        # comme « en quoi peux-tu m'aider ? » doit aussi ouvrir le chemin du
+        # catalogue dès que le classifieur a explicitement choisi capability.
+        if (
+            model_backed
+            and not merged.action_requested
+            and str(merged.metadata.get("information_need") or "none").casefold() == "capability"
+        ):
+            capability_question = True
         if (
             model_backed
             and merged.intent_type == "general_query"
@@ -1005,6 +1015,7 @@ class IntentClassifierLLM:
             r"quel est ton nom",
             r"qui t['’]a (?:créé|cree|conçu|concu)",
             r"comment (?:tu )?fonctionnes",
+            r"tu peux (?:donc )?rien faire",
             r"explique(?:[- ]moi)? qui tu es",
             r"décris[- ]toi",
             r"decris[- ]toi",

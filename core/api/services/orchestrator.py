@@ -1637,18 +1637,15 @@ class OrchestratorService:
 
     @staticmethod
     def _case_confirmation_reply(case: CaseRecord, answer: str) -> str:
-        """Expose the durable case reference without claiming external delivery."""
-        case_id = case.case_id
-        prefix = (
-            f"Dossier {case_id} enregistré dans TESS. "
-            "Il reste disponible pour être complété ; rien n’a été envoyé à un service externe."
-        )
-        # Pour un danger, l'aide conversationnelle passe avant l'information
-        # administrative. Le dossier est un suivi en arrière-plan, jamais la
-        # première consigne imposée à la personne.
-        if case.domain in {"safety", "emergency"} or case.document_type == "security_report":
-            return f"{answer.strip()} {prefix}".strip()
-        return f"{prefix} {answer.strip()}".strip()
+        """Keep case persistence out of the natural user-facing sentence.
+
+        The durable case and its identifier remain available in the structured
+        response data and dedicated case endpoints. Appending an administrative
+        confirmation to every safety answer interrupted the dialogue and made
+        TESS sound like a form instead of an attentive assistant.
+        """
+        del case  # The structured response already carries the persisted case.
+        return answer.strip()
 
     @staticmethod
     def _initial_safety_guidance(answer: str) -> str:

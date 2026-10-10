@@ -742,6 +742,35 @@ class TestIntentClassifierLLM:
         assert result.metadata["information_query"] == "qu'est-ce que tu peux faire concrètement ?"
 
     @pytest.mark.asyncio
+    async def test_semantic_capability_need_activates_runtime_catalog_path(self) -> None:
+        class SemanticCapabilityLLM:
+            provider_name = "groq"
+            primary_provider_name = "groq"
+
+            async def complete_json(self, messages, **kwargs):
+                return LLMResponse(
+                    content="{}",
+                    model="test-model",
+                    provider="groq",
+                    structured={
+                        "intent_type": "general_query",
+                        "domain": "general",
+                        "risk_level": "LOW",
+                        "action_requested": False,
+                        "information_need": "capability",
+                        "information_query": "capacités disponibles de TESS",
+                        "conversation_answer": None,
+                    },
+                )
+
+        result = await IntentClassifierLLM(llm=SemanticCapabilityLLM()).classify(
+            "En quoi peux-tu m'aider aujourd'hui ?"
+        )
+
+        assert result.metadata["information_need"] == "capability"
+        assert result.metadata["capability_question"] is True
+
+    @pytest.mark.asyncio
     async def test_identity_mission_question_uses_canonical_knowledge_scope(self) -> None:
         result = await IntentClassifierLLM(llm=HeuristicLLMProvider()).classify(
             "Que signifie TESS et quelle est sa mission ?"
