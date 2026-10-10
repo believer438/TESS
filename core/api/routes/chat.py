@@ -287,6 +287,15 @@ async def _process_message(
     # never serialize runtime internals through the public chat contract.
     if "relevant_memory" in result.data:
         result.data["relevant_memory"] = _public_relevant_memory(result.data["relevant_memory"])
+    # Les callbacks de transport servent uniquement pendant le traitement;
+    # ils ne doivent jamais être conservés dans le payload JSON retourné par
+    # la route (notamment par le WebSocket qui renvoie le résultat complet).
+    request_context_payload = result.data.get("request_context")
+    if isinstance(request_context_payload, dict):
+        request_context_payload = dict(request_context_payload)
+        request_context_payload.pop("progress_callback", None)
+        request_context_payload.pop("token_callback", None)
+        result.data["request_context"] = request_context_payload
     if is_guest:
         result.data = _sanitize_guest_data(result.data)
     return result

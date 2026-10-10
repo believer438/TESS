@@ -6,7 +6,8 @@ from uuid import uuid4
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from core.api.config import get_settings
-from core.api.schemas import TraceContext, UserContext, WebSocketChatEvent
+from core.api.routes.chat import _process_message
+from core.api.schemas import ChatMessageRequest, TraceContext, UserContext, WebSocketChatEvent
 from core.security.defaults import phase0_stub_permissions
 
 router = APIRouter()
@@ -73,8 +74,6 @@ async def websocket_chat(websocket: WebSocket) -> None:
         return
 
     await manager.connect(session_id, websocket)
-    tess = websocket.app.state.tess
-
     await websocket.send_json(
         WebSocketChatEvent(
             type="connected",
@@ -90,7 +89,7 @@ async def websocket_chat(websocket: WebSocket) -> None:
             except json.JSONDecodeError:
                 data = {"text": raw}
 
-            text = (data.get("text") or "").strip()
+            text = (data.get("text") or data.get("message") or "").strip()
             if not text:
                 await websocket.send_json(
                     WebSocketChatEvent(
@@ -104,9 +103,68 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 request_id=f"ws_{uuid4().hex[:12]}",
                 correlation_id=data.get("correlation_id", f"corr_{uuid4().hex[:8]}"),
             )
+            structured_events = bool(
+                data.get("structured_events") is True
+                or str(data.get("protocol") or "").casefold() == "v2"
+            )
 
-            result = await tess.orchestrator.process_message(text, user, trace)
+            if structured_events:
+                await websocket.send_json(
+                    WebSocketChatEvent(
+                        type="turn.started",
+                        payload={"session_id": session_id, "text_received": True},
+                        correlation_id=trace.correlation_id,
+                    ).model_dump()
+                )
 
+            async def progress(phase: str) -> None:
+                if not structured_events:
+                    return
+                await websocket.send_json(
+                    WebSocketChatEvent(
+                        type="activity",
+                        payload={
+                            "activity": {
+                                "id": phase.lower(),
+                                "stage": phase,
+                                "status": "running",
+                            }
+                        },
+                        correlation_id=trace.correlation_id,
+                    ).model_dump()
+                )
+
+            async def token(content: str) -> None:
+                if not structured_events:
+                    return
+                await websocket.send_json(
+                    WebSocketChatEvent(
+                        type="response.delta",
+                        payload={"delta": content},
+                        correlation_id=trace.correlation_id,
+                    ).model_dump()
+                )
+
+            result = await _process_message(
+                ChatMessageRequest(
+                    text=text,
+                    session_id=session_id,
+                    mode=str(data.get("mode") or "assistant"),
+                    analysis_mode=bool(data.get("analysis_mode", False)),
+                    long_thinking=bool(data.get("long_thinking", False)),
+                    alert_mode=bool(data.get("alert_mode", False)),
+                    confirmed=bool(data.get("confirmed", False)),
+                ),
+                user,
+                trace,
+                websocket,
+                progress_callback=progress,
+                token_callback=token,
+            )
+
+            # ``message`` reste émis pour les clients WebSocket historiques;
+            # ``response.completed`` constitue le contrat événementiel
+            # structuré utilisé par les nouveaux clients.
             await websocket.send_json(
                 WebSocketChatEvent(
                     type="message",
@@ -114,6 +172,15 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     correlation_id=trace.correlation_id,
                 ).model_dump()
             )
+
+            if structured_events:
+                await websocket.send_json(
+                    WebSocketChatEvent(
+                        type="response.completed",
+                        payload={"response": result.model_dump()},
+                        correlation_id=trace.correlation_id,
+                    ).model_dump()
+                )
 
             if result.requires_confirmation:
                 await websocket.send_json(
@@ -127,5 +194,16 @@ async def websocket_chat(websocket: WebSocket) -> None:
                     ).model_dump()
                 )
 
+            if structured_events:
+                await websocket.send_json(
+                    WebSocketChatEvent(
+                        type="turn.completed",
+                        payload={"session_id": result.session_id},
+                        correlation_id=trace.correlation_id,
+                    ).model_dump()
+                )
+
     except WebSocketDisconnect:
+        manager.disconnect(session_id)
+    finally:
         manager.disconnect(session_id)

@@ -146,3 +146,6 @@ class PlanningResult(BaseModel):
     rationale: str = ""
     provider: str
     fallback: bool = False
+    # Utilisé par la revue post-exécution : une absence de preuve de besoin
+    # supplémentaire ne doit jamais déclencher une seconde action.
+    sufficient: bool = True

@@ -21,6 +21,18 @@ Produis un plan JSON: {
 Utilise uniquement les identifiants exacts d'agents et de capacités fournis.
 Respecte le principe: policy → permissions → exécution. Pas d'actions sensibles sans confirmation."""
 
+_REVIEW_SYSTEM = """Tu es le contrôleur de résultats de TESS.
+Les résultats ci-dessous sont des sorties vérifiées par l'orchestrateur.
+Réponds uniquement en JSON :
+{"sufficient":true,"rationale":"...","steps":[]}
+Si les résultats répondent à l'objectif, sufficient=true et steps=[]
+obligatoirement. Si un résultat contient explicitement needs_follow_up=true,
+complete=false ou next_step, tu peux proposer au maximum deux étapes utiles
+avec les identifiants exacts d'agents et de capacités fournis. Ne répète pas
+une capacité déjà exécutée sauf si le résultat demande explicitement une
+nouvelle tentative. Ne fabrique aucune capacité et ne considère jamais une
+proposition comme une exécution."""
+
 
 class PlanningLLMAgent:
     """Génère des plans structurés pour missions complexes."""
@@ -63,6 +75,60 @@ class PlanningLLMAgent:
 
         return self._unavailable_plan(goal)
 
+    async def review_results(
+        self,
+        goal: str,
+        *,
+        executed_results: list[dict[str, Any]],
+        available_agents: list[str] | None = None,
+        available_tool_ids: list[str] | None = None,
+    ) -> PlanningResult:
+        """Décide, seulement sur signal explicite, si une étape reste utile."""
+        compact_results = []
+        for item in executed_results[:8]:
+            if not isinstance(item, dict):
+                continue
+            output = item.get("output")
+            if isinstance(output, dict):
+                output = {
+                    key: output[key]
+                    for key in ("status", "complete", "needs_follow_up", "next_step", "verified")
+                    if key in output
+                }
+            compact_results.append({
+                "capability": item.get("capability"),
+                "success": item.get("success"),
+                "status": item.get("status"),
+                "output": output,
+                "error": item.get("error"),
+            })
+        prompt = {
+            "goal": goal,
+            "available_agents": list(available_agents or []),
+            "available_tool_ids": list(available_tool_ids or []),
+            "executed_results": compact_results,
+        }
+        try:
+            response = await self._llm.complete_json(
+                [
+                    LLMMessage(role=LLMRole.SYSTEM, content=_REVIEW_SYSTEM),
+                    LLMMessage(role=LLMRole.USER, content=str(prompt)),
+                ],
+                temperature=0.0,
+                max_tokens=300,
+            )
+        except Exception as exc:  # noqa: BLE001 — revue bornée
+            logger.debug("PlanningLLMAgent — revue indisponible: %s", exc)
+            return self._unavailable_plan(goal)
+
+        if isinstance(response.structured, dict):
+            return self._from_structured(
+                response.structured,
+                response.provider,
+                response.fallback,
+            )
+        return self._unavailable_plan(goal)
+
     def _from_structured(
         self,
         data: dict[str, Any],
@@ -86,6 +152,7 @@ class PlanningLLMAgent:
             rationale=str(data.get("rationale", "")),
             provider=provider,
             fallback=fallback,
+            sufficient=bool(data.get("sufficient", True)),
         )
 
     def _unavailable_plan(self, goal: str) -> PlanningResult:

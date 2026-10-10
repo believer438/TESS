@@ -129,9 +129,10 @@ class IntentClassifierLLM:
         # (« en danger » ne suffit pas à conclure à une déclaration réelle).
         # Ils restent uniquement le filet de secours du mode dégradé sans LLM.
         heuristic_fallback = not model_backed
-        hypothetical_safety_question = (
-            self._is_hypothetical_safety_question(text) if heuristic_fallback else False
-        )
+        # Cette distinction sémantique reste nécessaire même lorsque le
+        # provider est indisponible : une question conditionnelle sur les
+        # capacités de TESS ne doit jamais ouvrir un dossier d'incident.
+        hypothetical_safety_question = self._is_hypothetical_safety_question(text)
         identity_question = self._is_identity_question(text)
         # L'identité canonique est prioritaire sur l'inventaire runtime :
         # « Qui es-tu ? » doit consulter les faits d'identité, pas répondre
@@ -332,6 +333,37 @@ class IntentClassifierLLM:
             # Keep the safety constraints below even when the provider is
             # unavailable. The response layer will expose the technical LLM
             # outage; classification must still never authorize an action.
+
+        # Fail closed for an explicit safety disclosure when both cognitive
+        # providers are unavailable. This is not a conversational router and
+        # it never chooses an agent or an external action: it only preserves
+        # the minimum intake state so the user is not silently treated as
+        # ordinary conversation during an outage.
+        cognitive_provider = str(
+            getattr(llm_result, "provider", "") if llm_result is not None else ""
+        ).casefold()
+        cognitive_unavailable = (
+            llm_result is None
+            or cognitive_provider in {"", "unavailable", "heuristic", "stub"}
+            or not isinstance(getattr(llm_result, "structured", None), dict)
+            or not bool(getattr(llm_result, "structured", None))
+        )
+        if (
+            cognitive_unavailable
+            and not hypothetical_safety_question
+            and (
+                self._is_digital_compromise(text)
+                or self._is_sensitive_situation(text)
+                or self._is_past_safety_report(text)
+            )
+        ):
+            guarded = self._safety_intake_result(
+                baseline,
+                text=text,
+                post_incident=self._is_past_safety_report(text),
+                digital=self._is_digital_compromise(text),
+            )
+            return self._mark_alert_intake(guarded, text) if alert_mode else guarded
 
         # A provider outage is not evidence that the keyword engine understood
         # the user. Keep the neutral envelope for a real-model path; only an

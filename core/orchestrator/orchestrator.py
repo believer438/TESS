@@ -652,6 +652,61 @@ class TessOrchestrator:
             workflow_execution=workflow_execution,
         )
 
+        # Une capacité peut signaler que son résultat est valide mais
+        # incomplet. Dans ce seul cas, le modèle reçoit les résultats contrôlés
+        # et peut proposer une étape supplémentaire. La boucle est bornée à un
+        # passage, les capacités sont revalidées et aucune répétition
+        # implicite d'une action déjà exécutée n'est autorisée.
+        follow_up_plan_source = None
+        if (
+            workflow_execution is None
+            and final_status == MissionStatus.COMPLETED
+            and self._should_review_results(execution_results)
+            and self._llm_planner is not None
+        ):
+            follow_up_plan = await self._build_follow_up_plan(
+                mission_id=mission.mission_id,
+                intent=input_data.text,
+                agents=agent_ids,
+                priority=priority,
+                context=merged_context,
+                execution_results=execution_results,
+            )
+            if follow_up_plan is not None:
+                follow_up_plan_source = "llm_validated_follow_up"
+                await self._emit_phase(
+                    OrchestratorPhase.ORCHESTRATE,
+                    correlation_id,
+                    events_emitted,
+                    progress_callback,
+                )
+                for task in follow_up_plan.tasks:
+                    await self.mission_system.add_task(mission.mission_id, task)
+                follow_up_results = await self._execute_plan(
+                    mission.mission_id,
+                    follow_up_plan,
+                    input_data,
+                    correlation_id,
+                    events_emitted,
+                    domain=intent.classified_domain,
+                    user_roles=user_roles,
+                )
+                execution_results.extend(follow_up_results)
+                await self._emit_phase(
+                    OrchestratorPhase.SUPERVISE,
+                    correlation_id,
+                    events_emitted,
+                    progress_callback,
+                )
+                supervisor_decisions = await self.supervisor_bridge.check_stale_and_publish(
+                    correlation_id
+                )
+                final_status = await self.supervise_async(
+                    mission.mission_id,
+                    supervisor_decisions=supervisor_decisions,
+                    workflow_execution=workflow_execution,
+                )
+
         # ── REPORT ──
         await self._emit_phase(OrchestratorPhase.REPORT, correlation_id, events_emitted, progress_callback)
         report = {
@@ -660,6 +715,7 @@ class TessOrchestrator:
             "tasks_executed": len(execution_results),
             "plan_rationale": plan.rationale,
             "plan_source": plan_source,
+            "follow_up_plan_source": follow_up_plan_source,
             "parallel_groups": plan.parallel_groups,
             "workflow_id": intent_result.suggested_workflow,
             "workflow_status": workflow_execution.status if workflow_execution else None,
@@ -681,6 +737,114 @@ class TessOrchestrator:
             phases_completed=list(self._phase_log),
             report=report,
         )
+
+    @staticmethod
+    def _should_review_results(results: list[dict[str, Any]]) -> bool:
+        """N'ouvre pas une boucle LLM pour un résultat déjà complet."""
+        for item in results:
+            if not isinstance(item, dict) or item.get("success") is not True:
+                continue
+            output: Any = item.get("output")
+            for _ in range(2):
+                if not isinstance(output, dict):
+                    break
+                if output.get("needs_follow_up") is True or output.get("complete") is False:
+                    return True
+                if str(output.get("next_step") or "").strip():
+                    return True
+                output = output.get("sub_result")
+        return False
+
+    async def _build_follow_up_plan(
+        self,
+        *,
+        mission_id: str,
+        intent: str,
+        agents: list[str],
+        priority: Any,
+        context: dict[str, Any],
+        execution_results: list[dict[str, Any]],
+    ) -> ExecutionPlan | None:
+        """Transforme une demande de continuation en tâches autorisées."""
+        if self._llm_planner is None:
+            return None
+        capabilities = {
+            agent_id: sorted(set(self.agent_registry.get(agent_id).definition.tools))
+            for agent_id in agents
+            if self.agent_registry.get(agent_id) is not None
+        }
+        relevant_tools = self._relevant_tool_definitions(agents, capabilities)
+        tool_ids = [tool.tool_id for tool in relevant_tools]
+        review = await self._llm_planner.review_results(
+            intent,
+            executed_results=execution_results,
+            available_agents=agents,
+            available_tool_ids=tool_ids,
+        )
+        if review.sufficient or not review.steps:
+            return None
+
+        allowed_agents = set(agents)
+        allowed_capabilities = {
+            capability for values in capabilities.values() for capability in values
+        } | set(tool_ids)
+        executed_capabilities = {
+            str(item.get("capability"))
+            for item in execution_results
+            if isinstance(item, dict) and item.get("capability")
+        }
+        tasks: list[MissionTask] = []
+        for step in review.steps[:2]:
+            agent_id = step.agent_hint or (agents[0] if agents else "")
+            action = step.action.strip()
+            if (
+                not action
+                or agent_id not in allowed_agents
+                or action not in allowed_capabilities
+                or action in executed_capabilities
+            ):
+                continue
+            tasks.append(
+                MissionTask(
+                    mission_id=mission_id,
+                    capability=action,
+                    assigned_agent=agent_id,
+                    dependencies=[],
+                    priority=priority,
+                    input={"intent": intent, "llm_step_id": step.step_id, "follow_up": True},
+                )
+            )
+        if not tasks:
+            return None
+        return ExecutionPlan(
+            plan_id=review.plan_id,
+            mission_id=mission_id,
+            tasks=tasks,
+            parallel_groups=self.planning_agent._compute_parallel_groups(tasks),
+            estimated_duration_seconds=sum(task.timeout_seconds for task in tasks),
+            rationale=review.rationale or "Étape supplémentaire validée après contrôle du résultat",
+        )
+
+    def _relevant_tool_definitions(
+        self,
+        agents: list[str],
+        capabilities: dict[str, list[str]],
+    ) -> list[Any]:
+        """Réduit le catalogue LLM aux outils des agents sélectionnés."""
+        if self.tool_registry is None:
+            return []
+        selected_agents = set(agents)
+        agent_capabilities = {
+            capability for values in capabilities.values() for capability in values
+        }
+        relevant = []
+        for tool in self.tool_registry.list():
+            attached_agents = set(tool.agent_ids)
+            if attached_agents & selected_agents or (
+                not attached_agents and tool.tool_id in agent_capabilities
+            ):
+                relevant.append(tool)
+        return relevant
 
     async def _build_execution_plan(
         self,
@@ -715,7 +879,12 @@ class TessOrchestrator:
             if agent is not None:
                 definition = agent.definition
                 capabilities[agent_id] = sorted(set(definition.tools))
-        tool_ids = [tool.tool_id for tool in self.tool_registry.list()] if self.tool_registry else []
+        # Le registre complet reste disponible au Core, mais le LLM ne doit
+        # recevoir que les capacités liées aux agents retenus pour ce tour.
+        # Sinon un modèle peut sélectionner un outil d'un autre domaine que
+        # l'orchestrateur n'avait jamais validé pour cette demande.
+        relevant_tools = self._relevant_tool_definitions(agents, capabilities)
+        tool_ids = [tool.tool_id for tool in relevant_tools]
         tool_catalog = []
         if self.tool_registry is not None:
             runtime_catalog = build_capability_catalog(
@@ -742,7 +911,7 @@ class TessOrchestrator:
                     "connector_mode": runtime_tools.get(tool.tool_id, {}).get("connector_mode", "UNCONFIGURED"),
                     "available_for_real_execution": runtime_tools.get(tool.tool_id, {}).get("available_for_real_execution", False),
                 }
-                for tool in self.tool_registry.list()
+                for tool in relevant_tools
             ]
         try:
             llm_plan = await self._llm_planner.build_plan(
@@ -936,7 +1105,7 @@ class TessOrchestrator:
                 error=error,
                 capability=task.capability,
             )
-            return {"task_id": task.task_id, "success": False, "error": error}
+            return {"task_id": task.task_id, "capability": task.capability, "success": False, "error": error}
 
         agent_health = self.supervisor.get_agent_health(task.assigned_agent)
         if agent_health.value in {"LOOP_DETECTED", "ERROR_STORM", "OFFLINE"}:
@@ -962,7 +1131,7 @@ class TessOrchestrator:
                 error=error,
                 capability=task.capability,
             )
-            return {"task_id": task.task_id, "success": False, "error": error}
+            return {"task_id": task.task_id, "capability": task.capability, "success": False, "error": error}
 
         task_event = create_event_envelope(
             EventType.AGENT_TASK,
@@ -1007,7 +1176,7 @@ class TessOrchestrator:
                 correlation_id=correlation_id,
                 mission_id=mission_id,
             )
-            return {"task_id": task.task_id, "success": False, "error": error}
+            return {"task_id": task.task_id, "capability": task.capability, "success": False, "error": error}
 
         try:
             bind_tool_registry = getattr(agent, "bind_tool_registry", None)
@@ -1111,6 +1280,7 @@ class TessOrchestrator:
 
             return {
                 "task_id": task.task_id,
+                "capability": task.capability,
                 "agent_id": task.assigned_agent,
                 "success": success,
                 "waiting_user": waiting_user,
@@ -1137,7 +1307,7 @@ class TessOrchestrator:
                 mission_id=mission_id,
                 metadata={"error": str(exc)},
             )
-            return {"task_id": task.task_id, "success": False, "error": str(exc)}
+            return {"task_id": task.task_id, "capability": task.capability, "success": False, "error": str(exc)}
 
     async def _emit_agent_result(
         self,
