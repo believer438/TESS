@@ -128,4 +128,7 @@ def test_emergency_service_catalogue_is_not_presented_as_verified():
     assert services
     assert all(service["contactable"] is False for service in services)
     assert all(service["availability"] == "mock_only" for service in services)
+    assert all(service["channels"] == [] for service in services)
+    assert all(service["verification_status"] == "unverified" for service in services)
+    assert all(service["source"] == "development_fixture" for service in services)
     assert any("aucun numéro confirmé" in service["name"] for service in services)

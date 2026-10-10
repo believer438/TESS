@@ -26,6 +26,12 @@ _EMERGENCY_SERVICES = [
         "priority": "P0",
         "availability": "mock_only",
         "contactable": False,
+        "competencies": ["fire_response"],
+        "coverage": ["Goma"],
+        "channels": [],
+        "source": "development_fixture",
+        "verified_at": None,
+        "verification_status": "unverified",
     },
     {
         "service_id": "police_goma",
@@ -34,6 +40,12 @@ _EMERGENCY_SERVICES = [
         "priority": "P0",
         "availability": "mock_only",
         "contactable": False,
+        "competencies": ["public_safety"],
+        "coverage": ["Goma"],
+        "channels": [],
+        "source": "development_fixture",
+        "verified_at": None,
+        "verification_status": "unverified",
     },
     {
         "service_id": "medical_112",
@@ -42,6 +54,12 @@ _EMERGENCY_SERVICES = [
         "priority": "P0",
         "availability": "mock_only",
         "contactable": False,
+        "competencies": ["medical_assistance"],
+        "coverage": ["Goma"],
+        "channels": [],
+        "source": "development_fixture",
+        "verified_at": None,
+        "verification_status": "unverified",
     },
 ]
 
