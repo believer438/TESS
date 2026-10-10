@@ -236,3 +236,17 @@ leurs connecteurs le prouvent réellement.
 - Les deux fichiers locaux de vision `Qu'est-ce-que-TESS.txt` et
   `Nouveau Document texte.txt` restent non suivis et inchangés. Aucun secret
   n'a été ajouté à Git.
+
+### 2026-10-10 — Atlas — corrections finales du contrat public
+
+- `40543d5` garantit que les questions identité + mission sélectionnent
+  explicitement les preuves `tess.identity.*` et `tess.mission.*`; test ciblé
+  dialogue : `29 passed`.
+- `982ea87`, `dec2712` retirent du payload invité les détails LLM, le catalogue
+  runtime et `self_knowledge.CAPABILITIES`; tests de contrat public : `3 passed`.
+- EC2 est maintenant sur `e93c901`, service `active`, readiness `READY`, base,
+  identité, LLM et RAG `UP`, avec 662 documents.
+- Vérification production finale danger : `PUBLIC_RUNTIME_LEAK=NO`; la réponse
+  ne contient plus provider, modèle, PgVector, noms d'agents/outils ni fiches
+  runtime. La réponse publique reste limitée aux trois capacités vérifiées et
+  n'affirme aucune action externe exécutée.
