@@ -400,7 +400,7 @@ class IntentClassifierLLM:
         # catalogue dès que le classifieur a explicitement choisi capability.
         if (
             model_backed
-            and not merged.action_requested
+            and not self._has_explicit_action_request(text)
             and str(merged.metadata.get("information_need") or "none").casefold() == "capability"
         ):
             capability_question = True

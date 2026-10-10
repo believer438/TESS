@@ -1309,9 +1309,29 @@ class DialogueLLMAgent:
         normalized = " ".join(str(text or "").casefold().split())
         if normalized.strip(" .!?;:") not in {"quoi", "comment", "comment ?"} and not any(
             marker in normalized
-            for marker in ("vous comprenez pas", "tu comprends pas", "je comprends pas")
+            for marker in (
+                "vous comprenez pas", "tu comprends pas", "je comprends pas",
+                "tu ne sais pas ce que je viens de te dire",
+                "vous ne savez pas ce que je viens de vous dire",
+                "tu ne sais pas ce que je viens de dire",
+                "vous ne savez pas ce que je viens de dire",
+            )
         ):
             return None
+        if any(
+            marker in normalized
+            for marker in (
+                "tu ne sais pas ce que je viens de te dire",
+                "vous ne savez pas ce que je viens de vous dire",
+                "tu ne sais pas ce que je viens de dire",
+                "vous ne savez pas ce que je viens de dire",
+            )
+        ):
+            return (
+                "Si, j’ai bien retenu ce que vous venez de dire. "
+                "Je vous demande seulement la prochaine information encore manquante, "
+                "sans vous faire répéter le récit."
+            )
         missing = list(safety_user.get("missing_information") or [])
         if "location" in missing or "city_or_location" in missing:
             return "Je vous demande seulement un repère sur l'endroit où vous êtes ; si vous ne le savez pas, dites-le sans prendre de risque."
