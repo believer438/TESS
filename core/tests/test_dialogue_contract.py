@@ -202,7 +202,7 @@ async def test_local_capability_inventory_is_formulated_by_the_model() -> None:
 
 
 @pytest.mark.asyncio
-async def test_grounded_capability_question_uses_runtime_instead_of_generic_identity() -> None:
+async def test_capability_question_is_formulated_by_the_model() -> None:
     model = LocalCapabilityModel()
     decision = await DialogueLLMAgent(model).decide(
         "Si je vous dis que je suis en danger, vous pouvez faire quoi ?",
@@ -235,11 +235,8 @@ async def test_grounded_capability_question_uses_runtime_instead_of_generic_iden
         },
     )
     assert decision is not None
-    assert "dossiers de suivi" in decision.answer.casefold()
-    assert "recherche de connaissances" in decision.answer.casefold()
-    assert "aucun outil ou service externe vérifié" in decision.answer.casefold()
-    assert "assistant conversationnel" not in decision.answer
-    assert model.messages == []
+    assert decision.answer == "Je peux répondre à tes questions et utiliser les capacités vérifiées."
+    assert model.messages
 
 
 def test_public_capability_evidence_hides_internal_runtime_for_safety_question() -> None:

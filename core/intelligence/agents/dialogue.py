@@ -46,6 +46,11 @@ answer, fondée sur missing_information (jamais une phrase générique sans
 question). Ne révèle
 jamais les identifiants internes d'agents ou d'outils sauf si l'utilisateur
 demande l'état technique de TESS.
+Pour une question d'identité, de mission ou de connaissance, synthétise les
+passages vérifiés en répondant à la question exacte. Ne recopie pas les
+passages bruts, ne répète pas la même réponse pour une demande reformulée et
+ne conserve jamais un marqueur de troncature comme « ... » ou « … » dans la
+réponse finale.
 Pour dialogue_state=safety_intake, reconnais brièvement la situation, reste
 calme et utile, puis pose les questions manquantes une par une : où se trouve
 la personne, le danger est-il immédiat, qui est exposé et veut-elle seulement
@@ -141,6 +146,8 @@ mentionne pas les identifiants internes sauf si la personne demande les détails
 techniques. N'invente aucune capacité et ne prétends avoir exécuté une action.
 Ne réponds pas par une formule générique si le catalogue contient des
 capacités précises. Si un élément n'est pas vérifié, dis-le.
+Ne recopie pas les passages RAG tels quels et ne termine jamais la réponse
+par « ... » ou « … ». Reformule les faits utiles pour la question précise.
 Pour une question non technique sur l'aide ou le danger, ne récite jamais le
 provider, le modèle, la base vectorielle ou les registres internes : ces détails
 ne sont pas des services publics. Utilise les capacités publiques vérifiées et
@@ -269,30 +276,6 @@ class DialogueLLMAgent:
         outcome = context.get("outcome", {}) if isinstance(context, dict) else {}
         if not isinstance(outcome, dict):
             outcome = {}
-
-        # Le modèle formule les réponses d'identité et de connaissance à
-        # partir des preuves RAG. Le filet déterministe reste réservé aux
-        # questions de capacité, afin qu'un provider qui renvoie une formule
-        # générique ne puisse pas inventer ou masquer l'état runtime vérifié.
-        if (
-            context.get("dialogue_state") not in {"safety_intake", "alert_intake"}
-            and (
-                outcome.get("capability_question")
-                or outcome.get("information_need") == "capability"
-            )
-        ):
-            grounded_capability_answer = self._grounded_capability_answer(
-                text=text,
-                outcome=outcome,
-                capabilities=capabilities or {},
-            )
-            if grounded_capability_answer:
-                return DialogueDecision(
-                    kind="ANSWER",
-                    intent="capability_question",
-                    needs_clarification=False,
-                    answer=grounded_capability_answer,
-                )
 
         safety_intake = context.get("dialogue_state") in {"safety_intake", "alert_intake"}
         safety_outcome_for_route = outcome if isinstance(outcome, dict) else {}
@@ -718,36 +701,15 @@ class DialogueLLMAgent:
             logger.warning("Dialogue LLM indisponible: %s", exc)
             if context.get("dialogue_state") == "safety_intake":
                 return self._safety_intake_fallback(context)
-            grounded = self._grounded_capability_answer(
-                text=text,
-                outcome=outcome,
-                capabilities=capabilities or {},
-            )
-            if grounded:
-                return DialogueDecision(kind="ANSWER", intent="grounded_knowledge", answer=grounded)
             return None
         if response.fallback or not response.structured:
             if context.get("dialogue_state") == "safety_intake":
                 return self._safety_intake_fallback(context)
-            grounded = self._grounded_capability_answer(
-                text=text,
-                outcome=outcome,
-                capabilities=capabilities or {},
-            )
-            if grounded:
-                return DialogueDecision(kind="ANSWER", intent="grounded_knowledge", answer=grounded)
             return None
         try:
             decision = DialogueDecision.model_validate(response.structured)
         except Exception as exc:
             logger.warning("Décision dialogue invalide: %s", exc)
-            grounded = self._grounded_capability_answer(
-                text=text,
-                outcome=outcome,
-                capabilities=capabilities or {},
-            )
-            if grounded:
-                return DialogueDecision(kind="ANSWER", intent="grounded_knowledge", answer=grounded)
             return None
         status = str(outcome.get("status", ""))
         safety_intake = context.get("dialogue_state") == "safety_intake"
