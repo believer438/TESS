@@ -669,3 +669,28 @@ leurs connecteurs le prouvent réellement.
   suite `test_autonomy...`; les processus sont récents et répondants.
 - Aucun nouveau diff de code n'est apparu. La supervision n'a pas lancé de
   doublon et attend un résultat terminal avant de le considérer comme preuve.
+
+### 2026-10-10 — Codex — clôture autonomie sans résultat
+
+- Une des deux sous-suites d'autonomie s'est terminée sans rapport partagé ;
+  la seconde est restée active sans sortie terminale et a été arrêtée
+  proprement après plusieurs observations.
+- Aucun résultat global n'est déclaré vert. Aucun nouveau diff de code n'est
+  apparu et aucun contrat agentique n'a été modifié.
+
+### 2026-10-10 — TESS-Architecte — push et déploiement confirmés
+
+- `main` et `origin/main` sont alignés sur `c1296b4` ; le commit contient le
+  journal de coordination sans toucher au fichier utilisateur non suivi.
+- EC2 a été synchronisée sur `c1296b4`. `tess-api.service` est `active` et
+  `enabled`, l'application écoute sur 8000 et la readiness est `READY` avec
+  4 agents, base de données `UP`, identité `ONLINE`, RAG `UP` et 694 documents.
+- Vérification live : la question d'identité retourne des faits issus de la
+  base de connaissances avec provenance ; l'inventaire « agents et outils »
+  retourne les capacités publiques vérifiées sans IDs internes ; la question
+  hypothétique de danger ne déclenche aucune action ni contact externe non
+  vérifié.
+- Limite documentée : la suite complète intégrée est interrompue par
+  l'environnement vers 34 % sans rapport d'échec ; les suites hors intégration
+  (`384 passed`), ciblées (`129` et `31 passed`) et le premier test intégration
+  isolé (`1 passed`) sont vertes.
