@@ -537,8 +537,18 @@ class DialogueLLMAgent:
                     json_mode=False,
                 )
                 answer = response.content.strip()
+                identity_name_facts = [
+                    item["fact"]
+                    for item in evidence
+                    if str(item.get("knowledge_id")) == "tess.identity.name"
+                ]
+                missing_identity_fact = bool(
+                    outcome.get("information_scope") == "identity"
+                    and identity_name_facts
+                    and "technical enhanced smart system" not in answer.casefold()
+                )
                 if answer and not response.fallback and (
-                    "…" in answer or "..." in answer
+                    "…" in answer or "..." in answer or missing_identity_fact
                 ):
                     repair = await self._llm.complete(
                         [
