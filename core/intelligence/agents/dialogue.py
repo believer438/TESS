@@ -468,6 +468,13 @@ class DialogueLLMAgent:
             )
             capability_payload = {
                 "message": text,
+                "conversation_history": [
+                    {
+                        "role": item.get("role", ""),
+                        "content": str(item.get("content", ""))[:400],
+                    }
+                    for item in (history or [])[-4:]
+                ],
                 "self_knowledge": outcome.get("self_knowledge") or {},
                 "capabilities": self._public_capability_catalog(text, capabilities or {}),
                 "action_state": outcome.get("execution_state") or {},
@@ -562,6 +569,7 @@ class DialogueLLMAgent:
                 "information_query": outcome.get("information_query") or text,
                 "information_scope": outcome.get("information_scope") or "none",
                 "verified_facts": evidence[:8],
+                "self_knowledge": outcome.get("self_knowledge") or {},
                 "required_exact_facts": [
                     item["fact"]
                     for item in evidence
@@ -1116,6 +1124,42 @@ class DialogueLLMAgent:
         normalized_text = " ".join(str(text).casefold().split())
         inventory_question = DialogueLLMAgent._is_capability_inventory_question(normalized_text)
         capability_query = information_need == "capability" or outcome.get("capability_question")
+        if capability_query and not identity_scope:
+            registered_agent = DialogueLLMAgent._requested_registered_agent(
+                normalized_text,
+                capabilities,
+            )
+            if registered_agent is not None:
+                name = str(registered_agent.get("name") or "Cet agent")
+                description = str(registered_agent.get("description") or "").strip().rstrip(".")
+                if registered_agent.get("implementation_status") == "STUB":
+                    return (
+                        f"{name} est défini pour : {description or 'une fonction déclarée'}. "
+                        "Ici, il reste un composant provisoire : "
+                        "il peut accuser réception, mais ses outils ne réalisent pas l’action."
+                    )
+                if registered_agent.get("available_for_real_execution") is not True:
+                    return (
+                        f"{name} est défini pour : {description or 'une fonction déclarée'}, "
+                        "mais son fonctionnement opérationnel n’est pas vérifié dans ce runtime."
+                    )
+                return (
+                    f"{name} est l’agent enregistré pour : "
+                    f"{description or 'la capacité demandée'}."
+                )
+
+            safety_question = any(
+                marker in normalized_text
+                for marker in ("danger", "urgence", "secours", "pompiers", "police")
+            )
+            if safety_question and not inventory_question and not DialogueLLMAgent._has_verified_emergency_channel(
+                capabilities
+            ):
+                return (
+                    "Je ne peux pas intervenir physiquement ni appeler les secours : aucun canal "
+                    "d’urgence externe n’est vérifié ici. Si tu es en danger immédiat, contacte "
+                    "directement les services d’urgence locaux; je peux t’aider à documenter la situation."
+                )
         if capability_query and not identity_scope and not inventory_question:
             return None
 
@@ -1307,6 +1351,24 @@ class DialogueLLMAgent:
             for key, value in capabilities.items()
             if key in {"platform_capabilities", "rules"}
         }
+        registered_agents = DialogueLLMAgent._requested_registered_agent(
+            normalized,
+            capabilities,
+        )
+        if (
+            registered_agents is not None
+            and not DialogueLLMAgent._is_capability_inventory_question(normalized)
+        ):
+            public["capability_definitions"] = [
+                {
+                    key: registered_agents.get(key)
+                    for key in (
+                        "name", "description", "capabilities", "status",
+                        "implementation_status", "available_for_real_execution",
+                    )
+                    if registered_agents.get(key) not in (None, "", [])
+                }
+            ]
         if not DialogueLLMAgent._is_capability_inventory_question(normalized):
             return public
         for section in ("agents", "tools", "services"):
@@ -1330,6 +1392,50 @@ class DialogueLLMAgent:
             if safe_entries:
                 public[section] = safe_entries[:12]
         return public
+
+    @staticmethod
+    def _requested_registered_agent(
+        text: str,
+        capabilities: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        normalized_text = "".join(character for character in text.casefold() if character.isalnum())
+        entries = capabilities.get("registered_agents")
+        if not isinstance(entries, list):
+            return None
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            for key in ("id", "name"):
+                value = "".join(
+                    character
+                    for character in str(entry.get(key) or "").casefold()
+                    if character.isalnum()
+                )
+                if value and value in normalized_text:
+                    return entry
+        return None
+
+    @staticmethod
+    def _has_verified_emergency_channel(capabilities: dict[str, Any]) -> bool:
+        markers = (
+            "emergency", "urgence", "secours", "police", "pompiers",
+            "ambulance", "dispatch", "appel", "call", "alert",
+        )
+        for section in ("tools", "services"):
+            entries = capabilities.get(section)
+            if not isinstance(entries, list):
+                continue
+            if any(
+                isinstance(entry, dict)
+                and entry.get("available_for_real_execution") is True
+                and any(
+                    marker in " ".join(str(value) for value in entry.values()).casefold()
+                    for marker in markers
+                )
+                for entry in entries
+            ):
+                return True
+        return False
 
     @staticmethod
     def _is_capability_inventory_question(text: str) -> bool:

@@ -283,6 +283,77 @@ async def test_capability_question_uses_verified_fallback_when_model_is_unavaila
     assert "Recherche de connaissances" in decision.answer
 
 
+@pytest.mark.asyncio
+async def test_named_stub_agent_is_explained_without_claiming_execution() -> None:
+    decision = await DialogueLLMAgent(UnavailableCloudModel()).decide(
+        "SupportAgent sert à quoi ici ?",
+        context={
+            "outcome": {
+                "capability_question": True,
+                "information_need": "capability",
+                "self_knowledge": {
+                    "REGISTERED_DESIGNS": [{
+                        "name": "SupportAgent",
+                        "implementation_status": "STUB",
+                        "available_for_real_execution": False,
+                    }],
+                },
+            }
+        },
+        capabilities={
+            "registered_agents": [
+                {
+                    "id": "support-agent",
+                    "name": "SupportAgent",
+                    "description": "Assistance générale, orientation, dossiers et suivi.",
+                    "implementation_status": "STUB",
+                    "status": "UNAVAILABLE",
+                    "available_for_real_execution": False,
+                }
+            ],
+            "platform_capabilities": [],
+        },
+    )
+
+    assert decision is not None
+    assert decision.answer.startswith("SupportAgent est défini")
+    assert "Assistance générale" in decision.answer
+    assert "composant provisoire" in decision.answer
+    assert "n’exécutent pas" not in decision.answer
+    assert "ne réalisent pas l’action" in decision.answer
+
+
+@pytest.mark.asyncio
+async def test_danger_capability_answer_never_claims_emergency_contact() -> None:
+    decision = await DialogueLLMAgent(UnavailableCloudModel()).decide(
+        "Si je suis en danger, tu peux faire quoi ?",
+        context={
+            "outcome": {
+                "capability_question": True,
+                "information_need": "capability",
+            }
+        },
+        capabilities={
+            "platform_capabilities": [
+                {
+                    "id": "case_tracking",
+                    "name": "Dossiers de suivi",
+                    "available_for_real_execution": True,
+                }
+            ],
+            "tools": [],
+            "services": [],
+        },
+    )
+
+    assert decision is not None
+    answer = decision.answer.casefold()
+    assert "je ne peux pas intervenir physiquement ni appeler les secours" in answer
+    assert "aucun canal d’urgence externe n’est vérifié ici" in answer
+    assert "danger immédiat" in answer
+    assert not any(number in decision.answer for number in ("112", "911", "118"))
+
+
 def test_public_capability_evidence_hides_internal_runtime_for_safety_question() -> None:
     evidence = [
         {
@@ -386,7 +457,7 @@ def test_grounded_capability_answer_leaves_specific_follow_up_to_dialogue() -> N
     assert answer is None
 
 
-def test_grounded_capability_answer_does_not_replace_safety_question_with_inventory() -> None:
+def test_grounded_capability_answer_gives_safe_limit_for_emergency_question() -> None:
     answer = DialogueLLMAgent._grounded_capability_answer(
         text="Si je suis en danger, que peux-tu faire ?",
         outcome={
@@ -401,7 +472,9 @@ def test_grounded_capability_answer_does_not_replace_safety_question_with_invent
         },
     )
 
-    assert answer is None
+    assert answer is not None
+    assert "aucun canal" in answer.casefold()
+    assert "ni appeler les secours" in answer.casefold()
 
 
 @pytest.mark.asyncio
@@ -495,9 +568,9 @@ async def test_safety_capability_question_uses_dialogue_instead_of_generic_inven
     )
 
     assert decision is not None
-    assert "aucun canal d'appel d'urgence" in decision.answer
+    assert "aucun canal" in decision.answer.casefold()
     assert "Conversation TESS; Dossiers de suivi" not in decision.answer
-    assert len(model.messages) == 2
+    assert model.messages == []
 
 
 @pytest.mark.parametrize("classified_as_capability", [True, False])
@@ -918,6 +991,51 @@ def test_self_knowledge_keeps_capability_and_outcome_separate() -> None:
         "verified": False,
     }
     assert state["UNKNOWN"] == []
+    assert state["KNOWLEDGE_LIMITS"]
+
+
+def test_self_knowledge_separates_verified_identity_and_registered_stubs() -> None:
+    state = build_self_knowledge(
+        provider="test",
+        model="test-model",
+        state="CONVERSATIONAL",
+        catalog={
+            "registered_agents": [
+                {
+                    "name": "SupportAgent",
+                    "description": "Assistance et suivi.",
+                    "status": "UNAVAILABLE",
+                    "implementation_status": "STUB",
+                    "available_for_real_execution": False,
+                }
+            ]
+        },
+        expose_capabilities=True,
+        verified_knowledge=[
+            {
+                "content": "T.E.S.S. signifie TECHNICAL ENHANCED SMART SYSTEM.",
+                "metadata": {
+                    "knowledge_id": "tess.identity.name",
+                    "verification_status": "verified",
+                },
+            },
+            {
+                "content": "Un fait non vérifié.",
+                "metadata": {
+                    "knowledge_id": "tess.identity.role",
+                    "verification_status": "unverified",
+                },
+            },
+        ],
+    )
+
+    assert state["IDENTITY"]["full_name"] == "TECHNICAL ENHANCED SMART SYSTEM"
+    assert state["DOCUMENTED_SELF"] == [{
+        "id": "tess.identity.name",
+        "fact": "T.E.S.S. signifie TECHNICAL ENHANCED SMART SYSTEM.",
+    }]
+    assert state["REGISTERED_DESIGNS"][0]["implementation_status"] == "STUB"
+    assert state["CAPABILITIES"] == []
 
 
 def test_execution_state_never_confuses_capability_with_execution() -> None:

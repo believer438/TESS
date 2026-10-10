@@ -48,6 +48,7 @@ class DomainAgentAdapter(AgentPlugin):
                 "scope": definition.scope,
                 "cannot": definition.cannot,
                 "has_mini_orchestrator": definition.has_mini_orchestrator,
+                "implemented": getattr(domain_agent, "implemented", True),
             },
         )
 

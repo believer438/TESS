@@ -74,6 +74,23 @@ les descriptions compactes des capacités plateforme même si le classifieur ne
 marque pas explicitement une relance comme question de capacité; les registres
 d'agents et d'outils spécialisés restent transmis à la demande.
 
+## Auto-connaissance et vérité des capacités
+
+Chaque tour construit un état borné à partir de faits documentés vérifiés, du
+catalogue runtime, des erreurs/champs manquants et des résultats d'exécution.
+Le dialogue distingue les faits documentés sur l'identité et la mission, les
+agents/outils seulement enregistrés, les capacités réellement disponibles, une
+action demandée, son exécution et sa vérification. Un agent canonique encore
+stub peut être expliqué lorsqu'il est nommé, mais il n'est ni annoncé comme
+opérationnel ni inclus dans l'inventaire des capacités actives.
+
+Le classement reste en lecture seule : une question comme « SupportAgent sert
+à quoi ? » est une demande d'information, pas une délégation. Pour y répondre,
+le contexte peut contenir la définition nommée ainsi que son état
+d'implémentation. Une question sur un danger reçoit la limite vérifiée des
+canaux d'urgence et n'est jamais transformée en appel. Aucun résultat
+« exécuté » ou « vérifié » ne vient du texte produit par le modèle.
+
 ## Suivis événementiels
 
 Les suivis utilisateur sont gérés par `FollowUpService` (`core/tasks/followups.py`).

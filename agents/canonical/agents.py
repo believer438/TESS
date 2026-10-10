@@ -9,6 +9,7 @@ from agents.base.agent import AgentDefinition, AgentHandleInput, AgentHandleResu
 
 @dataclass
 class CanonicalAgent(BaseAgent):
+    implemented = False
     _definition: AgentDefinition
     _event_bus: object | None = field(default=None, repr=False)
 
@@ -38,7 +39,11 @@ class CanonicalAgent(BaseAgent):
         )
 
     async def health(self) -> dict[str, str | bool]:
-        return {"status": "healthy", "implemented": True, "details": self.definition.name}
+        return {
+            "status": "healthy",
+            "implemented": self.implemented,
+            "details": f"{self.definition.name} est une définition de référence; ses outils ne sont pas exécutés.",
+        }
 
 
 def _agent(**kwargs: object) -> CanonicalAgent:

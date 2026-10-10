@@ -950,7 +950,12 @@ class OrchestratorService:
                 },
                 execution_results=execution_results,
                 execution_state=execution_state,
-                unknown=list(execution_errors) + list(missing_information),
+                unknown=[
+                    *execution_errors,
+                    *missing_information,
+                    *list(knowledge_gate.missing_topics),
+                ],
+                verified_knowledge=relevant_memory,
             )
             # Conserver l'état transmis au cerveau dans la trace de réponse
             # permet au frontend et à l'audit de vérifier que TESS n'a pas

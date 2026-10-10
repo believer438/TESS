@@ -33,6 +33,13 @@ def _relevance_score(item: dict[str, Any], query: str, domain: str) -> int:
     tokens = set(re.findall(r"[\wÀ-ÿ]+", query.casefold()))
     entry_tokens = set(re.findall(r"[\wÀ-ÿ]+", searchable))
     score = len(tokens & entry_tokens)
+    normalized_query = re.sub(r"[^a-z0-9]", "", query.casefold())
+    normalized_names = (
+        re.sub(r"[^a-z0-9]", "", str(item.get(key, "")).casefold())
+        for key in ("id", "name")
+    )
+    if any(name and name in normalized_query for name in normalized_names):
+        score += 10
     if domain and domain not in {"general", ""} and domain.casefold() in searchable:
         score += 3
     if item.get("available_for_real_execution") is True:
@@ -113,7 +120,68 @@ def compact_capability_catalog(
         ],
         "workflows": [str(item) for item in list(catalog.get("workflows", []))[:24]],
         "rules": catalog.get("rules", {}),
+        **(
+            {
+                "registered_agents": [
+                    {
+                        key: item.get(key)
+                        for key in (
+                            "id", "name", "description", "domains", "capabilities",
+                            "status", "implementation_status",
+                            "available_for_real_execution",
+                        )
+                        if key in item
+                    }
+                    for item in (
+                        catalog.get("registered_agents")
+                        if isinstance(catalog.get("registered_agents"), list)
+                        else []
+                    )
+                    if isinstance(item, dict)
+                    and _matches_explicit_capability_reference(item, query)
+                ][:3]
+            }
+            if query.strip()
+            and any(
+                _matches_explicit_capability_reference(item, query)
+                for item in (
+                    catalog.get("registered_agents")
+                    if isinstance(catalog.get("registered_agents"), list)
+                    else []
+                )
+                if isinstance(item, dict)
+            )
+            else {}
+        ),
     }
+
+
+def _matches_explicit_capability_reference(item: dict[str, Any], query: str) -> bool:
+    """Expose a non-operational definition only when the user names it."""
+    normalized_query = re.sub(r"[^a-z0-9]", "", query.casefold())
+    generic_terms = {"agent", "service", "tool", "outil", "services", "outils"}
+    item_tokens = {
+        token
+        for token in re.findall(
+            r"[\wÀ-ÿ]+",
+            " ".join(str(item.get(key, "")) for key in ("id", "name")),
+        )
+        if token.casefold() not in generic_terms and len(token) > 3
+    }
+    exact_name = any(
+        normalized_name
+        and normalized_name in normalized_query
+        for normalized_name in (
+            re.sub(r"[^a-z0-9]", "", str(item.get(key, "")).casefold())
+            for key in ("id", "name")
+        )
+    )
+    query_tokens = {
+        token.casefold()
+        for token in re.findall(r"[\wÀ-ÿ]+", query)
+        if token.casefold() not in generic_terms and len(token) > 3
+    }
+    return exact_name or bool(item_tokens.intersection(query_tokens))
 
 
 def resolve_capability_request(
@@ -181,6 +249,7 @@ def build_capability_catalog(
 ) -> dict[str, Any]:
     """Construit un catalogue JSON-safe et sans secrets pour une requête."""
     agents: list[dict[str, Any]] = []
+    registered_agents: list[dict[str, Any]] = []
     if agent_registry is not None:
         definitions = getattr(agent_registry, "list_definitions", lambda: [])()
         for definition in definitions:
@@ -188,25 +257,48 @@ def build_capability_catalog(
             plugin = getattr(agent_registry, "get", lambda _id: None)(agent_id)
             implementation_name = type(plugin).__name__.casefold() if plugin is not None else ""
             metadata = getattr(definition, "metadata", {}) or {}
+            explicitly_implemented = getattr(plugin, "implemented", None)
+            if explicitly_implemented is None:
+                explicitly_implemented = getattr(
+                    getattr(plugin, "_agent", None),
+                    "implemented",
+                    metadata.get("implemented"),
+                )
+            declared_status = str(
+                getattr(definition, "status", "ONLINE")
+            ).upper().split(".")[-1]
             is_stub = (
-                "stub" in implementation_name
-                or metadata.get("stub") is True
-                or metadata.get("implemented") is False
+                plugin is not None
+                and (
+                    "stub" in implementation_name
+                    or metadata.get("stub") is True
+                    or metadata.get("implemented") is False
+                    or explicitly_implemented is False
+                )
             )
-            agents.append(
-                {
-                    "id": agent_id,
-                    "name": getattr(definition, "name", ""),
-                    "description": getattr(definition, "description", ""),
-                    "domains": list(getattr(definition, "supported_domains", []) or getattr(definition, "scope", [])),
-                    "capabilities": list(getattr(definition, "capabilities", []) or getattr(definition, "can", [])),
-                    "tools": list(getattr(definition, "tools", [])),
-                    "permissions": list(getattr(definition, "permissions", [])),
-                    "risk_level": str(getattr(definition, "risk_level", "LOW")),
-                    "status": "UNAVAILABLE" if is_stub else str(getattr(definition, "status", "ONLINE")),
-                    "available_for_real_execution": not is_stub,
-                }
-            )
+            is_available = plugin is not None and not is_stub and declared_status in {
+                "ONLINE", "ENABLED", "DEGRADED", "HEALTHY",
+            }
+            agent_entry = {
+                "id": agent_id,
+                "name": getattr(definition, "name", ""),
+                "description": getattr(definition, "description", ""),
+                "domains": list(getattr(definition, "supported_domains", []) or getattr(definition, "scope", [])),
+                "capabilities": list(getattr(definition, "capabilities", []) or getattr(definition, "can", [])),
+                "tools": list(getattr(definition, "tools", [])),
+                "permissions": list(getattr(definition, "permissions", [])),
+                "risk_level": str(getattr(definition, "risk_level", "LOW")),
+                "status": "ONLINE" if is_available else "UNAVAILABLE",
+                "implementation_status": (
+                    "UNAVAILABLE" if plugin is None
+                    else "STUB" if is_stub
+                    else "IMPLEMENTED"
+                ),
+                "available_for_real_execution": is_available,
+            }
+            registered_agents.append(agent_entry)
+            if is_available:
+                agents.append(agent_entry)
 
     tools: list[dict[str, Any]] = []
     if tool_registry is not None:
@@ -254,12 +346,13 @@ def build_capability_catalog(
                 }
             )
 
-    return {
+    result = {
         "platform_capabilities": [
             item for item in (platform_capabilities or [])
             if isinstance(item, dict)
         ],
         "agents": agents,
+        "registered_agents": registered_agents,
         "tools": tools,
         "services": services,
         "rules": {
@@ -269,6 +362,7 @@ def build_capability_catalog(
             "question_is_not_action": True,
         },
     }
+    return result
 
 
 __all__ = [

@@ -1,6 +1,6 @@
 # T.E.S.S. — L’identité, la vision et l’idée derrière le projet
 
-Believer, pour comprendre réellement T.E.S.S., il faut distinguer trois choses : ce que T.E.S.S. représente, le problème qu’il cherche à résoudre et le système intelligent qu’il doit devenir. T.E.S.S. n’est pas simplement une interface de discussion connectée à un modèle d’intelligence artificielle. L’idée est de construire un système capable de comprendre une personne, de connaître son environnement, de retrouver des informations fiables, de coordonner des services et de l’aider à accomplir des tâches concrètes.
+pour comprendre réellement T.E.S.S., il faut distinguer trois choses : ce que T.E.S.S. représente, le problème qu’il cherche à résoudre et le système intelligent qu’il doit devenir. T.E.S.S. n’est pas simplement une interface de discussion connectée à un modèle d’intelligence artificielle. L’idée est de construire un système capable de comprendre une personne, de connaître son environnement, de retrouver des informations fiables, de coordonner des services et de l’aider à accomplir des tâches concrètes.
 
 ## 1. L’identité officielle de T.E.S.S.
 

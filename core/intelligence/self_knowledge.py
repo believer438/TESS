@@ -105,11 +105,13 @@ def build_self_knowledge(
     execution_results: list[dict[str, Any]] | None = None,
     execution_state: dict[str, bool] | None = None,
     unknown: list[str] | None = None,
+    verified_knowledge: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Construit les six couches à partir de données runtime déjà validées."""
+    """Construit l'état d'auto-connaissance depuis des preuves déjà validées."""
     catalog = catalog or {}
     verified_results = verified_results or {}
     execution_results = execution_results or []
+    verified_knowledge = verified_knowledge or []
 
     capabilities: list[dict[str, Any]] = []
     if expose_capabilities:
@@ -153,10 +155,62 @@ def build_self_knowledge(
         for item in list(catalog.get("services", []))[:6]
         if isinstance(item, dict)
     ]
+    documented_facts = []
+    identity_facts: dict[str, str] = {}
+    for item in verified_knowledge:
+        if not isinstance(item, dict):
+            continue
+        metadata = item.get("metadata")
+        metadata = metadata if isinstance(metadata, dict) else {}
+        status = str(metadata.get("verification_status") or "").casefold()
+        knowledge_id = str(metadata.get("knowledge_id") or "")
+        content = str(item.get("content") or "").strip()
+        if (
+            not content
+            or status not in {"verified", "authoritative", "approved"}
+            or not knowledge_id.startswith(("tess.identity.", "tess.mission.", "tess.architecture."))
+        ):
+            continue
+        documented_facts.append({"id": knowledge_id, "fact": content[:1200]})
+        identity_facts[knowledge_id] = content[:1200]
+
+    registered_designs = [
+        {
+            key: item.get(key)
+            for key in (
+                "name", "description", "domains", "capabilities", "status",
+                "implementation_status", "available_for_real_execution",
+            )
+            if item.get(key) not in (None, "", [])
+        }
+        for item in list(catalog.get("registered_agents", []))[:8]
+        if isinstance(item, dict)
+    ]
+    full_name_fact = identity_facts.get("tess.identity.name", "")
+    _, separator, full_name = full_name_fact.partition(" signifie ")
+    if separator:
+        full_name = full_name.strip().rstrip(".")
+    else:
+        full_name = full_name_fact
 
     return {
-        "IDENTITY": {"name": "TESS", "role": "assistant conversationnel"},
+        "IDENTITY": {
+            "name": "TESS",
+            "role": "IA conçue pour comprendre les demandes et mobiliser les connaissances et outils disponibles.",
+            **(
+                {"full_name": full_name}
+                if full_name
+                else {}
+            ),
+            **(
+                {"public_vision": identity_facts["tess.identity.public_vision"]}
+                if "tess.identity.public_vision" in identity_facts
+                else {}
+            ),
+        },
+        "DOCUMENTED_SELF": documented_facts[:8],
         "CAPABILITIES": capabilities,
+        "REGISTERED_DESIGNS": registered_designs,
         "AVAILABLE_NOW": {
             "llm_provider": provider,
             "llm_model": model,
@@ -174,6 +228,11 @@ def build_self_knowledge(
             if key in {"capable", "available", "requested", "executed", "verified"}
         },
         "UNKNOWN": list(dict.fromkeys(str(item) for item in (unknown or []) if str(item).strip())),
+        "KNOWLEDGE_LIMITS": [
+            "Une définition ou un agent enregistré ne prouve pas qu'une action soit opérationnelle.",
+            "Une action externe exige un outil ou service disponible et un résultat d'exécution vérifié.",
+            "Une information absente de la connaissance vérifiée ou du catalogue runtime reste inconnue.",
+        ],
     }
 
 
