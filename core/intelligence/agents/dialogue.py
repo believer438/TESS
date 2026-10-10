@@ -1263,6 +1263,8 @@ class DialogueLLMAgent:
             "quelles sont tes capacités", "quelles sont tes capacites",
             "tes fonctionnalités", "tes fonctionnalites", "tout ce que tu peux",
             "toutes tes capacités", "toutes tes capacites", "comment peux-tu m'aider",
+            "tes agents", "tes outils", "tes services", "agents disponibles",
+            "outils disponibles", "services disponibles", "inventaire complet",
         )
         return any(marker in text for marker in markers)
 
