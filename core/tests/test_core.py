@@ -303,6 +303,55 @@ class TestOrchestrator:
         )
 
     @pytest.mark.asyncio
+    async def test_detailed_identity_retrieval_overrides_prefetched_architecture_memory(
+        self, registry: AgentRegistry, trace: TraceContext
+    ) -> None:
+        orchestrator = create_tess_core(registry, bootstrap_integrations=False)
+        retrieval = {}
+
+        async def retrieve(**kwargs):
+            retrieval.update(kwargs)
+            return [{
+                "id": "knowledge:tess.identity.name:v1",
+                "content": "T.E.S.S. signifie TECHNICAL ENHANCED SMART SYSTEM.",
+                "metadata": {
+                    "knowledge_id": "tess.identity.name",
+                    "source_type": "canonical",
+                    "verification_status": "verified",
+                },
+            }]
+
+        orchestrator._retrieve_relevant_memory = retrieve
+        result = await orchestrator.process_message(
+            ProcessMessageInput(
+                text="Salut TESS, tu peux me donner plus de détails sur toi ?",
+                session_id="sess_identity_details",
+                user_id="user_1",
+                trace=trace,
+                context={
+                    "relevant_memory": [{
+                        "id": "vector:architecture",
+                        "content": "Architecture technique non identitaire.",
+                        "metadata": {
+                            "knowledge_id": "source.system-architecture.chunk.0000",
+                            "source_type": "document",
+                            "verification_status": "verified",
+                        },
+                    }],
+                },
+            )
+        )
+
+        assert result.report["information_need"] == "knowledge"
+        assert result.report["information_scope"] == "identity"
+        assert retrieval["knowledge_scope"] == "identity"
+        knowledge_ids = {
+            item.get("metadata", {}).get("knowledge_id")
+            for item in result.report["relevant_memory"]
+        }
+        assert knowledge_ids & {"tess.identity.name", "tess.mission.intent_to_execution"}
+
+    @pytest.mark.asyncio
     async def test_fire_emergency_pipeline(self, registry: AgentRegistry, trace: TraceContext) -> None:
         orchestrator = create_tess_core(registry)
         result = await orchestrator.process_message(

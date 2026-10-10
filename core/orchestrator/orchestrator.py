@@ -346,6 +346,7 @@ class TessOrchestrator:
                     "informational_request": bool(intent_result.metadata.get("informational_request")),
                     "capability_question": bool(intent_result.metadata.get("capability_question")),
                     "information_need": information_need,
+                    "information_scope": str(intent_result.metadata.get("information_scope") or "none"),
                     "relevant_memory": relevant_memory,
                 },
             )
