@@ -280,3 +280,19 @@ leurs connecteurs le prouvent réellement.
   me donner plus de détails sur toi ? », puis « Quelle est ta mission ? » et
   contrôler que la réponse contient les faits canoniques, pas seulement le
   prompt. Ne pas exposer de secrets dans le journal.
+
+### 2026-10-10 — TESS-Architecte — preuve production
+
+- `9e4d1cf` force la recherche canonique après classification : le préchargement
+  sémantique général ne peut plus masquer le scope `identity`/`mission` choisi
+  par le modèle.
+- `c558880` route explicitement les détails de TESS vers le canonique.
+- EC2 est sur `c558880`, service `active`, readiness `READY`, RAG `UP` avec
+  663 documents.
+- Test réel invité réussi avec « Salut TESS, peux-tu me donner plus de détails
+  sur toi ? » : `information_need=knowledge`, `information_scope=identity`,
+  `dialogue_structured=true`, preuves `tess.identity.creator`,
+  `tess.identity.name`, `tess.identity.public_vision`,
+  `tess.mission.intent_to_execution` et `tess.mission.operational_pipeline`.
+  La réponse contient désormais le créateur, la signification, la mission et
+  le pipeline au lieu d'une réponse générique issue du prompt.
