@@ -19,9 +19,30 @@ from connectors.base import (
 )
 
 _EMERGENCY_SERVICES = [
-    {"service_id": "fire_goma", "type": "fire", "name": "Pompiers Goma", "priority": "P0"},
-    {"service_id": "police_goma", "type": "police", "name": "Police Goma", "priority": "P0"},
-    {"service_id": "medical_112", "type": "medical", "name": "Urgences médicales", "priority": "P0"},
+    {
+        "service_id": "fire_goma",
+        "type": "fire",
+        "name": "Pompiers Goma",
+        "priority": "P0",
+        "availability": "mock_only",
+        "contactable": False,
+    },
+    {
+        "service_id": "police_goma",
+        "type": "police",
+        "name": "Police Goma",
+        "priority": "P0",
+        "availability": "mock_only",
+        "contactable": False,
+    },
+    {
+        "service_id": "medical_112",
+        "type": "medical",
+        "name": "Urgences médicales (référence mock, aucun numéro confirmé)",
+        "priority": "P0",
+        "availability": "mock_only",
+        "contactable": False,
+    },
 ]
 
 
@@ -45,10 +66,12 @@ class EmergencyMockProvider(Provider):
                 provider_id=self.provider_id,
                 provider_role=self.role,
                 mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.SUCCESS,
-                verified=True,
+                status=ConnectorStatus.PARTIAL,
+                verified=False,
                 operation=operation,
                 data={"services": services, "city": "Goma"},
+                error_code="MOCK_CATALOGUE_ONLY",
+                warning="catalogue de développement uniquement; aucun service ni numéro n'est vérifié ou contactable",
             )
         if operation == "report_incident":
             return ConnectorResult(
@@ -131,13 +154,15 @@ class EmergencyLocalFallbackProvider(Provider):
                 provider_role=self.role,
                 mode=IntegrationMode.MOCK,
                 status=ConnectorStatus.PARTIAL,
-                verified=True,
+                verified=False,
                 operation=operation,
                 data={
                     "services": _EMERGENCY_SERVICES,
                     "offline_mode": True,
                     "note": "cache local Goma — synchronisation différée",
                 },
+                error_code="MOCK_CATALOGUE_ONLY",
+                warning="cache local uniquement; aucun service ni numéro n'est vérifié ou contactable",
             )
         if operation == "report_incident":
             return ConnectorResult(

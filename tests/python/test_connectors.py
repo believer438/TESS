@@ -115,3 +115,17 @@ def test_tool_send_emergency_alert_alias():
     assert result["verified"] is False
     assert result["data"]["status"] == "NOT_EXECUTED"
     assert result["operation"] == "report_incident"
+
+
+def test_emergency_service_catalogue_is_not_presented_as_verified():
+    registry = get_connector_registry()
+    result = registry.execute("emergency", "list_services", {"incident_type": "medical"})
+
+    assert result.status.value == "PARTIAL"
+    assert result.verified is False
+    assert result.error_code == "MOCK_CATALOGUE_ONLY"
+    services = result.data["services"]
+    assert services
+    assert all(service["contactable"] is False for service in services)
+    assert all(service["availability"] == "mock_only" for service in services)
+    assert any("aucun numéro confirmé" in service["name"] for service in services)
