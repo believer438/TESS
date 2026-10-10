@@ -1000,9 +1000,21 @@ class DialogueLLMAgent:
                 content for knowledge_id, content in verified
                 if knowledge_id.startswith(("tess.identity.", "tess.mission."))
             ]
-            grounded = " ".join((structured_identity or [content for _, content in verified])[:3])
             if identity_scope:
-                return grounded
+                identity_facts = [
+                    content for knowledge_id, content in verified
+                    if knowledge_id.startswith("tess.identity.")
+                ]
+                mission_facts = [
+                    content for knowledge_id, content in verified
+                    if knowledge_id.startswith("tess.mission.")
+                ]
+                # Une question identité + mission doit toujours recevoir les
+                # deux sous-réponses, même si le retrieval classe d'abord
+                # plusieurs faits d'identité.
+                selected = (identity_facts[:2] + mission_facts[:2]) or structured_identity[:4]
+                return " ".join(selected)
+            grounded = " ".join((structured_identity or [content for _, content in verified])[:3])
             if available:
                 answer = f"{grounded} Capacités actuellement disponibles : {', '.join(available[:4])}."
                 semantic_query = str(outcome.get("information_query") or text).casefold()

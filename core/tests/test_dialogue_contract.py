@@ -348,6 +348,45 @@ def test_identity_scope_has_priority_over_capability_catalog() -> None:
     assert "Conversation TESS" not in answer
 
 
+def test_identity_scope_keeps_mission_after_multiple_identity_facts() -> None:
+    answer = DialogueLLMAgent._grounded_capability_answer(
+        text="Que signifie TESS et quelle est sa mission ?",
+        outcome={
+            "capability_question": True,
+            "information_need": "knowledge",
+            "information_scope": "identity",
+            "relevant_memory": [
+                *[
+                    {
+                        "content": content,
+                        "metadata": {
+                            "knowledge_id": knowledge_id,
+                            "verification_status": "verified",
+                        },
+                    }
+                    for knowledge_id, content in (
+                        ("tess.identity.creator", "Créé par Believer."),
+                        ("tess.identity.name", "TECHNICAL ENHANCED SMART SYSTEM."),
+                        ("tess.identity.public_vision", "L'Œil de la ville."),
+                    )
+                ],
+                {
+                    "content": "La mission de T.E.S.S. est d'aider sous contrôle.",
+                    "metadata": {
+                        "knowledge_id": "tess.mission.intent_to_execution",
+                        "verification_status": "verified",
+                    },
+                },
+            ],
+        },
+        capabilities={"platform_capabilities": []},
+    )
+
+    assert answer is not None
+    assert "TECHNICAL ENHANCED SMART SYSTEM" in answer
+    assert "mission de T.E.S.S." in answer
+
+
 @pytest.mark.asyncio
 async def test_grounded_capability_answer_does_not_bypass_real_safety_intake() -> None:
     model = LocalCapabilityModel()
