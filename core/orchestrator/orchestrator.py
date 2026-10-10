@@ -149,7 +149,12 @@ class TessOrchestrator:
         self.planning_agent = planning_agent or PlanningAgent(agent_registry)
         self.memory = memory or MemorySystem()
         self.context_engine = context_engine or ContextEngine(self.memory)
-        self.intent_engine = intent_engine or IntentEngine()
+        # A registry-backed engine is mandatory by default. Without the live
+        # registry, IntentEngine enables its legacy lexical classifier, which
+        # would let a direct TessOrchestrator construction bypass the model
+        # before semantic validation. The explicit dependency remains
+        # injectable for isolated legacy tests and integrations.
+        self.intent_engine = intent_engine or IntentEngine(agent_registry=agent_registry)
         self._intent_classifier = intent_classifier
         self.workflow_engine = workflow_engine or WorkflowEngine()
         self.audit_logger = audit_logger or AuditLogger()

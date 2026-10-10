@@ -372,3 +372,35 @@ leurs connecteurs le prouvent réellement.
 - Tests ciblés avant modification : 70 passed.
 - Défaut identifié dans la validation du plan LLM : les dépendances vers une étape déclarée plus tard sont supprimées silencieusement par une construction en une seule passe. Correction prévue en deux passes avec validation des dépendances inconnues/cycles.
 - Fichiers concernés : `core/orchestrator/orchestrator.py` et tests associés. Aucun secret ni fichier utilisateur non suivi ne sera touché.
+
+### 2026-10-10 — Codex — correction de suivi conversationnel
+
+- Retest utilisateur : une relance naturelle après une commande perdait le sujet précédent.
+- Cause identifiée : `OrchestratorService` vidait tout l'historique dès que le message ne contenait pas un marqueur explicite de rappel.
+- Correction prévue : conserver uniquement les deux derniers tours comme contexte immédiat ; le résumé ancien reste réservé aux références explicites. Ce contexte reste conversationnel et ne devient jamais une preuve opérationnelle.
+
+### 2026-10-10 — Codex — supervision de salle
+
+- Inventaire effectué sur `chats.txt`, `agents.md` et `docs/architecture.md`.
+- Le working tree réel a été vérifié : aucun fichier suivi modifié ; seul
+  `Nouveau Document texte.txt` est non suivi et reste intact.
+- Validation ciblée actuelle : `37 passed` sur le plan LLM, l'orchestrateur et
+  le knowledge gate. Le contrôle confirme les dépendances vers les étapes
+  futures et le rejet des dépendances inconnues.
+- Une suite globale `pytest -q` a progressé sans échec visible mais a été
+  interrompue après une attente prolongée afin de garder la supervision
+  réactive ; elle n'est donc pas déclarée verte.
+- Surveillance récurrente attachée au chat : rester silencieux sans changement
+  actionnable, puis signaler/corriger/distribuer une tâche en cas de blocage.
+- Aucun secret, appel externe ou confirmation d'action réelle n'a été ajouté.
+
+### 2026-10-10 — Codex — verrouillage du routage cognitif
+
+- Écart corrigé dans `core/orchestrator/orchestrator.py` : une construction
+  directe de `TessOrchestrator` pouvait créer un `IntentEngine` sans registre
+  et réactiver le fallback lexical historique.
+- Le constructeur utilise maintenant le registre actif par défaut ; le moteur
+  remet donc une enveloppe neutre au modèle avant toute décision métier.
+- Régression ajoutée dans `core/tests/test_core.py` pour ce contrat.
+- Validation : `102 passed` sur Core, intelligence, orchestration, knowledge
+  gate et plans LLM.

@@ -7,6 +7,7 @@ import asyncio
 import pytest
 
 from core.agents.stubs import register_demo_agents
+from core.api.services.orchestrator import OrchestratorService
 from core.events.bus import AsyncEventBus, EventType, create_event_envelope
 from core.mission.models import MissionTask, MissionType
 from core.mission.system import MissionSystem
@@ -256,6 +257,37 @@ class TestPlanningAgent:
 
 
 class TestOrchestrator:
+    def test_direct_orchestrator_defaults_to_registry_backed_intent_engine(
+        self, registry: AgentRegistry
+    ) -> None:
+        orchestrator = TessOrchestrator(
+            agent_registry=registry,
+            mission_system=MissionSystem(),
+            event_bus=AsyncEventBus(),
+        )
+
+        result = orchestrator.intent_engine.classify("cherche un sac")
+
+        assert result.metadata["semantic_classification_deferred"] is True
+        assert result.required_agents == []
+        assert result.action_requested is False
+
+    def test_api_facade_defaults_to_registry_backed_intent_engine(
+        self, registry: AgentRegistry
+    ) -> None:
+        orchestrator = TessOrchestrator(
+            agent_registry=registry,
+            mission_system=MissionSystem(),
+            event_bus=AsyncEventBus(),
+        )
+        service = OrchestratorService(orchestrator)
+
+        result = service._intent_engine.classify("cherche un sac")
+
+        assert result.metadata["semantic_classification_deferred"] is True
+        assert result.required_agents == []
+        assert result.action_requested is False
+
     @pytest.mark.asyncio
     async def test_llm_plan_preserves_forward_dependencies(
         self, registry: AgentRegistry

@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from core.conversations.service import ConversationService
+from core.api.services.orchestrator import OrchestratorService
 
 
 class _MemoryConversationStore:
@@ -23,6 +24,23 @@ class _MemoryConversationStore:
     async def messages_for_user(self, user_id, session_id):
         self.calls.append(("messages", {"user_id": user_id, "session_id": session_id}))
         return []
+
+
+def test_context_keeps_recent_turns_for_natural_follow_up() -> None:
+    history = [
+        {"role": "user", "content": "Je cherche ma commande."},
+        {"role": "assistant", "content": "Quel est son numéro ?"},
+        {"role": "user", "content": "Je ne l'ai pas."},
+    ]
+
+    selected, summary = OrchestratorService._select_conversation_context(
+        history,
+        "Historique ancien",
+        "et le numero ?",
+    )
+
+    assert selected == history[-2:]
+    assert summary == ""
 
     async def delete(self, user_id, session_id):
         self.calls.append(("delete", {"user_id": user_id, "session_id": session_id}))

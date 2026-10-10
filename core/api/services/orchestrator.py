@@ -67,7 +67,12 @@ class OrchestratorService:
     ) -> None:
         self._orchestrator = orchestrator
         self._context_engine = context_engine or ContextEngine()
-        self._intent_engine = intent_engine or IntentEngine()
+        # Keep the API facade on the same registry-backed cognitive contract
+        # as the Core. A standalone service must not silently restore the
+        # legacy keyword router before the model gets the request.
+        self._intent_engine = intent_engine or IntentEngine(
+            agent_registry=orchestrator.agent_registry
+        )
         self._llm_provider = llm_provider
         self._dialogue_llm = DialogueLLMAgent(llm_provider) if llm_provider is not None else None
         self._connect_service = None
@@ -205,15 +210,11 @@ class OrchestratorService:
             if guest_mode and not supplied_history
             else []
         )
-        conversation_history = (guest_history + supplied_history)[-8:]
-        if conversation_history and not self._history_is_requested(text):
-            # L'historique est un contexte à la demande. Injecter tout le
-            # passé dans chaque tour permettait à une ancienne demande (par
-            # exemple une route) de contaminer une nouvelle question bancaire.
-            # Les références explicites restent résolues par le contexte et le
-            # dossier actif, sans supprimer la mémoire réellement demandée.
-            conversation_history = []
-            conversation_summary = ""
+        conversation_history, conversation_summary = self._select_conversation_context(
+            (guest_history + supplied_history)[-8:],
+            conversation_summary,
+            text,
+        )
         history_dependent = bool(conversation_history or conversation_summary)
         pending_case = (
             self._guest_cases.get(guest_case_key)
@@ -1600,6 +1601,23 @@ class OrchestratorService:
             )
         except Exception as exc:
             logger.warning("Persistance mémoire vectorielle différée échouée: %s", exc)
+
+    @staticmethod
+    def _select_conversation_context(
+        history: list[dict[str, str]],
+        summary: str,
+        text: str,
+    ) -> tuple[list[dict[str, str]], str]:
+        """Conserve le contexte immédiat sans confondre mémoire et preuve.
+
+        Les deux derniers tours permettent les relances naturelles (« et le
+        numéro ? », « pourquoi faire ? »). Le résumé ancien reste réservé aux
+        références explicites afin d'éviter qu'un ancien sujet contamine une
+        nouvelle demande.
+        """
+        if not history or OrchestratorService._history_is_requested(text):
+            return history, summary
+        return history[-2:], ""
 
     @staticmethod
     def _history_is_requested(text: str) -> bool:
