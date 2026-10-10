@@ -221,7 +221,15 @@ class TessOrchestrator:
                 force_runtime_knowledge=True,
                 knowledge_scope=str(intent_result.metadata.get("information_scope") or "none"),
             )
-        elif not relevant_memory and information_need in {"knowledge", "memory"}:
+        elif information_need == "knowledge":
+            # La façade API peut avoir préchargé une recherche sémantique
+            # générale avant que le classifieur cognitif ne choisisse le
+            # besoin et son scope. Cette liste ne remplace pas la recherche
+            # canonique : une fois `identity`, `mission`, `architecture`, etc.
+            # déterminé, le Core doit demander au RAG les preuves de ce scope.
+            # Sinon une question sur TESS reçoit par erreur des documents de
+            # déploiement ou d'architecture simplement parce qu'ils étaient
+            # les premiers voisins vectoriels.
             relevant_memory = await self._retrieve_relevant_memory(
                 user_id=input_data.user_id,
                 query=str(intent_result.metadata.get("information_query") or input_data.text),
