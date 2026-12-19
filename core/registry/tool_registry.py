@@ -149,6 +149,13 @@ _OPERATION_META: dict[str, dict[str, Any]] = {
         "permissions": ["geo:read", "location"],
         "risk_level": RiskLevel.LOW,
         "confirmation_required": False,
+        "required_inputs": ["query"],
+        "input_schema": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+            "additionalProperties": False,
+        },
     },
     "route": {
         "permissions": ["geo:read"],
@@ -159,6 +166,16 @@ _OPERATION_META: dict[str, dict[str, Any]] = {
         "permissions": ["emergency:report"],
         "risk_level": RiskLevel.CRITICAL,
         "confirmation_required": True,
+        "required_inputs": ["incident_type", "location"],
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "incident_type": {"type": "string"},
+                "location": {"type": "string"},
+            },
+            "required": ["incident_type", "location"],
+            "additionalProperties": False,
+        },
     },
     "dispatch": {
         "permissions": ["emergency:dispatch"],
@@ -343,6 +360,9 @@ class InMemoryToolRegistry:
             unknown = sorted(set(params) - set(properties))
             if unknown:
                 raise ValueError(f"Paramètres inconnus pour {tool_id}: {', '.join(unknown)}")
+        schema_error = _schema_error(params, definition.input_schema)
+        if schema_error:
+            raise ValueError(f"Paramètres invalides pour {tool_id}: {schema_error}")
 
         service = connect_service or get_connect_service()
         result = service.execute_via_connector(
@@ -413,7 +433,10 @@ def _build_tool_definition(
         permissions=meta.get("permissions", [f"{connector_id}:read"]),
         risk_level=meta.get("risk_level", RiskLevel.LOW),
         confirmation_required=meta.get("confirmation_required", False),
-        input_schema={"type": "object", "additionalProperties": True},
+        input_schema=meta.get(
+            "input_schema",
+            {"type": "object", "additionalProperties": True},
+        ),
         output_schema={"type": "object", "additionalProperties": True},
         required_inputs=list(meta.get("required_inputs", [])),
     )
@@ -554,11 +577,19 @@ def _domain_tool_to_core(tool) -> ToolDefinition:
     risk = tool.risk_level
     if isinstance(risk, str):
         risk = RiskLevel(risk)
+    agent_ids = list(tool.agent_ids)
+    canonical_agents = {
+        "search_product": ["market-agent"],
+        "get_product": ["market-agent"],
+    }
+    for agent_id in canonical_agents.get(tool.tool_id, []):
+        if agent_id not in agent_ids:
+            agent_ids.append(agent_id)
     return ToolDefinition(
         tool_id=tool.tool_id,
         name=tool.name,
         description=tool.description,
-        agent_ids=list(tool.agent_ids),
+        agent_ids=agent_ids,
         permissions=list(tool.permissions),
         risk_level=risk,
         confirmation_required=tool.confirmation_required,

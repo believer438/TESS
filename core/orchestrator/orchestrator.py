@@ -865,14 +865,51 @@ class TessOrchestrator:
         agent_capabilities = {
             capability for values in capabilities.values() for capability in values
         }
+        capabilities_by_agent = {
+            agent_id: set(values) for agent_id, values in capabilities.items()
+        }
         relevant = []
         for tool in self.tool_registry.list():
             attached_agents = set(tool.agent_ids)
-            if attached_agents & selected_agents or (
+            selected_agent_declared_tool = any(
+                tool.tool_id in capabilities_by_agent.get(agent_id, set())
+                and (not attached_agents or agent_id in attached_agents)
+                for agent_id in selected_agents
+            )
+            unattached_declared_tool = (
                 not attached_agents and tool.tool_id in agent_capabilities
-            ):
+            )
+            if selected_agent_declared_tool or unattached_declared_tool:
                 relevant.append(tool)
         return relevant
+
+    @staticmethod
+    def _compact_planning_context(context: dict[str, Any]) -> dict[str, Any]:
+        """Expose only active-case fields that can fill the current plan inputs."""
+        request_context = context.get("request_context")
+        pending_case = (
+            request_context.get("pending_case")
+            if isinstance(request_context, dict)
+            else None
+        )
+        if not isinstance(pending_case, dict):
+            return {}
+
+        allowed_fields = (
+            "case_id", "type", "domain", "description", "location", "country",
+            "danger_immediate", "requested_action", "status", "document_type",
+            "missing_information",
+        )
+        compact_case: dict[str, Any] = {}
+        for key in allowed_fields:
+            value = pending_case.get(key)
+            if isinstance(value, str):
+                compact_case[key] = value[:320]
+            elif isinstance(value, bool):
+                compact_case[key] = value
+            elif isinstance(value, list) and key == "missing_information":
+                compact_case[key] = [str(item)[:80] for item in value[:8]]
+        return {"active_case": compact_case} if compact_case else {}
 
     async def _build_execution_plan(
         self,
@@ -951,6 +988,7 @@ class TessOrchestrator:
                     "agent_capabilities": capabilities,
                     "available_tool_ids": tool_ids,
                     "tool_catalog": tool_catalog,
+                    "active_context": self._compact_planning_context(context),
                 },
             )
         except Exception as exc:  # noqa: BLE001 — planner boundary
@@ -1026,7 +1064,11 @@ class TessOrchestrator:
                 capability=action,
                 assigned_agent=agent_id,
                 priority=priority,
-                input={"intent": intent, "llm_step_id": step.step_id},
+                input={
+                    "intent": intent,
+                    "llm_step_id": step.step_id,
+                    "tool_arguments": dict(getattr(step, "arguments", {}) or {}),
+                },
             )
             tasks.append(task)
             step_to_task_id[step.step_id] = task.task_id
@@ -2481,10 +2523,7 @@ def _create_intent_classifier(
 
     return IntentClassifierLLM(
         intent_engine=intent_engine,
-        llm=create_llm_provider(
-            settings,
-            provider_override=settings.ai_router_provider,
-        ),
+        llm=create_llm_provider(settings),
         capability_provider=(
             lambda: build_capability_catalog(
                 agent_registry=agent_registry,

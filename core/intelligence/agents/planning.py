@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from typing import Any
@@ -16,9 +17,12 @@ _PLANNING_SYSTEM = """Tu es l'agent de planification TESS.
 Produis un plan JSON: {
   "goal": "...",
   "rationale": "...",
-  "steps": [{"step_id": "t1", "action": "...", "agent_hint": "...", "dependencies": [], "parallel_group": 0}]
+  "steps": [{"step_id": "t1", "action": "...", "agent_hint": "...", "arguments": {}, "dependencies": [], "parallel_group": 0}]
 }
 Utilise uniquement les identifiants exacts d'agents et de capacités fournis.
+Pour chaque outil, fournis dans arguments les seuls paramètres nécessaires en respectant
+exactement son input_schema, extraits de la demande et du contexte. N'invente jamais une
+valeur absente; laisse le champ absent et TESS demandera une précision.
 Respecte le principe: policy → permissions → exécution. Pas d'actions sensibles sans confirmation."""
 
 _REVIEW_SYSTEM = """Tu es le contrôleur de résultats de TESS.
@@ -55,7 +59,12 @@ class PlanningLLMAgent:
             f"Agents disponibles: {agents_hint or 'non spécifiés'}"
         )
         if context:
-            user_prompt += f"\nContexte: {context}"
+            user_prompt += "\nContexte ciblé: " + json.dumps(
+                context,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                default=str,
+            )
 
         try:
             response = await self._llm.complete_json(
@@ -140,6 +149,11 @@ class PlanningLLMAgent:
                 step_id=str(s.get("step_id", f"t{i}")),
                 action=str(s.get("action", "")),
                 agent_hint=s.get("agent_hint"),
+                arguments=(
+                    dict(s.get("arguments", {}))
+                    if isinstance(s.get("arguments", {}), dict)
+                    else {}
+                ),
                 dependencies=[str(d) for d in s.get("dependencies", [])],
                 parallel_group=int(s.get("parallel_group", 0)),
             )

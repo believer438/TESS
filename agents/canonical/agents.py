@@ -1,17 +1,19 @@
-"""Contrats et stubs exécutables des quatre agents métier T.E.S.S."""
+"""Agents métier canoniques, exécutés via les outils vérifiés de T.E.S.S."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from agents.base.agent import AgentDefinition, AgentHandleInput, AgentHandleResult, BaseAgent
 
 
 @dataclass
 class CanonicalAgent(BaseAgent):
-    implemented = False
+    implemented = True
     _definition: AgentDefinition
     _event_bus: object | None = field(default=None, repr=False)
+    _tool_registry: Any | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         BaseAgent.__init__(self, self._event_bus)
@@ -20,21 +22,111 @@ class CanonicalAgent(BaseAgent):
     def definition(self) -> AgentDefinition:
         return self._definition
 
+    def bind_tool_registry(self, registry: Any) -> None:
+        self._tool_registry = registry
+
     async def handle(self, input: AgentHandleInput) -> AgentHandleResult:
-        # La compréhension et l'exécution appartiennent à l'orchestrateur et
-        # aux tools. Cet agent ne fabrique jamais une confirmation d'action.
+        tool_id = str(input.context.get("capability") or "")
+        if tool_id not in self.definition.tools:
+            return AgentHandleResult(
+                agent_id=self.definition.id,
+                status="REJECTED",
+                message="Cette capacité n'est pas déclarée par l'agent.",
+                output={"executed": False, "error": "undeclared_capability", "tool_id": tool_id},
+            )
+        if self._tool_registry is None:
+            return AgentHandleResult(
+                agent_id=self.definition.id,
+                status="REJECTED",
+                message="Le registre d'outils n'est pas configuré.",
+                output={"executed": False, "error": "tool_registry_unavailable", "tool_id": tool_id},
+            )
+        definition = self._tool_registry.get(tool_id)
+        if definition is None:
+            return AgentHandleResult(
+                agent_id=self.definition.id,
+                status="REJECTED",
+                message="L'outil demandé n'est pas enregistré.",
+                output={"executed": False, "error": "tool_unregistered", "tool_id": tool_id},
+            )
+
+        arguments = input.context.get("tool_arguments", {})
+        if not isinstance(arguments, dict):
+            return AgentHandleResult(
+                agent_id=self.definition.id,
+                status="REJECTED",
+                message="Les arguments de l'outil sont invalides.",
+                output={"executed": False, "error": "invalid_arguments", "tool_id": tool_id},
+            )
+        required = set(definition.required_inputs)
+        required.update(definition.input_schema.get("required", []))
+        missing = sorted(name for name in required if arguments.get(name) in (None, ""))
+        if missing:
+            return AgentHandleResult(
+                agent_id=self.definition.id,
+                status="WAITING_USER",
+                message=(
+                    f"Il manque un paramètre pour {definition.name}: "
+                    f"{', '.join(missing)}."
+                ),
+                output={
+                    "executed": False,
+                    "requires_user_input": True,
+                    "missing_fields": missing,
+                    "tool_id": tool_id,
+                },
+            )
+
+        request_context = input.context.get("request_context")
+        confirmed = (
+            isinstance(request_context, dict)
+            and request_context.get("confirmed") is True
+        )
+        if definition.confirmation_required and not confirmed:
+            return AgentHandleResult(
+                agent_id=self.definition.id,
+                status="WAITING_USER",
+                message=f"Une confirmation explicite est requise avant {definition.name}.",
+                output={"executed": False, "requires_confirmation": True, "tool_id": tool_id},
+            )
+
+        try:
+            result = self._tool_registry.execute(
+                tool_id,
+                str(input.context.get("user_id", "")),
+                arguments,
+                agent_id=self.definition.id,
+                permissions=list(input.context.get("user_permissions", [])),
+                confirmed=confirmed,
+            )
+        except (KeyError, PermissionError, ValueError) as exc:
+            return AgentHandleResult(
+                agent_id=self.definition.id,
+                status="REJECTED",
+                message=f"L'outil a refusé la demande: {exc}",
+                output={"executed": False, "error": type(exc).__name__, "tool_id": tool_id},
+            )
+
+        verified = (
+            str(result.get("status", "")).upper() == "SUCCESS"
+            and result.get("verified") is True
+            and str(result.get("mode", "")).upper() not in {"MOCK", "SIMULATED"}
+        )
         return AgentHandleResult(
             agent_id=self.definition.id,
-            status="ACCEPTED",
+            status="COMPLETED" if verified else "REJECTED",
             message=(
-                f"{self.definition.name} a reçu la demande; aucune action externe "
-                "n'est déclarée exécutée sans résultat vérifié d'un tool."
+                f"{definition.name} exécuté et vérifié."
+                if verified
+                else f"{definition.name} n'a pas renvoyé de résultat réel vérifié."
             ),
             output={
-                "handled": True,
-                "action_executed": False,
+                "tool_id": tool_id,
+                "executed": verified,
+                "verified": verified,
+                "provider_state": "VERIFIED" if verified else "UNAVAILABLE",
+                "result": result,
                 "mission_id": input.mission_id,
-                "available_tools": list(self.definition.tools),
             },
         )
 
@@ -42,7 +134,10 @@ class CanonicalAgent(BaseAgent):
         return {
             "status": "healthy",
             "implemented": self.implemented,
-            "details": f"{self.definition.name} est une définition de référence; ses outils ne sont pas exécutés.",
+            "details": (
+                f"{self.definition.name} exécute les capacités par le Tool Registry "
+                "et les connecteurs TESS."
+            ),
         }
 
 
@@ -65,7 +160,7 @@ CITY_AGENT = _agent(
     id="city-agent", name="CityAgent", domain="city",
     description="Ville, risques urbains, signalements et urgences.",
     permissions=["geo:read", "incident:create", "emergency:report"],
-    tools=["search_place", "case.create", "report_incident", "result_verification"],
+    tools=["search_place", "send_emergency_alert"],
     scope=["city", "risks", "emergency", "infrastructure"],
     can=["qualifier un signalement", "collecter les informations d'urgence", "suivre une intervention"],
     cannot=["confirmer un fait non vérifié", "déclarer un secours contacté sans preuve"],
@@ -76,7 +171,7 @@ MARKET_AGENT = _agent(
     id="market-agent", name="MarketAgent", domain="commerce",
     description="Commerce B-Market, produits, commandes, livraisons et litiges.",
     permissions=["commerce:read", "commerce:cart", "commerce:order"],
-    tools=["search_products", "get_product", "add_to_cart", "payment_status", "result_verification"],
+    tools=["search_product", "get_product"],
     scope=["market", "commerce", "orders", "delivery", "disputes"],
     can=["consulter le catalogue réel", "suivre une commande", "préparer une action commerciale"],
     cannot=["inventer un prix ou une disponibilité", "confirmer un achat sans résultat vérifié"],

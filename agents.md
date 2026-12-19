@@ -25,6 +25,30 @@ Avant toute modification importante :
 Ne jamais créer une seconde version d'un contrat sans justification et période
 de compatibilité.
 
+## 2.1 Consignes permanentes du propriétaire
+
+Avant chaque intervention, relire les spécifications `../00_AGENT.md` à
+`../09_INFRASTRUCTURE_TESTS_AND_ROADMAP.md`, les documents texte de référence (notamment
+Markdown) de `attached_assets/` et les documents de cadrage à la racine de `tests/`. Ces textes
+décrivent l'intention métier et doivent rester le contexte de référence des tâches
+suivantes. Ne jamais recopier tout leur contenu dans un prompt envoyé au modèle.
+
+- Garder le runtime léger, modulaire et événementiel. Le Core Python pilote les états,
+  les événements, les permissions et l'exécution effective des outils.
+- Utiliser un seul modèle configurable par déploiement pour le raisonnement T.E.S.S.;
+  aucun fallback silencieux vers un second modèle ou fournisseur.
+- Limiter chaque appel LLM au contexte directement utile. Commencer par des catalogues,
+  plans, métadonnées et résumés; charger les extraits ou données détaillées à la demande.
+  Si une donnée nécessaire manque, demander une précision ou appeler une capacité de
+  lecture autorisée au lieu d'inventer ou d'envoyer tout le corpus.
+- Ne pas coder en dur le jugement métier qui relève du modèle. Garder déterministes les
+  contrôles techniques de sécurité, schémas, permissions, limites, confirmations, audit
+  et vérification des résultats.
+- Si une clé, un service ou un identifiant externe manque, l'inscrire dans
+  `docs/DEVELOPMENT_GAPS.md` et continuer les tâches locales indépendantes.
+- B-ID reste la source centrale d'identité selon les règles du dépôt parent. Aucun secret
+  ne va dans le code, les prompts, le frontend ou Git.
+
 ## 3. Frontières obligatoires
 
 Les couches restent séparées :

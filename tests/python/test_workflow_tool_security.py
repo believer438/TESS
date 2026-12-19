@@ -64,3 +64,31 @@ def test_tool_registry_rejects_missing_permission_context() -> None:
     with pytest.raises(PermissionError, match="Permissions explicites requises"):
         registry.execute("send_sms", "u1", {"to": "+243000000000", "body": "x"})
 
+
+def test_tool_registry_rejects_arguments_that_do_not_match_schema() -> None:
+    registry = InMemoryToolRegistry()
+    registry.register(
+        ToolDefinition(
+            tool_id="lookup",
+            name="Lookup",
+            agent_ids=["city-agent"],
+            permissions=["geo:read"],
+            input_schema={
+                "type": "object",
+                "required": ["query"],
+                "properties": {"query": {"type": "string"}},
+                "additionalProperties": False,
+            },
+        ),
+        ConnectorToolBinding(connector_id="maps", operation="search_places"),
+    )
+
+    with pytest.raises(ValueError, match="Paramètres invalides pour lookup"):
+        registry.execute(
+            "lookup",
+            "u1",
+            {"query": {"unexpected": "object"}},
+            agent_id="city-agent",
+            permissions=["geo:read"],
+        )
+

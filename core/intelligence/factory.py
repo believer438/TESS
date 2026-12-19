@@ -1,4 +1,4 @@
-"""Factory — instancie les providers selon TESS_AI_PROVIDER."""
+"""Factory — instancie le fournisseur LLM unique sélectionné par TESS_AI_PROVIDER."""
 
 from __future__ import annotations
 
@@ -27,18 +27,15 @@ from core.intelligence.providers.heuristic import (
 )
 from core.intelligence.providers.openai_provider import OpenAIEmbeddingProvider, OpenAILLMProvider
 from core.intelligence.providers.ollama_provider import OllamaLLMProvider
-from core.intelligence.providers.llm_gateway import LLMGateway
 
 
 def create_llm_provider(
     settings: AISettings | None = None,
-    *,
-    provider_override: AIProviderName | None = None,
 ) -> LLMProvider:
     cfg = settings or get_ai_settings()
-    provider = provider_override or cfg.effective_provider()
+    provider = cfg.effective_provider()
     if provider == AIProviderName.OPENROUTER:
-        primary = OpenAILLMProvider(
+        return OpenAILLMProvider(
             cfg,
             provider_name="openrouter",
             api_key=cfg.openrouter_api_key or cfg.ai_api_key,
@@ -46,29 +43,9 @@ def create_llm_provider(
             model=cfg.openrouter_model,
             fallback_to_heuristic=False,
         )
-        groq_key = cfg.groq_api_key or cfg.ai_api_key
-        fallback = (
-            OpenAILLMProvider(
-                cfg,
-                provider_name="groq",
-                api_key=groq_key,
-                base_url=cfg.groq_base_url,
-                model=cfg.groq_model,
-                fallback_to_heuristic=False,
-            )
-            if groq_key
-            else None
-        )
-        # Le fallback Groq utilise un modèle conversationnel disponible et
-        # adapté à une enveloppe courte; il ne consomme pas toute sa sortie
-        # en raisonnement interne comme certains modèles reasoning.
-        # Groq applique une limite de sortie par minute. Les réponses TESS
-        # sont courtes ; réserver 96 tokens suffit au contrat structuré tout
-        # en évitant de consommer 128 tokens pour chaque repli.
-        return LLMGateway(primary, fallback, fallback_max_tokens=160)
     if provider in {AIProviderName.OPENAI, AIProviderName.GROQ}:
         if provider == AIProviderName.GROQ:
-            primary = OpenAILLMProvider(
+            return OpenAILLMProvider(
                 cfg,
                 provider_name=provider.value,
                 api_key=cfg.groq_api_key or cfg.ai_api_key,
@@ -76,35 +53,19 @@ def create_llm_provider(
                 model=cfg.groq_model if cfg.groq_api_key else cfg.ai_model,
                 fallback_to_heuristic=False,
             )
-            # La production peut utiliser Groq comme voie principale lorsque
-            # le modèle gratuit OpenRouter est en 429. OpenRouter reste un
-            # repli API ; l'heuristique ne remplace jamais le cerveau LLM.
-            openrouter_key = cfg.openrouter_api_key or cfg.ai_api_key
-            fallback = (
-                OpenAILLMProvider(
-                    cfg,
-                    provider_name="openrouter",
-                    api_key=openrouter_key,
-                    base_url=cfg.openrouter_base_url,
-                    model=cfg.openrouter_model,
-                    fallback_to_heuristic=False,
-                )
-                if openrouter_key
-                else None
-            )
-            return LLMGateway(primary, fallback, fallback_max_tokens=160)
-        return LLMGateway(
-            OpenAILLMProvider(cfg, provider_name=provider.value, fallback_to_heuristic=False),
-            HeuristicLLMProvider(),
+        return OpenAILLMProvider(
+            cfg,
+            provider_name=provider.value,
+            fallback_to_heuristic=False,
         )
     if provider == AIProviderName.AZURE_OPENAI:
-        return LLMGateway(AzureOpenAILLMProvider(cfg), HeuristicLLMProvider())
+        return AzureOpenAILLMProvider(cfg)
     if provider == AIProviderName.ANTHROPIC:
-        return LLMGateway(AnthropicLLMProvider(cfg), HeuristicLLMProvider())
+        return AnthropicLLMProvider(cfg)
     if provider == AIProviderName.OLLAMA:
         # Aucun fallback cloud : le mode local ne consomme jamais de tokens
         # distants lorsque le runtime local est indisponible.
-        return LLMGateway(OllamaLLMProvider(cfg))
+        return OllamaLLMProvider(cfg)
     return HeuristicLLMProvider()
 
 

@@ -49,9 +49,7 @@ class TestProviderFactory:
             ai_base_url="https://api.groq.com/openai/v1",
         )
         provider = create_llm_provider(settings)
-        # Même Groq passe par la porte unique : aucun provider ne possède
-        # désormais son propre fallback heuristique.
-        assert provider.provider_name == "llm-gateway"
+        assert provider.provider_name == "groq"
 
     def test_ollama_is_local_and_has_no_cloud_fallback(self) -> None:
         settings = AISettings(
@@ -60,21 +58,19 @@ class TestProviderFactory:
             ollama_model="local-test-model",
         )
         provider = create_llm_provider(settings)
-        assert provider.provider_name == "llm-gateway"
+        assert provider.provider_name == "ollama"
         assert settings.effective_provider() == AIProviderName.OLLAMA
         assert settings.has_llm_credentials() is True
         assert settings.ai_max_tokens == 384
 
-    def test_router_provider_can_override_core_provider(self) -> None:
+    def test_factory_uses_only_the_selected_provider_even_when_another_key_exists(self) -> None:
         settings = AISettings(
-            ai_provider=AIProviderName.HEURISTIC,
-            ai_router_provider=AIProviderName.OLLAMA,
+            ai_provider=AIProviderName.OPENROUTER,
+            openrouter_api_key="router-key",
+            groq_api_key="secondary-key",
         )
-        provider = create_llm_provider(
-            settings,
-            provider_override=settings.ai_router_provider,
-        )
-        assert provider.provider_name == "llm-gateway"
+        provider = create_llm_provider(settings)
+        assert provider.provider_name == "openrouter"
 
     def test_fallback_without_api_key(self, heuristic_settings: AISettings) -> None:
         llm = create_llm_provider(heuristic_settings)

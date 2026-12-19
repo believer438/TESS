@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 
 from bootstrap import EXPECTED_AGENT_COUNT, bootstrap_platform
 from core.api.config import Settings
+from core.api.services.response_composer import LLM_UNAVAILABLE_MESSAGE
+from core.intelligence.config import AIProviderName, get_ai_settings
 from workers.outbox.runner import event_signature
 
 
@@ -341,6 +343,11 @@ def test_fire_emergency_pipeline(client: TestClient, auth_headers: dict[str, str
     )
     assert response.status_code == 200, response.text
     body = response.json()
+
+    if get_ai_settings().effective_provider() == AIProviderName.HEURISTIC:
+        assert body["reply"] == LLM_UNAVAILABLE_MESSAGE
+        assert not body.get("mission_id")
+        return
 
     assert body.get("intent_domain") in ("emergency", "fire", "urgence", None) or "incendie" in body[
         "reply"

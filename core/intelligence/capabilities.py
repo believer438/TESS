@@ -333,6 +333,25 @@ def build_capability_catalog(
                 }
             )
 
+    # Un agent dont le code sait appeler le registre n'est pas forcément
+    # connecté à un service réel. N'exposer sa capacité opérationnelle que
+    # lorsqu'au moins un de ses outils déclarés est lié à un connecteur actif.
+    for agent in registered_agents:
+        agent_id = str(agent.get("id", ""))
+        real_tool_ids = {
+            str(tool.get("id"))
+            for tool in tools
+            if tool.get("available_for_real_execution") is True
+            and agent_id in tool.get("agents", [])
+        }
+        has_real_tool = bool(set(agent.get("tools", [])) & real_tool_ids)
+        agent["available_for_real_execution"] = (
+            agent.get("implementation_status") == "IMPLEMENTED"
+            and has_real_tool
+        )
+        agent["status"] = "ONLINE" if agent["available_for_real_execution"] else "UNAVAILABLE"
+    agents = [agent for agent in registered_agents if agent["available_for_real_execution"]]
+
     services: list[dict[str, Any]] = []
     if connect_service is not None:
         for service in getattr(connect_service, "list_user_services", lambda _id: [])(user_id or ""):

@@ -95,7 +95,12 @@ DEFAULT_TOOLS: list[ToolDefinition] = [
         permissions=["mapping:read"],
         risk_level="LOW",
         confirmation_required=False,
-        input_schema={"type": "object", "properties": {"query": {"type": "string"}}},
+        input_schema={
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+            "additionalProperties": False,
+        },
         output_schema={"type": "object", "properties": {"lat": {"type": "number"}, "lon": {"type": "number"}}},
     ),
     ToolDefinition(
@@ -106,7 +111,12 @@ DEFAULT_TOOLS: list[ToolDefinition] = [
         permissions=["commerce:read"],
         risk_level="LOW",
         confirmation_required=False,
-        input_schema={"type": "object", "properties": {"query": {"type": "string"}}},
+        input_schema={
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+            "additionalProperties": False,
+        },
         output_schema={"type": "object", "properties": {"results": {"type": "array"}}},
     ),
     ToolDefinition(

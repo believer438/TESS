@@ -1,0 +1,57 @@
+# Éléments à configurer ou à confirmer
+
+Ce document suit les dépendances externes qui empêchent de vérifier une exécution
+de bout en bout. Leur absence ne bloque pas le développement local : le runtime doit
+renvoyer un état explicite `UNAVAILABLE` et les tâches indépendantes continuent.
+
+## Modèle LLM
+
+- [ ] Choisir un seul fournisseur et un seul modèle pour le déploiement T.E.S.S.
+- [ ] Fournir la clé correspondante dans `.env.ai` local ou dans les variables privées
+  du service Render. Ne jamais mettre la clé dans Git, le frontend, les prompts ou le chat.
+- [ ] Vérifier que le modèle choisi gère les réponses JSON structurées utilisées par
+  l'intention et le plan. Le runtime valide toujours les arguments lui-même.
+- [ ] Réaliser un appel de fumée depuis l'environnement de déploiement et vérifier le
+  fournisseur, le modèle, le délai et le coût rapportés. Aucun appel réel n'a été effectué
+  pendant les changements locaux faute de clé fournie.
+
+Le runtime ne doit pas essayer automatiquement un second fournisseur ou modèle lorsque
+le premier échoue. Un échec reste observable et peut produire une réponse hors ligne
+limitée; il ne doit pas être présenté comme une action réalisée par l'agent.
+
+## Identité et autorisations
+
+- [ ] Vérifier l'intégration de l'API T.E.S.S. avec l'issuer B-ID de l'écosystème,
+  l'audience, les scopes et les rôles effectivement émis pour le client T.E.S.S.
+- [ ] Créer et activer le client B-ID correspondant, avec les callbacks exacts et le
+  type de client adapté au backend ou au frontend.
+- [ ] Vérifier que les permissions transmises aux agents proviennent de claims B-ID
+  validés côté serveur et non d'un champ modifiable par le client.
+
+Ne pas désactiver la vérification OIDC, PKCE ou les contrôles de permissions pour faire
+passer un test local.
+
+## Connecteurs et données métier
+
+- [ ] Configurer les fournisseurs et identifiants privés des connecteurs nécessaires
+  dans l'environnement serveur, notamment les intégrations ville/carte, assistance,
+  marketplace et paiement qui seront réellement retenues.
+- [ ] Confirmer pour chaque outil son mode `PRODUCTION`, son statut `CONNECTED`, ses
+  permissions, son schéma d'entrée et ses exigences de confirmation.
+- [ ] Remplacer les adaptateurs mock par des réponses de test provenant des API métier
+  autorisées avant d'annoncer une capacité comme opérationnelle.
+- [ ] Choisir le premier parcours métier à mettre en production. Les spécifications
+  proposent la verticale Ville comme point de départ; ses services externes restent à
+  confirmer.
+
+Un outil mock, simulé ou non vérifié ne peut pas produire un succès métier. L'agent doit
+demander l'information manquante ou annoncer l'indisponibilité du connecteur.
+
+## Contrats et validation
+
+- [ ] Confirmer que les prompts de référence sous `attached_assets/` et les documents
+  Markdown des tests à la racine de `tests/` ont été relus avant chaque intervention.
+- [ ] Exécuter la suite de tests du domaine modifié, puis les validations globales prévues
+  par `AGENTS.md` avant commit.
+- [ ] Vérifier séparément le déploiement Render/Vercel après un éventuel push. Un push
+  seul ne prouve pas que le service est opérationnel.

@@ -17,7 +17,8 @@ from core.orchestrator.orchestrator import TessOrchestrator, ProcessMessageInput
 from core.orchestrator.planning_agent import PlanningAgent
 from core.autonomy import SecureAgentBus
 from core.registry.agent_registry import AgentRegistry
-from core.types.common import ExecutionStatus, MissionPriority, MissionStatus, TraceContext
+from core.types.common import ExecutionStatus, MissionPriority, MissionStatus, RiskLevel, TraceContext
+from core.types.context_models import IntentResult, IntentSeverity
 from core.intelligence.types import PlanningStep
 
 
@@ -257,6 +258,30 @@ class TestPlanningAgent:
 
 
 class TestOrchestrator:
+    def test_planning_context_only_contains_bounded_active_case_fields(self) -> None:
+        compact = TessOrchestrator._compact_planning_context({
+            "permissions": ["admin:*"],
+            "conversation_history": [{"content": "private old turn"}],
+            "request_context": {
+                "pending_case": {
+                    "case_id": "case-1",
+                    "domain": "city",
+                    "description": "x" * 500,
+                    "location": "Goma",
+                    "requested_action": "report_incident",
+                    "missing_information": ["description", "location"],
+                    "draft_text": "must not be sent",
+                },
+            },
+        })
+
+        assert compact["active_case"]["case_id"] == "case-1"
+        assert len(compact["active_case"]["description"]) == 320
+        assert compact["active_case"]["missing_information"] == ["description", "location"]
+        assert "draft_text" not in compact["active_case"]
+        assert "permissions" not in compact
+        assert "conversation_history" not in compact
+
     def test_direct_orchestrator_defaults_to_registry_backed_intent_engine(
         self, registry: AgentRegistry
     ) -> None:
@@ -305,6 +330,7 @@ class TestOrchestrator:
                     step_id="second",
                     action="resolve_location",
                     agent_hint=agent_id,
+                    arguments={"query": "Goma"},
                     dependencies=["first"],
                 ),
                 PlanningStep(
@@ -319,6 +345,7 @@ class TestOrchestrator:
         second = next(task for task in plan_tasks if task.input["llm_step_id"] == "second")
         first = next(task for task in plan_tasks if task.input["llm_step_id"] == "first")
         assert second.dependencies == [first.task_id]
+        assert second.input["tool_arguments"] == {"query": "Goma"}
 
     @pytest.mark.asyncio
     async def test_general_conversation_does_not_create_mission(
@@ -342,9 +369,28 @@ class TestOrchestrator:
 
     @pytest.mark.asyncio
     async def test_capability_retrieval_overrides_prefetched_non_authoritative_memory(
-        self, registry: AgentRegistry, trace: TraceContext
+        self, registry: AgentRegistry, trace: TraceContext, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         orchestrator = create_tess_core(registry, bootstrap_integrations=False)
+
+        async def classify_capability(text: str, **kwargs) -> IntentResult:
+            return IntentResult(
+                intent_id="intent-capability-test",
+                raw_text=text,
+                intent_type="general_query",
+                classified_domain="general",
+                confidence=1.0,
+                risk_level=RiskLevel.LOW,
+                severity=IntentSeverity.INFO,
+                metadata={
+                    "information_need": "capability",
+                    "information_query": "capacités opérationnelles TESS",
+                    "information_scope": "capability",
+                    "capability_question": True,
+                },
+            )
+
+        monkeypatch.setattr(orchestrator, "_classify_intent", classify_capability)
         result = await orchestrator.process_message(
             ProcessMessageInput(
                 text="Si je vous dis que je suis en danger, vous pouvez faire quoi ?",

@@ -3,7 +3,9 @@
 import asyncio
 
 from agents.canonical import CANONICAL_AGENTS
-from agents.base.agent import AgentHandleInput
+from agents.base.agent import AgentDefinition, AgentHandleInput
+from agents.canonical.agents import CanonicalAgent
+from core.types.common import ToolDefinition
 from core.intelligence.capabilities import build_capability_catalog, compact_capability_catalog
 from core.intelligence.agents.dialogue import DialogueLLMAgent
 from bootstrap import EXPECTED_AGENT_COUNT, bootstrap_platform
@@ -32,7 +34,135 @@ def test_canonical_agent_never_claims_external_success():
             )
         )
     )
-    assert result.output["action_executed"] is False
+    assert result.output["executed"] is False
+    assert result.status == "REJECTED"
+
+
+def test_canonical_agent_executes_only_its_registered_verified_tool():
+    class Registry:
+        def __init__(self):
+            self.calls = []
+
+        def get(self, tool_id):
+            assert tool_id == "search_place"
+            return ToolDefinition(
+                tool_id=tool_id,
+                name="Search place",
+                agent_ids=["city-agent"],
+                permissions=["geo:read"],
+                input_schema={"type": "object", "required": ["query"]},
+            )
+
+        def execute(self, tool_id, user_id, arguments, **kwargs):
+            self.calls.append((tool_id, user_id, arguments, kwargs))
+            return {"status": "SUCCESS", "verified": True, "mode": "PRODUCTION", "data": {"places": []}}
+
+    registry = Registry()
+    agent = CanonicalAgent(
+        _definition=AgentDefinition(
+            id="city-agent", name="CityAgent", domain="city", description="city",
+            permissions=["geo:read"], tools=["search_place"], scope=["city"],
+            can=["search places"], cannot=[],
+        ),
+        _tool_registry=registry,
+    )
+    result = asyncio.run(agent.handle(AgentHandleInput(
+        intent="Trouve Goma", mission_id="m-test",
+        context={
+            "capability": "search_place",
+            "tool_arguments": {"query": "Goma"},
+            "user_id": "u-test",
+            "user_permissions": ["geo:read"],
+        },
+    )))
+
+    assert result.status == "COMPLETED"
+    assert result.output["executed"] is True
+    assert registry.calls[0][2] == {"query": "Goma"}
+
+
+def test_canonical_agent_requests_missing_tool_arguments_without_executing():
+    class Registry:
+        called = False
+
+        def get(self, tool_id):
+            return ToolDefinition(
+                tool_id=tool_id,
+                name="Search place",
+                agent_ids=["city-agent"],
+                permissions=["geo:read"],
+                input_schema={
+                    "type": "object",
+                    "required": ["query"],
+                },
+            )
+
+        def execute(self, *args, **kwargs):
+            self.called = True
+            raise AssertionError("required arguments are missing")
+
+    registry = Registry()
+    agent = CanonicalAgent(
+        _definition=AgentDefinition(
+            id="city-agent", name="CityAgent", domain="city", description="city",
+            permissions=["geo:read"], tools=["search_place"], scope=["city"],
+            can=["search places"], cannot=[],
+        ),
+        _tool_registry=registry,
+    )
+    result = asyncio.run(agent.handle(AgentHandleInput(
+        intent="Trouve ce lieu", mission_id="m-test",
+        context={
+            "capability": "search_place",
+            "user_id": "u-test",
+            "user_permissions": ["geo:read"],
+        },
+    )))
+
+    assert result.status == "WAITING_USER"
+    assert result.output["missing_fields"] == ["query"]
+    assert registry.called is False
+
+
+def test_canonical_agent_waits_for_explicit_tool_confirmation():
+    class Registry:
+        called = False
+
+        def get(self, tool_id):
+            return ToolDefinition(
+                tool_id=tool_id,
+                name="Create report",
+                agent_ids=["city-agent"],
+                permissions=["incident:create"],
+                confirmation_required=True,
+                input_schema={"type": "object"},
+            )
+
+        def execute(self, *args, **kwargs):
+            self.called = True
+            raise AssertionError("must wait for confirmation")
+
+    registry = Registry()
+    agent = CanonicalAgent(
+        _definition=AgentDefinition(
+            id="city-agent", name="CityAgent", domain="city", description="city",
+            permissions=["incident:create"], tools=["report_incident"], scope=["city"],
+            can=["report"], cannot=[],
+        ),
+        _tool_registry=registry,
+    )
+    result = asyncio.run(agent.handle(AgentHandleInput(
+        intent="Signale l'incident", mission_id="m-test",
+        context={
+            "capability": "report_incident",
+            "user_id": "u-test",
+            "user_permissions": ["incident:create"],
+        },
+    )))
+
+    assert result.status == "WAITING_USER"
+    assert result.output["requires_confirmation"] is True
+    assert registry.called is False
 
 
 def test_canonical_agents_are_not_advertised_as_operational_services():
@@ -44,7 +174,7 @@ def test_canonical_agents_are_not_advertised_as_operational_services():
         for agent in catalog["registered_agents"]
         if agent["name"] == "SupportAgent"
     )
-    assert support["implementation_status"] == "STUB"
+    assert support["implementation_status"] == "IMPLEMENTED"
     assert support["available_for_real_execution"] is False
     assert support["status"] == "UNAVAILABLE"
 
@@ -61,8 +191,8 @@ def test_canonical_agents_are_not_advertised_as_operational_services():
     )
     assert answer is not None
     assert "Assistance générale" in answer
-    assert "composant provisoire" in answer
-    assert "opérationnel" not in answer
+    assert "n’est pas vérifié" in answer
+    assert "opérationnel n’est pas vérifié" in answer
 
     inventory_catalog = compact_capability_catalog(
         catalog,

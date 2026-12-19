@@ -133,7 +133,6 @@ class AISettings(BaseSettings):
             field_name: values[field_name]
             for field_name in (
                 "ai_provider",
-                "ai_router_provider",
                 "ai_api_key",
                 "ai_base_url",
                 "ai_model",
@@ -151,12 +150,6 @@ class AISettings(BaseSettings):
     ai_provider: AIProviderName = Field(
         default=AIProviderName.OPENROUTER,
         validation_alias=AliasChoices("TESS_AI_PROVIDER", "AI_PROVIDER", "ai_provider"),
-    )
-    ai_router_provider: AIProviderName | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "TESS_AI_ROUTER_PROVIDER", "AI_ROUTER_PROVIDER", "ai_router_provider"
-        ),
     )
     ai_api_key: str | None = Field(
         default=None,
@@ -185,7 +178,8 @@ class AISettings(BaseSettings):
     # makes even a greeting feel frozen when the provider is unavailable.
     ai_timeout_seconds: float = 8.0
     # Paramètre conservé pour compatibilité avec l'adaptateur local legacy.
-    # La configuration de production utilise OpenRouter puis Groq.
+    # Le déploiement sélectionne un seul fournisseur et modèle; aucune clé
+    # d'un autre fournisseur ne sert de secours implicite.
     ollama_timeout_seconds: float = Field(
         default=20.0,
         validation_alias=AliasChoices(
@@ -285,10 +279,6 @@ class AISettings(BaseSettings):
             return AIProviderName.OLLAMA
         if self.has_llm_credentials():
             return self.ai_provider
-        if self.openrouter_api_key:
-            return AIProviderName.OPENROUTER
-        if self.groq_api_key or self.ai_api_key:
-            return AIProviderName.GROQ
         return AIProviderName.HEURISTIC
 
 
