@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import Any
 
@@ -64,6 +64,11 @@ class MissionSystem:
         self._event_bus = event_bus
         self._listeners: list[MissionListener] = []
         self._lock = asyncio.Lock()
+        self._checkpoint: Callable[[Mission], Awaitable[None]] | None = None
+
+    def set_checkpoint(self, checkpoint: Callable[[Mission], Awaitable[None]]) -> None:
+        """Configure durable checkpoints before starting task execution."""
+        self._checkpoint = checkpoint
 
     def on_update(self, listener: MissionListener) -> Callable[[], None]:
         """Enregistre un listener pour le suivi temps réel."""
@@ -95,6 +100,15 @@ class MissionSystem:
 
     def get(self, mission_id: str) -> Mission | None:
         return self._missions.get(mission_id)
+
+    async def restore(self, mission: Mission) -> bool:
+        """Restore a persisted mission without publishing new creation events."""
+        async with self._lock:
+            if mission.mission_id in self._missions:
+                return False
+            TaskGraph(mission.tasks)
+            self._missions[mission.mission_id] = mission
+            return True
 
     def get_for_user(self, mission_id: str, user_id: str) -> Mission | None:
         """Retourne une mission uniquement si elle appartient à l'utilisateur."""
@@ -179,6 +193,8 @@ class MissionSystem:
                 return None
             if status is not None:
                 task.status = status
+                if status == ExecutionStatus.RUNNING and task.started_at is None:
+                    task.started_at = datetime.now(timezone.utc).isoformat()
             if result is not None:
                 task.result = result
             if error is not None:
@@ -186,6 +202,9 @@ class MissionSystem:
             if status in (ExecutionStatus.SUCCESS, ExecutionStatus.FAILED):
                 task.completed_at = datetime.now(timezone.utc).isoformat()
             mission.updated_at = datetime.now(timezone.utc).isoformat()
+
+        if status == ExecutionStatus.RUNNING and self._checkpoint is not None:
+            await self._checkpoint(mission)
 
         event_type = (
             EventType.TASK_COMPLETED
@@ -224,6 +243,13 @@ class MissionSystem:
                 return False
             del self._missions[mission_id]
             mission.updated_at = datetime.now(timezone.utc).isoformat()
+        if self._checkpoint is not None:
+            try:
+                await self._checkpoint(mission)
+            except Exception:
+                async with self._lock:
+                    self._missions.setdefault(mission_id, mission)
+                raise
         await self._emit(mission, EventType.MISSION_DELETED)
         return True
 

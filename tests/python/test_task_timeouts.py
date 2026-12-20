@@ -98,7 +98,10 @@ async def test_unknown_result_pauses_mission_and_preserves_wave_results() -> Non
         runtime, "m", plan, None, "corr", [], domain="general", user_roles=frozenset(),
     )
     assert executed == ["a", "b"]
-    assert updates == [("a", ExecutionStatus.WAITING_EXTERNAL), ("b", ExecutionStatus.SUCCESS)]
+    assert updates == [
+        ("a", ExecutionStatus.RUNNING), ("b", ExecutionStatus.RUNNING),
+        ("a", ExecutionStatus.WAITING_EXTERNAL), ("b", ExecutionStatus.SUCCESS),
+    ]
     assert statuses == [MissionStatus.WAITING_EXTERNAL_SERVICE]
     assert results[0]["outcome_unknown"]
 

@@ -33,7 +33,7 @@ from core.context.engine import ContextEngine
 from core.database import db_manager
 from core.integrations.connect import ConnectService, get_connect_service
 from core.intent.engine import IntentEngine
-from core.mission.persistence import attach_mission_persistence
+from core.mission.persistence import attach_mission_persistence, restore_active_missions
 from core.monitoring.service import MonitoringService
 from core.skills.registry import SkillRegistry, get_skill_registry
 from core.tasks.reminders import ReminderService
@@ -244,6 +244,7 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
     mission_persistence_attached = False
     if db_available:
         try:
+            await restore_active_missions(db_manager, tess.orchestrator.mission_system)
             attach_mission_persistence(tess.orchestrator.mission_system, db_manager)
             mission_persistence_attached = True
         except Exception:

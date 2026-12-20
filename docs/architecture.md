@@ -1,5 +1,14 @@
 # Architecture TESS
 
+## Persistance des missions
+
+Lorsque PostgreSQL est disponible, les missions et leurs tâches sont écrites
+ensemble. Avant une délégation, l’état `RUNNING` est enregistré. Au démarrage,
+les missions inachevées sont restaurées. Une tâche interrompue passe en
+`WAITING_EXTERNAL` et sa mission attend une vérification externe. Aucune
+opération interrompue n’est relancée automatiquement. La restauration est locale
+au processus et ne coordonne pas plusieurs instances concurrentes.
+
 ## Livraison des événements
 
 Le bus attend les abonnés en parallèle. En livraison stricte, une erreur d’un

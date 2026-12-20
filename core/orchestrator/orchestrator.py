@@ -1143,6 +1143,8 @@ class TessOrchestrator:
                 await self.mission_system.update_status(mission_id, MissionStatus.FAILED)
                 break
 
+            for task in ready_tasks:
+                await self.mission_system.update_task(mission_id, task.task_id, status=ExecutionStatus.RUNNING)
             wave_results = await asyncio.gather(
                 *(
                     self._execute_task(

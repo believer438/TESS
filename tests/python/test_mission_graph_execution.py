@@ -89,6 +89,9 @@ async def test_waiting_wave_records_every_result() -> None:
         runtime, "m", plan, None, "corr", [], domain="general", user_roles=frozenset(),
     )
     assert executed == ["a", "b"]
-    assert updates == [("a", ExecutionStatus.WAITING_APPROVAL), ("b", ExecutionStatus.SUCCESS)]
+    assert updates == [
+        ("a", ExecutionStatus.RUNNING), ("b", ExecutionStatus.RUNNING),
+        ("a", ExecutionStatus.WAITING_APPROVAL), ("b", ExecutionStatus.SUCCESS),
+    ]
     assert statuses == [MissionStatus.WAITING_HUMAN]
     assert len(results) == 2
