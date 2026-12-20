@@ -203,3 +203,6 @@ def test_production_bootstrap_loads_configured_agent_modules(monkeypatch) -> Non
     assert platform.core_agent_registry.get("catalog-agent") is not None
     assert platform.tool_registry.get("catalog.lookup") is not None
     assert platform.orchestrator.task_reconciler.registered_capabilities == ("catalog.lookup",)
+    summary = platform.summary()
+    assert "catalog-agent" in summary["agent_ids"]
+    assert summary["task_verifiers"] == ["catalog.lookup"]

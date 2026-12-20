@@ -44,11 +44,14 @@ class TessBootstrap:
         return len(self.tool_registry.list())
 
     def summary(self) -> dict[str, Any]:
+        definitions = self.agent_registry.list_definitions()
         return {
             "agents": self.agent_count(),
+            "agent_ids": sorted(definition.id for definition in definitions),
             "tools": self.tool_count(),
             "workflows": self.workflow_engine.list_workflows(),
-            "domains": sorted({d.domain for d in self.agent_registry.list_definitions()}),
+            "domains": sorted({definition.domain for definition in definitions}),
+            "task_verifiers": list(self.orchestrator.task_reconciler.registered_capabilities),
         }
 
 
