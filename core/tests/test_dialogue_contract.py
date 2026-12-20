@@ -53,6 +53,28 @@ async def test_internal_request_without_scope_or_query_is_explicitly_unresolved(
     assert result["requests"]["context"]["status"] == "needs_scope"
 
 
+@pytest.mark.asyncio
+async def test_internal_context_returns_short_requested_views() -> None:
+    result = await resolve_internal_requests(
+        context_request={"fields": ["pending_case", "request_context", "execution_state"]},
+        current_context={
+            "pending_case": {
+                "status": "NEEDS_INFORMATION",
+                "collected": {"missing_information": ["location"], "notes": "long text"},
+                "draft_document": "long document",
+            },
+            "request_context": {"mode": "assistant", "conversation_history": ["long history"]},
+            "execution_state": {"requested": True, "verified": False, "details": "long result"},
+        },
+    )
+
+    assert result["requests"]["context"]["state"] == {
+        "pending_case": {"status": "NEEDS_INFORMATION", "missing_information": ["location"]},
+        "request_context": {"mode": "assistant"},
+        "execution_state": {"requested": True, "verified": False},
+    }
+
+
 class StructuredLLM:
     provider_name = "test"
 

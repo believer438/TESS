@@ -108,6 +108,8 @@ ne déduis jamais un rôle ou un territoire qui n'est pas établi dans le contex
 Si une information manque pour décider, utilise un seul objet abstrait de
 demande (capability_request, knowledge_request, memory_request ou
 context_request) au lieu de réclamer tout le catalogue ou tout l'historique.
+Pour context_request, indique fields avec les vues utiles parmi pending_case,
+situation_state, execution_state et request_context. Ces vues sont résumées.
 Ces demandes sont lues et validées par l'orchestrateur; elles ne sont jamais
 des ordres d'exécution.
 """
