@@ -312,3 +312,12 @@ pas être déclaré dans les deux sections. La résolution se fait avant la
 délégation de la tâche suivante, à partir de la sortie enregistrée. Si le
 chemin manque, la tâche échoue sans appeler son agent. Le plan enregistré
 conserve les références afin de permettre une reprise après interruption.
+
+### Vérifier le modèle configuré
+
+Depuis la racine du dépôt, `python -m tools.check_llm` indique si un modèle
+est configuré sans appel réseau. `python -m tools.check_llm --call` effectue
+un appel JSON court auprès du fournisseur sélectionné. Cet appel peut être
+facturé. Le résultat indique le fournisseur, le modèle, la durée et les tokens
+rapportés. Un code de sortie non nul indique une configuration absente, une
+réponse invalide ou un échec. Aucun contenu de réponse n'est affiché.
