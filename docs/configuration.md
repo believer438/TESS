@@ -72,6 +72,15 @@ le plugin. Ces modules exécutent du code Python de confiance : leur allowlist
 est une configuration serveur, jamais une donnée envoyée par un utilisateur.
 Sans modules configurés, seuls les quatre agents métier canoniques sont activés.
 
+Un plugin qui exécute des opérations asynchrones peut également exposer
+`register_tess_task_verifiers(task_reconciler)`. Il y enregistre les
+vérificateurs des capacités métier. Un adaptateur publie ensuite
+`TASK_EXTERNAL_RESULT_AVAILABLE` avec la mission et la tâche concernées.
+L'orchestrateur appelle le vérificateur, qui consulte la source métier et
+retourne une référence vérifiable. Le signal ne transporte pas le résultat
+faisant autorité. Ce hook est facultatif et doit cibler les mêmes identifiants
+de capacité que les outils du plugin.
+
 ## Variables — identité (`.env.identity`)
 
 Préfixe : `TESS_IDENTITY_`

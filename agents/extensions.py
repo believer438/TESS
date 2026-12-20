@@ -10,6 +10,7 @@ from agents.base.agent import AgentDefinition, AgentPlugin
 from agents.base.registry import InMemoryAgentRegistry
 from core.events.bus import AsyncEventBus
 from core.registry.tool_registry import InMemoryToolRegistry
+from core.tasks.reconciliation import TaskReconciler
 
 
 def _module_name(value: str) -> str:
@@ -107,4 +108,32 @@ def register_agent_extensions(
     return len(pending)
 
 
-__all__ = ["register_agent_extensions"]
+def register_task_verifier_extensions(
+    module_names: Iterable[str],
+    *,
+    task_reconciler: TaskReconciler,
+) -> int:
+    """Charge les vérificateurs optionnels des mêmes plugins métier.
+
+    Un plugin peut exposer ``register_tess_task_verifiers(task_reconciler)``.
+    Ses vérificateurs consultent leur source métier et sont réveillés par
+    ``TASK_EXTERNAL_RESULT_AVAILABLE``. Leur code reste dans les plugins
+    explicitement configurés côté serveur.
+    """
+    names = [_module_name(name) for name in module_names]
+    if len(names) != len(set(names)):
+        raise ValueError("Un module plugin TESS ne peut être configuré qu'une fois.")
+    registered = 0
+    for name in names:
+        module = _load_module(name)
+        register = getattr(module, "register_tess_task_verifiers", None)
+        if register is None:
+            continue
+        if not callable(register):
+            raise TypeError(f"{name!r}: register_tess_task_verifiers doit être appelable.")
+        register(task_reconciler)
+        registered += 1
+    return registered
+
+
+__all__ = ["register_agent_extensions", "register_task_verifier_extensions"]

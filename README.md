@@ -55,7 +55,10 @@ enregistrer ses tools avec `register_tess_tools(tool_registry)`. Chaque agent
 doit déclarer une `AgentDefinition`; chacun de ses tools doit exister dans le
 Tool Registry et autoriser explicitement son ID. Ajouter ensuite le nom du
 module à `TESS_AGENT_PLUGIN_MODULES`, une allowlist JSON configurée côté serveur.
-Le bootstrap refuse les modules invalides ou incomplets. Voir
+Pour les capacités externes asynchrones, le module peut aussi exposer
+`register_tess_task_verifiers(task_reconciler)` afin que le bus réconcilie les
+résultats signalés par l'adaptateur. Le bootstrap refuse les modules invalides
+ou incomplets. Voir
 [`docs/configuration.md`](docs/configuration.md#variables--plateforme-env).
 
 Le contrat complet, les permissions et les règles de validation sont décrits

@@ -79,7 +79,10 @@ Le contrat Python de production est défini dans `agents/base/agent.py`.
 5. Ajouter le nom du module à `TESS_AGENT_PLUGIN_MODULES` dans la configuration
    serveur. Cette variable est une allowlist de code de confiance et ne doit
    jamais être fournie par une requête utilisateur ;
-6. Ajouter tests, documentation et workflow si applicable, puis valider en
+6. Pour une capacité externe asynchrone, exposer au besoin
+   `register_tess_task_verifiers(task_reconciler)` afin d'enregistrer le
+   vérificateur métier appelé sur `TASK_EXTERNAL_RESULT_AVAILABLE` ;
+7. Ajouter tests, documentation et workflow si applicable, puis valider en
    staging avant activation.
 
 Au démarrage, le bootstrap refuse un agent mal formé, un tool absent, un tool

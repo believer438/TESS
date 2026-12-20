@@ -39,7 +39,7 @@ class CatalogAgent(BaseAgent):
         return AgentHandleResult(self.definition.id, "ACCEPTED", input.intent)
 
 
-def _plugin_module(*, register_tool: bool = True) -> ModuleType:
+def _plugin_module(*, register_tool: bool = True, register_verifier: bool = False) -> ModuleType:
     module = ModuleType("tests_custom_catalog_plugin")
 
     def add_tools(registry: InMemoryToolRegistry) -> None:
@@ -59,6 +59,15 @@ def _plugin_module(*, register_tool: bool = True) -> ModuleType:
 
     module.register_tess_tools = add_tools
     module.create_tess_agents = create_agents
+    if register_verifier:
+        async def verify(_request):
+            from core.tasks.reconciliation import TaskVerification, VerificationStatus
+            return TaskVerification(status=VerificationStatus.UNAVAILABLE)
+
+        def add_verifiers(reconciler):
+            reconciler.register("catalog.lookup", verify)
+
+        module.register_tess_task_verifiers = add_verifiers
     return module
 
 
@@ -179,7 +188,7 @@ def test_production_bootstrap_loads_configured_agent_modules(monkeypatch) -> Non
 
     import agents.tess_bootstrap as tess_bootstrap
 
-    monkeypatch.setitem(sys.modules, "tests_custom_catalog_plugin", _plugin_module())
+    monkeypatch.setitem(sys.modules, "tests_custom_catalog_plugin", _plugin_module(register_verifier=True))
     monkeypatch.setattr(
         tess_bootstrap,
         "get_settings",
@@ -193,3 +202,4 @@ def test_production_bootstrap_loads_configured_agent_modules(monkeypatch) -> Non
     assert platform.agent_registry.get("catalog-agent") is not None
     assert platform.core_agent_registry.get("catalog-agent") is not None
     assert platform.tool_registry.get("catalog.lookup") is not None
+    assert platform.orchestrator.task_reconciler.registered_capabilities == ("catalog.lookup",)

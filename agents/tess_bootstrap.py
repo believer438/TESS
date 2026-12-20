@@ -13,7 +13,7 @@ from typing import Any
 from agents.adapters.core_adapter import register_domain_agents_in_core
 from agents.base.registry import InMemoryAgentRegistry
 from agents.bootstrap import CoreEmergencyBootstrap, bootstrap_canonical_agents
-from agents.extensions import register_agent_extensions
+from agents.extensions import register_agent_extensions, register_task_verifier_extensions
 from core.events.bus import AsyncEventBus
 from core.config import get_settings
 from core.monitoring.service import MonitoringService
@@ -71,8 +71,9 @@ def bootstrap_tess(
     event_bus = agents_boot.event_bus
 
     bootstrap_platform(tool_registry=tool_registry, include_domain_tools=False)
+    plugin_modules = get_settings().platform.agent_plugin_modules
     register_agent_extensions(
-        get_settings().platform.agent_plugin_modules,
+        plugin_modules,
         agent_registry=agent_registry,
         tool_registry=tool_registry,
         event_bus=event_bus,
@@ -87,6 +88,10 @@ def bootstrap_tess(
         tool_registry=tool_registry,
         workflow_agent_registry=agent_registry,
         event_bus=event_bus,
+    )
+    register_task_verifier_extensions(
+        plugin_modules,
+        task_reconciler=orchestrator.task_reconciler,
     )
 
     monitoring = MonitoringService(event_bus=event_bus)

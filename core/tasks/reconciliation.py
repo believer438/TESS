@@ -55,7 +55,14 @@ class TaskReconciler:
     def register(self, capability: str, verifier: TaskVerifier) -> None:
         if not capability or capability in self._verifiers:
             raise ValueError("Capacité absente ou vérificateur déjà enregistré")
+        if not callable(verifier):
+            raise TypeError("Le vérificateur de tâche doit être appelable")
         self._verifiers[capability] = verifier
+
+    @property
+    def registered_capabilities(self) -> tuple[str, ...]:
+        """Capacités dont les résultats peuvent être réconciliés."""
+        return tuple(sorted(self._verifiers))
 
     def mission_lock(self, mission_id: str) -> asyncio.Lock:
         return self._locks.setdefault(mission_id, asyncio.Lock())
