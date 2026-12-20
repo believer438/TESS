@@ -74,7 +74,7 @@ class ApiSettings(BaseSettings):
 
 
 class IdentitySettings(BaseSettings):
-    """Configuration Identity — JWT, sessions, organisations."""
+    """Configuration Identity — JWT local et validation B-ID OIDC."""
 
     model_config = SettingsConfigDict(
         env_file=_ENV_FILES,
@@ -89,6 +89,12 @@ class IdentitySettings(BaseSettings):
     refresh_token_expire_days: int = 30
     issuer: str = "tess-identity"
     audience: str = "tess-platform"
+    oidc_issuer: str = ""
+    oidc_introspection_url: str = ""
+    oidc_audience: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: str = Field(default="", repr=False)
+    oidc_timeout_seconds: float = 5.0
     bcrypt_rounds: int = 12
 
     def validate_runtime_secrets(self) -> None:

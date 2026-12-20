@@ -6,11 +6,13 @@ import logging
 
 from sqlalchemy import select
 
+from core.config import get_settings
 from core.api.schemas import TokenResponse, UserContext
 from core.api.stubs.identity import IdentityStub
 from core.database import db_manager
 from core.database.models.identity import Session
 from core.identity.mappers import as_uuid, is_session_active
+from core.identity.oidc import BIDTokenIntrospector
 from core.identity.schemas import LoginRequest as IdentityLoginRequest
 from core.identity.security import create_access_token, safe_decode_access_token
 from core.identity.services.auth import AuthService
@@ -21,9 +23,19 @@ logger = logging.getLogger(__name__)
 class IdentityService:
     """Frontière identité — JWT/PostgreSQL si disponible, sinon stub in-memory."""
 
-    def __init__(self, *, db_available: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        db_available: bool = False,
+        oidc_introspector: BIDTokenIntrospector | None = None,
+    ) -> None:
         self._stub = IdentityStub()
         self._db_available = db_available
+        self._oidc_introspector = (
+            oidc_introspector
+            if oidc_introspector is not None
+            else BIDTokenIntrospector.from_settings(get_settings().identity)
+        )
 
     @property
     def uses_real_backend(self) -> bool:
@@ -115,7 +127,7 @@ class IdentityService:
             return None
 
         if not self._db_available:
-            return await self._stub.validate_token(token)
+            return await self._validate_degraded_token(token)
 
         claims = safe_decode_access_token(token)
         if not claims:
@@ -125,7 +137,7 @@ class IdentityService:
             # treating the fallback token as an invalid JWT.  IdentityStub
             # checks its own token map, so arbitrary ``tok_*`` values remain
             # rejected.
-            return await self._stub.validate_token(token)
+            return await self._validate_degraded_token(token)
 
         try:
             async with db_manager.session() as db:
@@ -156,7 +168,16 @@ class IdentityService:
                 )
         except Exception:
             logger.exception("Identity validate_token DB — repli stub")
-            return await self._stub.validate_token(token)
+            return await self._validate_degraded_token(token)
+
+    async def _validate_degraded_token(self, token: str) -> UserContext | None:
+        """Validate a known local stub token, then optionally an external B-ID token."""
+        local_user = await self._stub.validate_token(token)
+        if local_user is not None:
+            return local_user
+        if self._oidc_introspector is not None:
+            return await self._oidc_introspector.validate(token)
+        return None
 
     async def get_user(self, user_id: str) -> dict:
         if not self._db_available:

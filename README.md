@@ -9,6 +9,11 @@ des agents plug-and-play sans modification du cœur.
 > LLM cloud restent explicitement optionnels et passent en mode dégradé ou
 > sandbox lorsqu'ils ne sont pas configurés.
 
+L'API peut valider des access tokens B-ID par introspection OIDC RFC 7662 lorsque
+le client confidentiel T.E.S.S. et son audience sont configurés côté serveur.
+Cette intégration n'est pas encore activée dans l'environnement déployé; voir
+[`docs/DEVELOPMENT_GAPS.md`](docs/DEVELOPMENT_GAPS.md).
+
 Le frontend officiel se trouve dans `D:/admin/MES PROJETS/TESS/tess_web_app`.
 Il consomme l'API versionnée, le chat SSE et le flux SSE d'événements ; il ne
 présente pas les données de ville, de tâches ou d'agents comme réelles lorsque

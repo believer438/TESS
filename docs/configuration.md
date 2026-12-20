@@ -74,6 +74,20 @@ Préfixe : `TESS_IDENTITY_`
 | `TESS_IDENTITY_ISSUER` | `tess-identity` | Claim `iss` JWT |
 | `TESS_IDENTITY_AUDIENCE` | `tess-platform` | Claim `aud` JWT |
 | `TESS_IDENTITY_BCRYPT_ROUNDS` | `12` | Coût bcrypt pour mots de passe |
+| `TESS_IDENTITY_OIDC_ISSUER` | vide | Issuer B-ID exact; laisse l'introspection désactivée sans client configuré |
+| `TESS_IDENTITY_OIDC_INTROSPECTION_URL` | vide | Endpoint serveur d'introspection des access tokens B-ID |
+| `TESS_IDENTITY_OIDC_AUDIENCE` | vide | Audience API attendue dans la réponse d'introspection |
+| `TESS_IDENTITY_OIDC_CLIENT_ID` | vide | Client confidentiel T.E.S.S. créé et activé dans B-ID |
+| `TESS_IDENTITY_OIDC_CLIENT_SECRET` | vide | Secret confidentiel, uniquement dans l'environnement serveur/secret manager |
+| `TESS_IDENTITY_OIDC_TIMEOUT_SECONDS` | `5` | Timeout de l'appel d'introspection |
+
+La validation B-ID utilise l'introspection côté serveur et refuse les réponses
+inactives, expirées, d'un issuer différent ou sans audience API attendue. Elle
+n'accorde que les scopes renvoyés par B-ID. L'intégration reste désactivée tant
+que l'audience et les identifiants du client confidentiel ne sont pas fournis.
+Le login et le renouvellement B-ID doivent rester dans le flux OAuth/OIDC de
+l'application cliente; T.E.S.S. n'accepte pas un ID token à la place d'un
+access token.
 
 ## Variables — base de données (`.env.database`)
 
@@ -100,11 +114,10 @@ Préfixe principal : `TESS_` (AI Gateway)
 
 | Variable | Défaut | Description |
 |----------|--------|-------------|
-| `TESS_AI_PROVIDER` | `heuristic` | Provider LLM : `heuristic`, `openai`, `groq`, `azure_openai`, `anthropic`, `ollama` (legacy) |
-| `TESS_AI_ROUTER_PROVIDER` | provider principal | Provider optionnel pour le routage rapide ; en production TESS utilise OpenRouter puis Groq |
+| `TESS_AI_PROVIDER` | `openrouter` | Provider unique choisi par déploiement : `openrouter`, `openai`, `groq`, `azure_openai`, `anthropic`, `ollama` ou `heuristic` |
 | `TESS_AI_API_KEY` | *(vide)* | Clé API cloud. Alias legacy : `AI_API_KEY` |
 | `TESS_AI_BASE_URL` | `https://api.openai.com/v1` | Endpoint compatible OpenAI (`https://api.groq.com/openai/v1` pour Groq) |
-| `TESS_AI_MODEL` | `google/gemma-4-31b-it:free` | Modèle chat compatible OpenRouter; ne pas remplacer silencieusement par un modèle payant |
+| `TESS_AI_MODEL` | `google/gemma-4-31b-it:free` | Modèle chat du provider sélectionné; aucune bascule implicite vers un autre modèle |
 | `TESS_AI_EMBEDDING_MODEL` | `text-embedding-3-small` | Modèle embeddings OpenAI |
 | `TESS_AI_ANTHROPIC_MODEL` | `claude-3-5-haiku-20241022` | Modèle Anthropic Claude |
 | `TESS_AI_AZURE_ENDPOINT` | *(vide)* | Endpoint Azure OpenAI |
@@ -125,7 +138,9 @@ Préfixe principal : `TESS_` (AI Gateway)
 | `TESS_TTS_VOICE` | `alloy` | Voix TTS par défaut |
 | `TESS_TTS_LANGUAGE_DEFAULT` | `fr-CD` | Langue TTS par défaut |
 
-Sans clé API, le provider bascule automatiquement en mode `heuristic` (réponses rule-based locales).
+Sans identifiants valides, le fournisseur sélectionné reste indisponible et le
+runtime signale son mode dégradé; le provider heuristique n'est utilisé que
+lorsqu'il est explicitement sélectionné (`TESS_AI_PROVIDER=heuristic`).
 
 ## Variables — connecteurs (`.env.connectors`)
 

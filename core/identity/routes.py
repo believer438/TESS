@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
+from core.config import get_settings as get_tess_settings
+
 from .dependencies import ActiveSession, CurrentUserId, DbSession, IdentityContext
 from .mappers import to_device_response
 from .schemas import (
@@ -48,6 +50,15 @@ from .services import (
 router = APIRouter(prefix="/api/v1", tags=["identity"])
 
 
+def _ensure_local_auth_enabled() -> None:
+    """Keep the local password flow out of deployments centralised on B-ID."""
+    if get_tess_settings().identity.oidc_client_id:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="L'authentification est centralisée par B-ID pour ce déploiement.",
+        )
+
+
 def _client_ip(request: Request) -> str | None:
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
@@ -70,16 +81,19 @@ async def identity_health() -> HealthResponse:
 
 @router.post("/auth/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(payload: RegisterRequest, request: Request, db: DbSession) -> TokenResponse:
+    _ensure_local_auth_enabled()
     return await AuthService(db).register(payload, ip_address=_client_ip(request))
 
 
 @router.post("/auth/login", response_model=TokenResponse)
 async def login(payload: LoginRequest, request: Request, db: DbSession) -> TokenResponse:
+    _ensure_local_auth_enabled()
     return await AuthService(db).login(payload, ip_address=_client_ip(request))
 
 
 @router.post("/auth/refresh", response_model=TokenResponse)
 async def refresh(payload: RefreshRequest, db: DbSession) -> TokenResponse:
+    _ensure_local_auth_enabled()
     return await AuthService(db).refresh(payload.refresh_token)
 
 
@@ -90,6 +104,7 @@ async def logout(
     session: ActiveSession,
     db: DbSession,
 ) -> Response:
+    _ensure_local_auth_enabled()
     await AuthService(db).logout(
         user_id=user_id,
         session_id=str(session.id),

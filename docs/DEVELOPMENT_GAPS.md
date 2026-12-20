@@ -21,12 +21,27 @@ limitée; il ne doit pas être présenté comme une action réalisée par l'agen
 
 ## Identité et autorisations
 
-- [ ] Vérifier l'intégration de l'API T.E.S.S. avec l'issuer B-ID de l'écosystème,
-  l'audience, les scopes et les rôles effectivement émis pour le client T.E.S.S.
+- [ ] Créer et activer le client confidentiel T.E.S.S. dans B-ID, puis configurer
+  `TESS_IDENTITY_OIDC_AUDIENCE`, `TESS_IDENTITY_OIDC_CLIENT_ID` et le secret privé
+  `TESS_IDENTITY_OIDC_CLIENT_SECRET` dans l'environnement serveur.
+- [ ] Vérifier une introspection réelle avec un access token de test et confirmer
+  l'issuer, l'audience, le sujet, l'expiration et les scopes renvoyés par B-ID.
+- [ ] Configurer et vérifier les scopes applicatifs T.E.S.S. dans B-ID. Le document
+  de découverte consulté le 2026-12-20 annonçait `openid`, `profile` et `email`;
+  ces scopes d'identité seuls ne donnent aucun droit métier aux agents.
 - [ ] Créer et activer le client B-ID correspondant, avec les callbacks exacts et le
   type de client adapté au backend ou au frontend.
 - [ ] Vérifier que les permissions transmises aux agents proviennent de claims B-ID
   validés côté serveur et non d'un champ modifiable par le client.
+
+Le validateur RFC 7662 est présent dans `core/identity/oidc.py` et utilise le
+client confidentiel uniquement côté serveur. Il refuse les tokens inactifs,
+expirés ou dont l'issuer/audience ne correspondent pas. Tant que les variables
+ci-dessus sont vides, l'authentification B-ID reste désactivée; l'auth locale
+TESS n'est pas remplacée. Le contrat B-ID réellement émis et son fonctionnement
+depuis l'environnement de déploiement restent à vérifier. Le login B-ID côté
+client, la révocation/fin de session B-ID et le mapping des `sub` B-ID vers les
+identifiants locaux UUID des fonctionnalités d'identité TESS restent à intégrer.
 
 Ne pas désactiver la vérification OIDC, PKCE ou les contrôles de permissions pour faire
 passer un test local.
