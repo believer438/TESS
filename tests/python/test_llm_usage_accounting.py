@@ -1,6 +1,7 @@
 """Budgets configurables et mesures des appels terminés."""
 
 import pytest
+import json
 
 from core.config.settings import AISettings
 from core.intelligence.providers.llm_gateway import LLMGateway
@@ -85,3 +86,20 @@ async def test_metrics_show_incomplete_costs() -> None:
     assert summary["unpriced_requests"] == 1
     assert summary["reported_prompt_tokens"] == 12
     assert summary["recent"][0]["mission_id"] == "m"
+
+
+@pytest.mark.asyncio
+async def test_gateway_reports_irreducible_context_without_calling_provider() -> None:
+    class NeverCalled(Provider):
+        async def complete(self, messages, **kwargs):
+            pytest.fail("Le fournisseur ne doit pas être appelé")
+
+    gateway = LLMGateway(NeverCalled())
+    with request_budget("req", max_provider_tokens=100) as budget:
+        response = await gateway.complete([
+            LLMMessage(role=LLMRole.SYSTEM, content="contrat " * 200),
+            LLMMessage(role=LLMRole.USER, content=json.dumps({"message": "bonjour"})),
+        ], max_tokens=20)
+        assert response.fallback
+        assert budget.model_calls == 0
+        assert gateway.last_metrics.status == "budget_exceeded"

@@ -142,6 +142,7 @@ Préfixe principal : `TESS_` (AI Gateway)
 | `TESS_AI_REQUEST_MAX_PROMPT_TOKENS` | `12000` | Plafond cumulé des jetons estimés en entrée |
 | `TESS_AI_REQUEST_MAX_COMPLETION_TOKENS` | `1024` | Plafond cumulé des jetons de sortie |
 | `TESS_AI_MAX_CONTEXT_TOKENS` | `4096` | Enveloppe estimée entrée et sortie par appel |
+| `TESS_AI_PROMPT_CHAR_BUDGET` | `16000` | Limite complémentaire en caractères chez les fournisseurs compatibles |
 | `TESS_OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Endpoint natif local Ollama |
 | `TESS_AI_TEMPERATURE` | `0.2` | Température LLM |
 | `TESS_VECTOR_BACKEND` | `memory` | Backend vectoriel : `memory`, `pgvector` |

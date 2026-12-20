@@ -201,9 +201,8 @@ class AISettings(BaseSettings):
     ai_request_max_completion_tokens: int = Field(default=1024, ge=1)
     ai_max_context_tokens: int = Field(default=4096, ge=256)
     ai_prompt_char_budget: int = Field(
-        # 5 600 caractères ≈ 1 400 tokens, sous les plafonds gratuits
-        # observés chez OpenRouter avant les éventuels tokens de marge.
-        default=5600,
+        # Enveloppe en caractères, complémentaire au plafond de jetons du Core.
+        default=16000,
         validation_alias=AliasChoices(
             "TESS_AI_PROMPT_CHAR_BUDGET", "AI_PROMPT_CHAR_BUDGET", "ai_prompt_char_budget"
         ),

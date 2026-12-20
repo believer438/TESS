@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 from core.intelligence.base import LLMProvider
-from core.intelligence.prompt_budget import fit_messages_to_token_budget
+from core.intelligence.prompt_budget import PromptBudgetExceeded, fit_messages_to_token_budget
 from core.intelligence.request_budget import current_budget
 from core.intelligence.types import LLMCallMetrics, LLMMessage, LLMResponse, LLMStreamChunk
 
@@ -127,10 +127,13 @@ class LLMGateway(LLMProvider):
         budget = current_budget()
         primary_messages = messages
         if budget is not None:
-            primary_messages = fit_messages_to_token_budget(
-                messages,
-                max_prompt_tokens=max(1, budget.max_provider_tokens - max(0, int(max_tokens or 0))),
-            )
+            try:
+                primary_messages = fit_messages_to_token_budget(
+                    messages,
+                    max_prompt_tokens=max(1, budget.max_provider_tokens - max(0, int(max_tokens or 0))),
+                )
+            except PromptBudgetExceeded as exc:
+                return self._budget_response(started=started, reason=str(exc))
         if budget is not None:
             budget.reserve(primary_messages, max_tokens)
         primary_failure: str | None = None
@@ -175,10 +178,13 @@ class LLMGateway(LLMProvider):
             fallback_tokens = self._fallback_max_tokens or max_tokens
             fallback_messages = messages
             if budget is not None:
-                fallback_messages = fit_messages_to_token_budget(
-                    messages,
-                    max_prompt_tokens=max(1, budget.max_provider_tokens - max(0, int(fallback_tokens or 0))),
-                )
+                try:
+                    fallback_messages = fit_messages_to_token_budget(
+                        messages,
+                        max_prompt_tokens=max(1, budget.max_provider_tokens - max(0, int(fallback_tokens or 0))),
+                    )
+                except PromptBudgetExceeded as exc:
+                    return self._budget_response(started=started, reason=str(exc))
             try:
                 # Le fallback est un véritable second appel provider : il
                 # reste observable, mais il appartient à la même opération
@@ -264,6 +270,18 @@ class LLMGateway(LLMProvider):
             fallback=True,
             error=self.last_error,
         )
+        return response
+
+    def _budget_response(self, *, started: float, reason: str) -> LLMResponse:
+        response = LLMResponse(
+            content="Le contexte nécessaire dépasse le budget configuré.",
+            model="unavailable", provider="unavailable", fallback=True,
+        )
+        self.last_error = reason
+        self.last_response = response
+        self.last_provider = "unavailable"
+        self.last_fallback_used = True
+        self._record_metrics(response, started=started, status="budget_exceeded", fallback=True, error=reason)
         return response
 
     async def stream(

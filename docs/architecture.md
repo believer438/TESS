@@ -10,6 +10,11 @@ si tous les appels ont fourni un coût et qu’aucun fournisseur n’a échoué.
 Les plafonds sont configurables dans les variables décrites dans
 `docs/configuration.md`. Les relevés ne contiennent pas le texte des prompts.
 
+Lorsque le contexte dépasse son enveloppe, le Core réduit les éléments
+facultatifs des requêtes JSON en conservant le contrat système et le message
+courant. Le marqueur `_context_omitted` indique une réduction. Si ces éléments
+essentiels ne tiennent pas, l’appel est signalé indisponible avant l’envoi.
+
 ## Graphe de mission
 
 Le Core valide les identifiants et dépendances d’un plan avant de le publier.
