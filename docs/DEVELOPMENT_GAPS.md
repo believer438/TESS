@@ -34,6 +34,12 @@ de supprimer uniquement ces fichiers temporaires a été refusée par le contrô
 automatique; ils sont donc encore présents et le manque d'espace peut limiter les
 prochains téléchargements.
 
+Le contrôle suivant, après les validations ciblées du 2026-12-20, trouve 124
+fichiers de ce motif (environ 0,92 Go) et environ 1,40 Go libres sur C:. La
+suite de tests semble donc en créer davantage. Aucun nettoyage n'a été fait;
+la suppression reste à traiter hors de cette session après résolution du blocage
+de politique de suppression.
+
 ## Identité et autorisations
 
 - [ ] Créer et activer le client confidentiel T.E.S.S. dans B-ID, puis configurer

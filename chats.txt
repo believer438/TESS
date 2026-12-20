@@ -724,6 +724,12 @@ leurs connecteurs le prouvent réellement.
   automatique; aucun de ces fichiers n'a été supprimé.
 - Commit/push en attente.
 
+- Contrôle disque final après tests : 124 fichiers temporaires
+  `bmarket-tests-*.sqlite3` dans `%TEMP%` occupent environ 0,92 Go; C: a environ
+  1,40 Go libres. Leur nombre a augmenté pendant les validations; aucun fichier
+  n'a été supprimé, la tentative précédente ayant été bloquée par le contrôle
+  de politique.
+
 ### 2026-12-20 — Codex — inventaire outils des agents canoniques
 
 - Le bootstrap lie désormais `search_product` au connecteur `ecommerce.search_products`; `MarketAgent` et `BankAgent` ont chacun tous leurs outils déclarés enregistrés.
