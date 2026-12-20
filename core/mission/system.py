@@ -70,6 +70,11 @@ class MissionSystem:
         """Configure durable checkpoints before starting task execution."""
         self._checkpoint = checkpoint
 
+    async def checkpoint(self, mission_id: str) -> None:
+        mission = self.get(mission_id)
+        if mission is not None and self._checkpoint is not None:
+            await self._checkpoint(mission)
+
     def on_update(self, listener: MissionListener) -> Callable[[], None]:
         """Enregistre un listener pour le suivi temps réel."""
         self._listeners.append(listener)
@@ -199,6 +204,8 @@ class MissionSystem:
                 task.result = result
             if error is not None:
                 task.error = error
+            elif status == ExecutionStatus.SUCCESS:
+                task.error = None
             if status in (ExecutionStatus.SUCCESS, ExecutionStatus.FAILED):
                 task.completed_at = datetime.now(timezone.utc).isoformat()
             mission.updated_at = datetime.now(timezone.utc).isoformat()

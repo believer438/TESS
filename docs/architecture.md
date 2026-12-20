@@ -9,6 +9,17 @@ les missions inachevées sont restaurées. Une tâche interrompue passe en
 opération interrompue n’est relancée automatiquement. La restauration est locale
 au processus et ne coordonne pas plusieurs instances concurrentes.
 
+## Vérification et reprise
+
+Un adaptateur métier peut être enregistré avec `task_reconciler.register` pour
+une capacité. Il reçoit la tâche et sa clé d’opération et consulte la source
+métier. Un résultat confirmé doit fournir une référence et, en cas de succès,
+les données vérifiées. Sans adaptateur ou preuve, la tâche reste en attente.
+Après vérification de toutes les tâches en attente, le code appelant peut utiliser
+`resume_reconciled_mission` avec le contexte courant. Seules les tâches encore
+en attente d’exécution sont alors lancées. Les adaptateurs et leur méthode de
+consultation doivent être configurés pour chaque intégration réelle.
+
 ## Livraison des événements
 
 Le bus attend les abonnés en parallèle. En livraison stricte, une erreur d’un

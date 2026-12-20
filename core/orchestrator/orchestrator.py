@@ -29,6 +29,7 @@ from core.mission.models import CreateMissionInput, MissionTask, MissionType
 from core.mission.system import MissionSystem, risk_to_priority
 from core.mission.task_graph import TaskGraph
 from core.tasks.execution import TaskOutcomeUnknown, execute_with_timeout
+from core.tasks.reconciliation import TaskReconciler
 from core.orchestrator.agent_bus import AgentCommunicationBus
 from core.autonomy.secure_bus import SecureAgentBus
 from core.orchestrator.planning_agent import ExecutionPlan, PlanningAgent
@@ -146,6 +147,7 @@ class TessOrchestrator:
         self.tool_registry = tool_registry
         self._llm_planner = llm_planner
         self.mission_system = mission_system
+        self.task_reconciler = TaskReconciler(mission_system)
         self.event_bus = event_bus
         self.agent_bus = agent_bus or AgentCommunicationBus()
         self.planning_agent = planning_agent or PlanningAgent(agent_registry)
@@ -1100,6 +1102,34 @@ class TessOrchestrator:
             return None
         return tasks
 
+    async def resume_reconciled_mission(
+        self, mission_id: str, input_data: ProcessMessageInput, *, domain: str,
+        user_roles: frozenset[str],
+    ) -> dict[str, Any]:
+        """Reprendre les tâches restantes après confirmation d'un résultat externe."""
+        async with self.task_reconciler.mission_lock(mission_id):
+            mission = self.mission_system.get_for_user(mission_id, input_data.user_id)
+            if mission is None:
+                raise LookupError("Mission introuvable")
+            if mission.status != MissionStatus.PLANNED or not mission.context.get("_reconciled_tasks"):
+                raise ValueError("Mission non prête à reprendre")
+            if any(task.status not in {ExecutionStatus.SUCCESS, ExecutionStatus.PENDING} for task in mission.tasks):
+                raise ValueError("Des tâches nécessitent encore une vérification")
+            plan = ExecutionPlan(
+                plan_id=f"resume_{mission_id}", mission_id=mission_id, tasks=mission.tasks,
+                parallel_groups=self.planning_agent._compute_parallel_groups(mission.tasks),
+                estimated_duration_seconds=sum(task.timeout_seconds for task in mission.tasks),
+                rationale="Reprise après vérification métier",
+            )
+            current_input = input_data.model_copy(update={"text": mission.description})
+            correlation_id = input_data.trace.correlation_id
+            await self.mission_system.update_status(mission_id, MissionStatus.RUNNING)
+            results = await self._execute_plan(
+                mission_id, plan, current_input, correlation_id, [], domain=domain, user_roles=user_roles,
+            )
+            status = await self.supervise_async(mission_id)
+            return {"mission_id": mission_id, "status": status.value, "execution_results": results}
+
     async def _execute_plan(
         self,
         mission_id: str,
@@ -1357,6 +1387,8 @@ class TessOrchestrator:
                     **input_data.context,
                     **task.input,
                     "capability": task.capability,
+                    "task_id": task.task_id,
+                    "idempotency_key": f"{mission_id}:{task.task_id}",
                     "mission_type": task.input.get("mission_type", "GENERAL"),
                     "user_id": input_data.user_id,
                     "user_permissions": input_data.context.get(
