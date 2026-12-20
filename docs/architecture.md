@@ -163,6 +163,11 @@ les descriptions compactes des capacités plateforme même si le classifieur ne
 marque pas explicitement une relance comme question de capacité; les registres
 d'agents et d'outils spécialisés restent transmis à la demande.
 
+Le bootstrap de production instancie le provider configuré une seule fois et
+partage cette instance entre le classifieur d'intentions, le planificateur et
+le dialogue final. Le choix du fournisseur et du modèle reste une configuration
+du déploiement; aucune bascule implicite vers un autre modèle n'est permise.
+
 ## Auto-connaissance et vérité des capacités
 
 Chaque tour construit un état borné à partir de faits documentés vérifiés, du

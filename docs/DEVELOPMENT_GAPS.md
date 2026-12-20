@@ -25,6 +25,10 @@ Le runtime ne doit pas essayer automatiquement un second fournisseur ou modèle 
 le premier échoue. Un échec reste observable et peut produire une réponse hors ligne
 limitée; il ne doit pas être présenté comme une action réalisée par l'agent.
 
+Le bootstrap partage maintenant une seule instance du provider configuré entre le
+classifieur, le planificateur et le dialogue final. Le choix du provider/modèle et sa
+clé restent à configurer dans l'environnement privé avant le test de fumée réel.
+
 Le contrôle local du 2026-12-20 confirme que le provider sélectionné est
 OpenRouter sans identifiants configurés et qu'aucun modèle Ollama n'est installé.
 Après la suite Python complète (`535 passed`), le lecteur C: indiquait 0,24 Go

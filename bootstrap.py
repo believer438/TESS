@@ -235,7 +235,10 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
     """
     db_available = await connect_database() if connect_db else False
 
-    tess = bootstrap_tess()
+    # Keep one model/provider instance across Core classification/planning and
+    # final dialogue generation; the configured provider remains the only one.
+    llm_provider = create_llm_provider()
+    tess = bootstrap_tess(llm_provider=llm_provider)
     if db_available:
         from core.events.outbox import PostgresOutboxStore
 
@@ -265,7 +268,7 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
         # Le Core possède le registre actif; ne recréons pas un second moteur
         # d'intentions avec une table de routage différente.
         intent_engine=tess.orchestrator.intent_engine,
-        llm_provider=create_llm_provider(),
+        llm_provider=llm_provider,
         case_service=CaseService(
             store=PostgresCaseStore(db_manager) if db_available else None,
             situation_service=situation_states,

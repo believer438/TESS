@@ -1,6 +1,7 @@
 """Contrat du registre métier canonique."""
 
 import asyncio
+from types import SimpleNamespace
 
 from agents.canonical import CANONICAL_AGENTS
 from agents.base.agent import AgentDefinition, AgentHandleInput
@@ -8,6 +9,7 @@ from agents.canonical.agents import CanonicalAgent
 from core.types.common import ToolDefinition
 from core.intelligence.capabilities import build_capability_catalog, compact_capability_catalog
 from core.intelligence.agents.dialogue import DialogueLLMAgent
+from core.intelligence.providers.heuristic import HeuristicLLMProvider
 from bootstrap import EXPECTED_AGENT_COUNT, bootstrap_platform
 
 
@@ -55,6 +57,33 @@ def test_bootstrap_registers_support_tools_against_core_services():
     assert {
         "case.create", "case.get", "case.add_event", "follow_up.create", "search_knowledge",
     } <= {tool.definition.tool_id for tool in platform.tool_registry.list_local_tools()}
+
+
+def test_bootstrap_shares_one_configured_llm_instance_across_runtime(monkeypatch):
+    provider = HeuristicLLMProvider()
+    factory_calls = []
+    monkeypatch.setattr(
+        "bootstrap.create_llm_provider",
+        lambda: factory_calls.append(provider) or provider,
+    )
+    monkeypatch.setattr(
+        "core.intelligence.config.get_ai_settings",
+        lambda: SimpleNamespace(ai_enrich_plan=True, has_llm_credentials=lambda: True),
+    )
+
+    async def build_and_check():
+        platform = await bootstrap_platform(connect_db=False)
+        try:
+            core = platform.tess.orchestrator
+            assert core._intent_classifier._llm is provider
+            assert core._llm_planner._llm is provider
+            assert platform.orchestrator._llm_provider is provider
+            assert platform.orchestrator._dialogue_llm._llm is provider
+            assert len(factory_calls) == 1
+        finally:
+            await platform.followups.close()
+
+    asyncio.run(build_and_check())
 
 
 def test_canonical_agent_never_claims_external_success():

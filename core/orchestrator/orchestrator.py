@@ -65,6 +65,7 @@ from core.types.common import (
 
 from core.types.context_models import IntentResult, IntentSeverity
 from core.intelligence.agents.planning import PlanningLLMAgent
+from core.intelligence.base import LLMProvider
 from core.intelligence.capabilities import build_capability_catalog
 from core.intelligence.conversation_modes import conversation_profile
 from core.integrations.connect import get_connect_service
@@ -2548,6 +2549,7 @@ def create_tess_core(
     tool_registry: InMemoryToolRegistry | None = None,
     workflow_agent_registry: InMemoryAgentRegistry | None = None,
     event_bus: AsyncEventBus | None = None,
+    llm_provider: LLMProvider | None = None,
 ) -> TessOrchestrator:
     """Factory — assemble le Core TESS avec dépendances par défaut."""
     from agents.base.registry import InMemoryAgentRegistry
@@ -2593,9 +2595,18 @@ def create_tess_core(
         use_emergency_runners=True,
     )
 
+    # One configured provider instance is shared by classification and
+    # planning. The API facade receives the same instance from the platform
+    # bootstrap for dialogue generation and usage accounting.
+    if llm_provider is None:
+        from core.intelligence.factory import create_llm_provider
+
+        llm_provider = create_llm_provider()
     intent_engine = IntentEngine(agent_registry=registry)
-    intent_classifier = _create_intent_classifier(intent_engine, registry, tools)
-    llm_planner = _create_llm_planner()
+    intent_classifier = _create_intent_classifier(
+        intent_engine, registry, tools, llm=llm_provider
+    )
+    llm_planner = _create_llm_planner(llm=llm_provider)
 
     return TessOrchestrator(
         agent_registry=registry,
@@ -2623,6 +2634,8 @@ def _create_intent_classifier(
     intent_engine: IntentEngine,
     agent_registry: AgentRegistry | None = None,
     tool_registry: InMemoryToolRegistry | None = None,
+    *,
+    llm: LLMProvider | None = None,
 ) -> Any | None:
     """Branche toujours la façade AI Gateway.
 
@@ -2631,14 +2644,16 @@ def _create_intent_classifier(
     métadonnées du résultat, au lieu de désactiver silencieusement la façade.
     """
     from core.intelligence.config import get_ai_settings
-    from core.intelligence.factory import create_llm_provider
-
     settings = get_ai_settings()
     from core.intelligence.agents.intent_classifier import IntentClassifierLLM
+    if llm is None:
+        from core.intelligence.factory import create_llm_provider
+
+        llm = create_llm_provider(settings)
 
     return IntentClassifierLLM(
         intent_engine=intent_engine,
-        llm=create_llm_provider(settings),
+        llm=llm,
         capability_provider=(
             lambda: build_capability_catalog(
                 agent_registry=agent_registry,
@@ -2648,12 +2663,14 @@ def _create_intent_classifier(
     )
 
 
-def _create_llm_planner() -> PlanningLLMAgent | None:
+def _create_llm_planner(*, llm: LLMProvider | None = None) -> PlanningLLMAgent | None:
     """Enable LLM planning only when explicitly configured."""
     from core.intelligence.config import get_ai_settings
-    from core.intelligence.factory import create_llm_provider
-
     settings = get_ai_settings()
     if not settings.ai_enrich_plan or not settings.has_llm_credentials():
         return None
-    return PlanningLLMAgent(llm=create_llm_provider(settings))
+    if llm is None:
+        from core.intelligence.factory import create_llm_provider
+
+        llm = create_llm_provider(settings)
+    return PlanningLLMAgent(llm=llm)

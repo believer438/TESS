@@ -757,3 +757,12 @@ leurs connecteurs le prouvent réellement.
 - Validations: 21 tests ciblés passent, puis 9 tests concernés repassent après correction du registre; `tess_ready_check`, `npm run typecheck`, `npm run validate` et `git diff --check` passent. Aucun script `build` n'est défini dans `package.json`.
 - C: environ 0,24 Go libres; 133 fichiers `bmarket-tests-*.sqlite3` dans `%TEMP%` occupent environ 0,98 Go. Aucun fichier supprimé; une tentative antérieure a été bloquée par le contrôle de politique.
 - La migration 021 n'a pas été appliquée à une base PostgreSQL de production. Commit et push à effectuer sur le seul dépôt TESS.
+
+### 2026-12-20 — Codex — provider LLM partagé au bootstrap
+
+- Le bootstrap crée une instance du provider sélectionné et la partage entre le classifieur, le planificateur et la génération de dialogue. Le choix du modèle reste une configuration de déploiement; aucun fournisseur secondaire n'est ajouté.
+- create_tess_core et bootstrap_tess acceptent maintenant l'instance LLM injectée; les constructions isolées gardent un provider partagé par défaut.
+- Test ajouté : les quatre couches du bootstrap utilisent la même instance et la factory n'est appelée qu'une fois.
+- Validations : tests/python/test_canonical_agents.py (11 passed), python tools/tess_ready_check.py, npm run typecheck, npm run validate et git diff --check.
+- package.json ne définit pas de script build. C: indique environ 0,38 Go libres; aucun fichier temporaire supprimé.
+- La clé et le modèle réel restent à configurer; pas d'appel fournisseur réel effectué.

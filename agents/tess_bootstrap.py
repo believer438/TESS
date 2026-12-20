@@ -16,6 +16,7 @@ from agents.bootstrap import CoreEmergencyBootstrap, bootstrap_canonical_agents
 from agents.extensions import register_agent_extensions, register_task_verifier_extensions
 from core.events.bus import AsyncEventBus
 from core.config import get_settings
+from core.intelligence.base import LLMProvider
 from core.monitoring.service import MonitoringService
 from core.orchestrator.orchestrator import TessOrchestrator, create_tess_core
 from core.registry.agent_registry import AgentRegistry
@@ -69,6 +70,7 @@ class TessBootstrap:
 def bootstrap_tess(
     *,
     existing: TessBootstrap | None = None,
+    llm_provider: LLMProvider | None = None,
 ) -> TessBootstrap:
     """
     Point d'entrée plug-and-play :
@@ -102,6 +104,7 @@ def bootstrap_tess(
         tool_registry=tool_registry,
         workflow_agent_registry=agent_registry,
         event_bus=event_bus,
+        llm_provider=llm_provider,
     )
     register_task_verifier_extensions(
         plugin_modules,
