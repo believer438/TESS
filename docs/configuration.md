@@ -64,8 +64,9 @@ Tous les modules sont chargés automatiquement via `core/config/env.py` → `env
 Un module configuré dans `TESS_AGENT_PLUGIN_MODULES` peut exposer
 `register_tess_tools(tool_registry)` et doit exposer
 `create_tess_agents(event_bus=..., tool_registry=...)`. Le bootstrap valide
-l'identifiant, le contrat `AgentPlugin`, l'existence de chaque outil déclaré et
-l'autorisation explicite de cet agent dans `tool.agent_ids`. Une erreur de
+l'identifiant, le contrat `AgentPlugin`, l'existence de chaque outil déclaré,
+l'autorisation explicite de cet agent dans `tool.agent_ids` et la déclaration
+par l'agent des permissions requises par ses tools. Une erreur de
 chargement ou de contrat arrête le démarrage au lieu d'ignorer silencieusement
 le plugin. Ces modules exécutent du code Python de confiance : leur allowlist
 est une configuration serveur, jamais une donnée envoyée par un utilisateur.

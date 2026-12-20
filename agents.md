@@ -74,16 +74,18 @@ Le contrat Python de production est défini dans `agents/base/agent.py`.
 3. Exposer `create_tess_agents(event_bus=..., tool_registry=...)` ;
 4. Si le plugin fournit des tools, les enregistrer dans
    `register_tess_tools(tool_registry)` avec un schéma, des permissions, un
-   risque et l'ID du plugin dans `agent_ids` ;
+   risque et l'ID du plugin dans `agent_ids`. L'agent doit déclarer toutes les
+   permissions demandées par ses tools ;
 5. Ajouter le nom du module à `TESS_AGENT_PLUGIN_MODULES` dans la configuration
    serveur. Cette variable est une allowlist de code de confiance et ne doit
    jamais être fournie par une requête utilisateur ;
 6. Ajouter tests, documentation et workflow si applicable, puis valider en
    staging avant activation.
 
-Au démarrage, le bootstrap refuse un agent mal formé, un tool absent ou un tool
-qui n'autorise pas l'agent. Sans module configuré, les quatre agents canoniques
-restent les seuls agents métier actifs.
+Au démarrage, le bootstrap refuse un agent mal formé, un tool absent, un tool
+qui n'autorise pas l'agent ou une permission de tool omise du contrat agent.
+Sans module configuré, les quatre agents canoniques restent les seuls agents
+métier actifs.
 
 ## 5. Interdictions Phase 0
 

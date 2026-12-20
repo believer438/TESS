@@ -121,6 +121,32 @@ def test_plugin_registration_rejects_a_tool_that_does_not_authorize_its_agent(mo
         )
 
 
+def test_plugin_registration_rejects_undeclared_tool_permissions(monkeypatch) -> None:
+    module = _plugin_module()
+
+    def add_permission_mismatch(registry: InMemoryToolRegistry) -> None:
+        registry.register(
+            ToolDefinition(
+                tool_id="catalog.lookup",
+                name="Lookup catalog",
+                agent_ids=["catalog-agent"],
+                permissions=["catalog:admin"],
+                input_schema={"type": "object"},
+            )
+        )
+
+    module.register_tess_tools = add_permission_mismatch
+    monkeypatch.setitem(sys.modules, "tests_custom_catalog_plugin", module)
+
+    with pytest.raises(ValueError, match="ne déclare pas les permissions"):
+        register_agent_extensions(
+            ["tests_custom_catalog_plugin"],
+            agent_registry=InMemoryAgentRegistry(),
+            tool_registry=InMemoryToolRegistry(),
+            event_bus=AsyncEventBus(),
+        )
+
+
 @pytest.mark.parametrize("module_name", ["", ".secret", "a..b", "a/path", "a-b"])
 def test_plugin_module_allowlist_requires_python_module_names(module_name: str) -> None:
     with pytest.raises(ValueError, match="Nom de module agent invalide"):

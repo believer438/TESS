@@ -47,6 +47,13 @@ def _validate_plugin(plugin: object, tool_registry: InMemoryToolRegistry) -> Age
             raise ValueError(
                 f"L'outil {tool_id!r} n'autorise pas l'agent {definition.id!r}."
             )
+        undeclared_permissions = set(tool.permissions) - set(definition.permissions)
+        if undeclared_permissions:
+            missing = ", ".join(sorted(undeclared_permissions))
+            raise ValueError(
+                f"L'agent {definition.id!r} ne déclare pas les permissions de "
+                f"{tool_id!r}: {missing}."
+            )
     return plugin  # type: ignore[return-value]
 
 
