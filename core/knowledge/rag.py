@@ -128,6 +128,19 @@ def chunk_document_text(
     return chunks
 
 
+def document_sections(text: str, chunks: list[tuple[str, int, int]]) -> list[dict[str, Any]]:
+    """Associe les titres Markdown aux extraits qui les contiennent."""
+    sections = []
+    for match in re.finditer(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$", text):
+        position = len(re.sub(r"\s+", " ", text[:match.start()]).strip())
+        index = next((i for i, (_, start, end) in enumerate(chunks) if end > position), None)
+        if index is not None:
+            sections.append({"title": match.group(1).strip()[:160], "chunk_index": index})
+        if len(sections) >= 80:
+            break
+    return sections
+
+
 class RAGService:
     def __init__(self, store: VectorStore | Any | None = None) -> None:
         # Production follows the configured TESS vector backend (Supabase
@@ -136,6 +149,44 @@ class RAGService:
         # contract; the default must never silently choose SQLite.
         self.store = store or create_vector_store()
         self.canonical = CanonicalKnowledgeStore()
+
+    async def document_view(self, *, tenant_id: str, request: dict[str, Any]) -> dict[str, Any]:
+        """Consulte un catalogue ou un seul extrait documentaire à la demande."""
+        if not tenant_id:
+            return {"status": "unavailable"}
+        namespace = f"tenant:{tenant_id}"
+        if request.get("catalog") is True:
+            offset = request.get("offset", 0)
+            if type(offset) is not int or not 0 <= offset <= 100_000:
+                return {"status": "needs_scope"}
+            rows = await self.store.document_catalog(namespace=namespace, offset=offset, limit=11)
+            return {"status": "available", "catalog": rows[:10],
+                    "next_offset": offset + 10 if len(rows) > 10 else None}
+        document_id = request.get("document_id")
+        if request.get("sections") is True:
+            offset = request.get("offset", 0)
+            if (not isinstance(document_id, str) or not document_id or len(document_id) > 255
+                    or type(offset) is not int or offset < 0):
+                return {"status": "needs_scope"}
+            first = await self.store.document_chunk(namespace=namespace, document_id=document_id, index=0)
+            if first is None:
+                return {"status": "unavailable"}
+            sections = first.metadata.get("sections", [])
+            sections = sections if isinstance(sections, list) else []
+            return {"status": "available", "document_id": document_id, "sections": sections[offset:offset + 20],
+                    "next_offset": offset + 20 if len(sections) > offset + 20 else None}
+        index = request.get("chunk_index")
+        if not isinstance(document_id, str) or not document_id or len(document_id) > 255 or type(index) is not int or index < 0:
+            return {"status": "needs_scope"}
+        doc = await self.store.document_chunk(namespace=namespace, document_id=document_id, index=index)
+        if doc is None:
+            return {"status": "unavailable"}
+        return {"status": "available", "excerpt": {
+            "content": doc.content[:2000],
+            "metadata": {key: doc.metadata[key] for key in (
+                "document_id", "chunk_index", "document_version", "citation", "verification_status"
+            ) if key in doc.metadata},
+        }}
 
     async def ingest(self, *, tenant_id: str, source_id: str, content: str, source_type: str, citation: str, metadata: dict[str, Any] | None = None) -> str:
         return await self.store.upsert(VectorDocument(content=content, namespace=f"tenant:{tenant_id}", metadata={"source_id": source_id, "source_type": source_type, "citation": citation, **(metadata or {})}))
@@ -180,6 +231,7 @@ class RAGService:
             "knowledge_status", "chunk_index", "chunk_count",
             "char_start", "char_end", "document_version",
             "extraction_method", "media_type",
+            "sections",
         }
         extra_metadata = {
             key: value
@@ -197,6 +249,7 @@ class RAGService:
             "extraction_method": extracted.extraction_method,
             "media_type": extracted.media_type,
         }
+        sections = document_sections(extracted.text, chunks)
         delete_document = getattr(self.store, "delete_document", None)
         if callable(delete_document):
             await delete_document(document_id, namespace=f"tenant:{tenant_id}")
@@ -210,6 +263,7 @@ class RAGService:
                         namespace=f"tenant:{tenant_id}",
                         metadata={
                             **base_metadata,
+                            **({"sections": sections} if index == 0 else {}),
                             "chunk_index": index,
                             "chunk_count": len(chunks),
                             "char_start": start,

@@ -72,12 +72,43 @@ def compact_internal_resolution(
         return {"status": "not_requested", "requests": {}}
     compact: dict[str, Any] = {}
     for kind, value in requests.items():
-        if kind not in {"knowledge", "memory", "context"} or not isinstance(value, dict):
+        if kind not in {"knowledge", "memory", "context", "documents"} or not isinstance(value, dict):
             continue
         entry = {"status": str(value.get("status") or "unavailable")[:40]}
         if isinstance(value.get("query"), str):
             entry["query"] = value["query"][:500]
-        if kind in {"knowledge", "memory"}:
+        if kind == "documents":
+            catalog = value.get("catalog")
+            if isinstance(catalog, list):
+                entry["catalog"] = [
+                    {key: item[key][:240] if isinstance(item[key], str) else item[key]
+                     for key in ("document_id", "title", "citation", "source_type", "document_version", "chunk_count")
+                     if key in item and isinstance(item[key], (str, int))}
+                    for item in catalog[:10] if isinstance(item, dict)
+                ]
+                if type(value.get("next_offset")) is int:
+                    entry["next_offset"] = value["next_offset"]
+            if isinstance(value.get("sections"), list):
+                entry["document_id"] = str(value.get("document_id") or "")[:255]
+                entry["sections"] = [
+                    {"title": section["title"][:160], "chunk_index": section["chunk_index"]}
+                    for section in value["sections"][:20] if isinstance(section, dict)
+                    and isinstance(section.get("title"), str) and type(section.get("chunk_index")) is int
+                ]
+                if type(value.get("next_offset")) is int:
+                    entry["next_offset"] = value["next_offset"]
+            excerpt = value.get("excerpt")
+            if isinstance(excerpt, dict):
+                meta = excerpt.get("metadata") if isinstance(excerpt.get("metadata"), dict) else {}
+                entry["excerpt"] = {
+                    "content": str(excerpt.get("content") or "")[:2000],
+                    "metadata": {
+                        key: str(meta[key])[:240] for key in (
+                            "document_id", "chunk_index", "document_version", "citation", "verification_status"
+                        ) if key in meta
+                    },
+                }
+        elif kind in {"knowledge", "memory"}:
             key = "evidence" if kind == "knowledge" else "matches"
             items = value.get(key)
             items = items if isinstance(items, list) else []
@@ -117,6 +148,7 @@ async def resolve_internal_requests(
     current_memory: list[dict[str, Any]] | None = None,
     current_context: dict[str, Any] | None = None,
     retrieve_memory: Callable[..., Awaitable[list[dict[str, Any]]]] | None = None,
+    retrieve_documents: Callable[..., Awaitable[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Resolve only the abstract requests emitted by the dialogue model.
 
@@ -127,8 +159,12 @@ async def resolve_internal_requests(
     resolved: dict[str, Any] = {}
 
     if isinstance(knowledge_request, dict):
-        query = _query(knowledge_request)
-        if not query:
+        if "catalog" in knowledge_request or "document_id" in knowledge_request:
+            resolved["documents"] = (
+                await retrieve_documents(request=knowledge_request)
+                if retrieve_documents else {"status": "unavailable"}
+            )
+        elif not (query := _query(knowledge_request)):
             resolved["knowledge"] = {"status": "needs_query", "evidence": []}
         else:
             evidence = await retrieve_memory(query=query, top_k=5) if retrieve_memory else list(current_memory or [])

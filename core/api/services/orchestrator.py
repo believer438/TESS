@@ -55,6 +55,7 @@ from core.ecosystem.service import EcosystemRegistry
 from core.tasks.followups import FollowUp
 
 if TYPE_CHECKING:
+    from core.knowledge.rag import RAGService
     from core.coordination.service import CoordinationRequest, CoordinationResponse, CoordinationService
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,7 @@ class OrchestratorService:
         self._memory_tasks: set[asyncio.Task[None]] = set()
         self._ecosystem = ecosystem
         self._coordination: CoordinationService | None = None
+        self._rag: RAGService | None = None
 
     @property
     def core(self) -> TessOrchestrator:
@@ -107,6 +109,9 @@ class OrchestratorService:
     def bind_connect_service(self, connect_service: object) -> None:
         """Expose l'état des connecteurs au catalogue LLM, sans donner d'accès d'exécution."""
         self._connect_service = connect_service
+
+    def bind_rag(self, rag: RAGService) -> None:
+        self._rag = rag
 
     def bind_ecosystem(self, registry: EcosystemRegistry) -> None:
         """Expose le contexte vérifié du registre sans exposer son exécution."""
@@ -1073,54 +1078,72 @@ class OrchestratorService:
                     if callable(retrieve_memory)
                     else None
                 ),
+                retrieve_documents=(
+                    (lambda *, request: self._rag.document_view(tenant_id=user.user_id, request=request))
+                    if self._rag is not None else None
+                ),
             )
-            if internal_resolution.get("status") != "not_requested":
-                data["internal_request_resolution"] = internal_resolution
-                followup_memory = relevant_memory[:5]
-                if profile == "search":
-                    evidence = internal_resolution.get("requests", {}).get("knowledge", {}).get("evidence", [])
-                    relevant_memory = [*evidence, *relevant_memory]
-                    knowledge_gate = assess_research_grounding(relevant_memory)
-                    data["relevant_memory"] = relevant_memory
-                    data["research_sources"] = research_sources(relevant_memory)
-                    if not knowledge_gate.must_admit_unknown and dialogue_state == "knowledge_gap":
-                        dialogue_state = None
-                if internal_resolution.get("has_verified_data"):
-                    data["knowledge_request_satisfied"] = bool(
-                        internal_resolution.get("requests", {}).get("knowledge", {}).get("evidence")
-                        and (profile != "search" or not knowledge_gate.must_admit_unknown)
-                    )
-                # A request is a bounded information lookup, not an action.
-                # One follow-up is enough to let the LLM formulate the answer
-                # from verified state without opening a recursive tool loop.
-                second = await self._dialogue_llm.decide(
-                    text,
-                    history=data["request_context"].get("conversation_history", []),
-                    history_summary=data["request_context"].get("conversation_summary", ""),
-                    context={
-                        "locale": user.locale,
-                        "timezone": user.timezone,
-                        "mode": profile if profile != "normal" else data["request_context"].get("mode", "assistant"),
-                        "dialogue_state": dialogue_state,
-                        "history_dependent": data["request_context"].get("history_dependent", False),
-                        "outcome": {
-                            "status": status,
-                            "internal_request_resolution": internal_resolution,
-                            # Les résultats demandés figurent déjà dans la vue
-                            # bornée internal_request_resolution.
-                            "relevant_memory": followup_memory,
-                            "knowledge_gate": knowledge_gate.as_context(),
-                            "verified_results": {},
-                            "execution_state": execution_state,
-                            "missing_information": [],
-                            "errors": execution_errors,
+            for lookup_round in range(2):
+                if internal_resolution.get("status") == "not_requested":
+                    break
+                if internal_resolution.get("status") != "not_requested":
+                    data["internal_request_resolution"] = internal_resolution
+                    followup_memory = relevant_memory[:5]
+                    if profile == "search":
+                        evidence = internal_resolution.get("requests", {}).get("knowledge", {}).get("evidence", [])
+                        relevant_memory = [*evidence, *relevant_memory]
+                        knowledge_gate = assess_research_grounding(relevant_memory)
+                        data["relevant_memory"] = relevant_memory
+                        data["research_sources"] = research_sources(relevant_memory)
+                        if not knowledge_gate.must_admit_unknown and dialogue_state == "knowledge_gap":
+                            dialogue_state = None
+                    if internal_resolution.get("has_verified_data"):
+                        data["knowledge_request_satisfied"] = bool(
+                            internal_resolution.get("requests", {}).get("knowledge", {}).get("evidence")
+                            and (profile != "search" or not knowledge_gate.must_admit_unknown)
+                        )
+                    # A request is a bounded information lookup, not an action.
+                    # One follow-up is enough to let the LLM formulate the answer
+                    # from verified state without opening a recursive tool loop.
+                    second = await self._dialogue_llm.decide(
+                        text,
+                        history=data["request_context"].get("conversation_history", []),
+                        history_summary=data["request_context"].get("conversation_summary", ""),
+                        context={
+                            "locale": user.locale,
+                            "timezone": user.timezone,
+                            "mode": profile if profile != "normal" else data["request_context"].get("mode", "assistant"),
+                            "dialogue_state": dialogue_state,
+                            "history_dependent": data["request_context"].get("history_dependent", False),
+                            "outcome": {
+                                "status": status,
+                                "internal_request_resolution": internal_resolution,
+                                # Les résultats demandés figurent déjà dans la vue
+                                # bornée internal_request_resolution.
+                                "relevant_memory": followup_memory,
+                                "knowledge_gate": knowledge_gate.as_context(),
+                                "verified_results": {},
+                                "execution_state": execution_state,
+                                "missing_information": [],
+                                "errors": execution_errors,
+                            },
                         },
-                    },
-                    capabilities=catalog,
-                    on_token=(request_context or {}).get("token_callback"),
-                )
-                if second is not None:
-                    decision = second
+                        capabilities=catalog,
+                        on_token=(request_context or {}).get("token_callback"),
+                    )
+                    if second is not None:
+                        decision = second
+                    next_request = getattr(decision, "knowledge_request", None) if decision else None
+                    if (lookup_round == 0 and self._rag is not None and isinstance(next_request, dict)
+                            and ("catalog" in next_request or "document_id" in next_request)):
+                        internal_resolution = await resolve_internal_requests(
+                            knowledge_request=next_request,
+                            retrieve_documents=lambda *, request: self._rag.document_view(
+                                tenant_id=user.user_id, request=request
+                            ),
+                        )
+                        continue
+                    break
             # Le modèle peut demander une capacité abstraite sans connaître
             # les identifiants internes. Le registry est interrogé seulement
             # dans ce cas, puis un unique passage complémentaire reçoit les

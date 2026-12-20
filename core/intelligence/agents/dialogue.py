@@ -112,6 +112,12 @@ demande (capability_request, knowledge_request, memory_request ou
 context_request) au lieu de réclamer tout le catalogue ou tout l'historique.
 Pour context_request, indique fields avec les vues utiles parmi pending_case,
 situation_state, execution_state et request_context. Ces vues sont résumées.
+Pour consulter des documents indexés, knowledge_request peut être {"catalog":true}
+ou {"document_id":"...","chunk_index":0}. Le catalogue ne contient pas le texte.
+Choisis ensuite uniquement l'extrait utile. Pour une autre page du catalogue,
+indique aussi offset. Une recherche par sujet reste possible avec {"query":"..."}.
+Pour obtenir la table des sections d'un document Markdown, demande
+{"document_id":"...","sections":true}. Elle donne les indices des extraits.
 Ces demandes sont lues et validées par l'orchestrateur; elles ne sont jamais
 des ordres d'exécution.
 """

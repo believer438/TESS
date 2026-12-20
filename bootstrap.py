@@ -345,6 +345,7 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
         knowledge_index=tess.orchestrator.memory.vector,
     )
     rag = RAGService(store=tess.orchestrator.memory.vector)
+    orchestrator.bind_rag(rag)
     gatekeeper = AutonomyGatekeeper()
     from core.knowledge.local_graph import GomaLocalGraph
 

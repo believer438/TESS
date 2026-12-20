@@ -36,6 +36,16 @@ class VectorSearchResult(BaseModel):
     distance: float
 
 
+def _catalog_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Vue documentaire compacte destinée au catalogue."""
+    result = {
+        key: metadata[key]
+        for key in ("document_id", "title", "citation", "source_type", "document_version", "chunk_count")
+        if key in metadata and isinstance(metadata[key], (str, int))
+    }
+    return result
+
+
 class VectorStore(ABC):
     """Contrat store vectoriel — pgvector ou in-memory."""
 
@@ -60,6 +70,13 @@ class VectorStore(ABC):
 
     @abstractmethod
     async def count(self, namespace: str | None = None) -> int:
+        raise NotImplementedError
+
+    async def document_catalog(self, *, namespace: str, offset: int, limit: int) -> list[dict[str, Any]]:
+        """Retourne les métadonnées des documents, sans leur contenu."""
+        raise NotImplementedError
+
+    async def document_chunk(self, *, namespace: str, document_id: str, index: int) -> VectorDocument | None:
         raise NotImplementedError
 
 
@@ -131,6 +148,23 @@ class InMemoryVectorStore(VectorStore):
         if namespace is None:
             return len(self._items)
         return sum(1 for s in self._items.values() if s.document.namespace == namespace)
+
+    async def document_catalog(self, *, namespace: str, offset: int, limit: int) -> list[dict[str, Any]]:
+        documents = {}
+        for stored in self._items.values():
+            meta = stored.document.metadata
+            if stored.document.namespace == namespace and meta.get("document_id") and meta.get("knowledge_status") == "active":
+                documents[str(meta["document_id"])] = _catalog_metadata(meta)
+        return [documents[key] for key in sorted(documents)][offset:offset + limit]
+
+    async def document_chunk(self, *, namespace: str, document_id: str, index: int) -> VectorDocument | None:
+        for stored in self._items.values():
+            doc = stored.document
+            if (doc.namespace == namespace and doc.metadata.get("document_id") == document_id
+                    and doc.metadata.get("chunk_index") == index
+                    and doc.metadata.get("knowledge_status") == "active"):
+                return doc
+        return None
 
 
 class PgVectorStore(VectorStore):
@@ -268,6 +302,32 @@ class PgVectorStore(VectorStore):
             for row in rows
         ]
         return await _rerank_results(self._reranker, query, results, top_k=top_k)
+
+    async def document_catalog(self, *, namespace: str, offset: int, limit: int) -> list[dict[str, Any]]:
+        await self._ensure_ready()
+        async with db_manager.session() as session:
+            rows = (await session.execute(
+                text(f"""SELECT DISTINCT ON (metadata->>'document_id') metadata
+                    FROM {self._table} WHERE namespace = :namespace
+                    AND knowledge_status = 'active' AND metadata ? 'document_id'
+                    ORDER BY metadata->>'document_id', updated_at DESC
+                    LIMIT :limit OFFSET :offset"""),
+                {"namespace": namespace, "limit": limit, "offset": offset},
+            )).scalars().all()
+        return [_catalog_metadata(row) for row in rows]
+
+    async def document_chunk(self, *, namespace: str, document_id: str, index: int) -> VectorDocument | None:
+        await self._ensure_ready()
+        async with db_manager.session() as session:
+            row = (await session.execute(
+                text(f"""SELECT id, namespace, content, metadata FROM {self._table}
+                    WHERE namespace = :namespace AND knowledge_status = 'active'
+                    AND metadata->>'document_id' = :document_id
+                    AND metadata->>'chunk_index' = :chunk_index
+                    ORDER BY updated_at DESC LIMIT 1"""),
+                {"namespace": namespace, "document_id": document_id, "chunk_index": str(index)},
+            )).mappings().first()
+        return VectorDocument(**row) if row else None
 
     async def delete(self, document_id: str) -> bool:
         await self._ensure_ready()

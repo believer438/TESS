@@ -11,7 +11,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from core.memory.vector_store import VectorDocument, VectorSearchResult, _cosine_distance
+from core.memory.vector_store import VectorDocument, VectorSearchResult, _catalog_metadata, _cosine_distance
 from core.intelligence.providers.heuristic import HeuristicEmbeddingProvider
 
 
@@ -60,6 +60,28 @@ class SQLiteVectorStore:
 
     async def count(self, *, namespace: str) -> int:
         return int(self._db.execute("SELECT COUNT(*) FROM memories WHERE namespace=?", (namespace,)).fetchone()[0])
+
+    async def document_catalog(self, *, namespace: str, offset: int, limit: int) -> list[dict[str, Any]]:
+        rows = self._db.execute(
+            "SELECT metadata FROM memories WHERE namespace=? ORDER BY id", (namespace,)
+        ).fetchall()
+        documents = {}
+        for (raw,) in rows:
+            meta = json.loads(raw)
+            if meta.get("document_id") and meta.get("knowledge_status") == "active":
+                documents[str(meta["document_id"])] = _catalog_metadata(meta)
+        return [documents[key] for key in sorted(documents)][offset:offset + limit]
+
+    async def document_chunk(self, *, namespace: str, document_id: str, index: int) -> VectorDocument | None:
+        rows = self._db.execute(
+            "SELECT id, content, metadata FROM memories WHERE namespace=?", (namespace,)
+        ).fetchall()
+        for item_id, content, raw in rows:
+            meta = json.loads(raw)
+            if (meta.get("document_id") == document_id and meta.get("chunk_index") == index
+                    and meta.get("knowledge_status") == "active"):
+                return VectorDocument(id=item_id, namespace=namespace, content=content, metadata=meta)
+        return None
 
     def close(self) -> None:
         self._db.close()

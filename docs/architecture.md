@@ -321,3 +321,19 @@ un appel JSON court auprès du fournisseur sélectionné. Cet appel peut être
 facturé. Le résultat indique le fournisseur, le modèle, la durée et les tokens
 rapportés. Un code de sortie non nul indique une configuration absente, une
 réponse invalide ou un échec. Aucun contenu de réponse n'est affiché.
+
+### Lecture documentaire à la demande
+
+Lorsqu'un modèle demande des connaissances par `knowledge_request`, le service
+peut retourner une page de catalogue documentaire, les titres de section d'un
+document Markdown ou un seul extrait numéroté. Le catalogue contient des
+identifiants, des citations et des métadonnées, puis l'extrait est chargé dans
+un appel de résolution distinct. Les extraits sont bornés à 2 000 caractères
+et les titres à 160 caractères. Le modèle peut ainsi choisir la partie utile
+sans recevoir le texte intégral indexé.
+
+Le catalogue est paginé par dix documents et les tables de sections par vingt
+entrées. Cette vue porte sur les documents ingérés par `ingest_document`.
+Les connaissances canoniques et les résultats d'outils suivent leurs chemins
+de résolution dédiés. L'index de recherche sémantique existant reste disponible
+pour les demandes formulées par sujet.
