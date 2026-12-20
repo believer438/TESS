@@ -7,6 +7,12 @@ renvoyer un état explicite `UNAVAILABLE` et les tâches indépendantes continue
 ## Modèle LLM
 
 - [ ] Choisir un seul fournisseur et un seul modèle pour le déploiement T.E.S.S.
+- [ ] Pour le parcours local observé le 2026-12-20, Ollama est installé et
+  répond sur `127.0.0.1:11434`, mais `ollama list` ne montre aucun modèle.
+  La machine dispose d'environ 7,9 Go de RAM au total et 0,9 Go libres au moment
+  de la vérification. Aucun téléchargement de modèle n'a été lancé. Installer
+  un modèle compatible après libération de mémoire, ou fournir un fournisseur
+  cloud et sa clé dans l'environnement privé.
 - [ ] Fournir la clé correspondante dans `.env.ai` local ou dans les variables privées
   du service Render. Ne jamais mettre la clé dans Git, le frontend, les prompts ou le chat.
 - [ ] Vérifier que le modèle choisi gère les réponses JSON structurées utilisées par

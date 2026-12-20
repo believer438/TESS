@@ -153,6 +153,7 @@ Préfixe principal : `TESS_` (AI Gateway)
 | `TESS_AI_MAX_CONTEXT_TOKENS` | `4096` | Enveloppe estimée entrée et sortie par appel |
 | `TESS_AI_PROMPT_CHAR_BUDGET` | `16000` | Limite complémentaire en caractères chez les fournisseurs compatibles |
 | `TESS_OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Endpoint natif local Ollama |
+| `TESS_OLLAMA_MODEL` | *(vide)* | Nom exact du modèle local déjà installé dans Ollama |
 | `TESS_AI_TEMPERATURE` | `0.2` | Température LLM |
 | `TESS_VECTOR_BACKEND` | `memory` | Backend vectoriel : `memory`, `pgvector` |
 | `TESS_VECTOR_DIMENSION` | `1536` | Dimension des embeddings |
