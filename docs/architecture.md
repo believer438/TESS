@@ -29,7 +29,15 @@ Utilisateur → UI (mobile/web)
 
 ## Principe plug-and-play
 
-Le Core expose `AgentPlugin` et `register()`. Les agents vivent dans `agents/` et s'enregistrent via `registerAllAgents()` sans toucher au code Core.
+Le Core expose `AgentPlugin` et `register()`. Le bootstrap Python enregistre
+les quatre agents métier canoniques puis charge, si l'opérateur l'a configuré,
+les modules listés dans `TESS_AGENT_PLUGIN_MODULES`. Un module de confiance
+expose `create_tess_agents(event_bus=..., tool_registry=...)` et peut déclarer
+ses outils avec `register_tess_tools(tool_registry)`. Chaque tool déclaré doit
+être enregistré et autoriser explicitement l'ID de l'agent. Les plugins sont
+adaptés au registre Core au démarrage; aucun agent historique ou stub n'est
+activé implicitement. La configuration vide conserve exactement les quatre
+agents canoniques.
 
 ## Data Platform (`core/database/`)
 

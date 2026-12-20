@@ -54,11 +54,22 @@ Tous les modules sont chargés automatiquement via `core/config/env.py` → `env
 | `TESS_DEBUG` | `false` | Mode debug FastAPI |
 | `TESS_AUTH_REQUIRED` | `true` | Exiger authentification sur les routes protégées |
 | `TESS_AUTH_DEV_BYPASS` | `false` | Bypass auth de développement (à activer explicitement et uniquement localement) |
+| `TESS_AGENT_PLUGIN_MODULES` | `[]` | Modules Python de plugins agents de confiance, au format tableau JSON |
 | `TESS_API_KEYS` | `[]` | Clés API au format `key_id=secret|scope1,scope2` (préférer un secret manager) |
 | `TESS_ORCHESTRATOR_URL` | `http://localhost:8001` | URL service orchestrateur |
 | `TESS_IDENTITY_URL` | `http://localhost:8002` | URL service identité |
 | `TESS_POLICY_URL` | `http://localhost:8003` | URL moteur de politiques |
 | `TESS_CORS_ORIGINS` | `[localhost:3000,...]` | Origines CORS autorisées (JSON array) |
+
+Un module configuré dans `TESS_AGENT_PLUGIN_MODULES` peut exposer
+`register_tess_tools(tool_registry)` et doit exposer
+`create_tess_agents(event_bus=..., tool_registry=...)`. Le bootstrap valide
+l'identifiant, le contrat `AgentPlugin`, l'existence de chaque outil déclaré et
+l'autorisation explicite de cet agent dans `tool.agent_ids`. Une erreur de
+chargement ou de contrat arrête le démarrage au lieu d'ignorer silencieusement
+le plugin. Ces modules exécutent du code Python de confiance : leur allowlist
+est une configuration serveur, jamais une donnée envoyée par un utilisateur.
+Sans modules configurés, seuls les quatre agents métier canoniques sont activés.
 
 ## Variables — identité (`.env.identity`)
 

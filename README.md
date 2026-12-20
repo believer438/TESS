@@ -48,28 +48,20 @@ T.E.S.S/
 
 ## Ajouter un agent en moins d'un jour
 
-1. Créer un fichier dans `agents/<domaine>/` avec `createAgentStub()` ou une implémentation `AgentPlugin` ;
-2. Déclarer `id`, `domain`, `permissions`, `tools`, `keywords`, `priority_handling` ;
-3. Exporter l'agent et l'ajouter au tableau `ALL_AGENTS` dans `agents/index.ts` ;
-4. Enregistrer via `registerAllAgents(core)` — **aucune modification du Core requise** ;
-5. Optionnel : workflow YAML dans `workflows/` et entrée marketplace dans l'UI.
+Pour ajouter un agent métier au runtime Python de production sans modifier le
+bootstrap, créer un module Python déployé avec TESS qui expose
+`create_tess_agents(event_bus=..., tool_registry=...)`. Le module peut d'abord
+enregistrer ses tools avec `register_tess_tools(tool_registry)`. Chaque agent
+doit déclarer une `AgentDefinition`; chacun de ses tools doit exister dans le
+Tool Registry et autoriser explicitement son ID. Ajouter ensuite le nom du
+module à `TESS_AGENT_PLUGIN_MODULES`, une allowlist JSON configurée côté serveur.
+Le bootstrap refuse les modules invalides ou incomplets. Voir
+[`docs/configuration.md`](docs/configuration.md#variables--plateforme-env).
 
-Exemple minimal :
-
-```typescript
-import { createAgentStub } from "../base/create-agent-stub.js";
-
-export const agricultureAgent = createAgentStub({
-  id: "agriculture-agent",
-  name: "Agriculture Agent",
-  domain: "agriculture",
-  description: "Cultures, météo agricole et marchés locaux.",
-  keywords: ["agriculture", "récolte", "ferme"],
-  tools: ["crop_status", "market_prices"],
-});
-```
-
-Puis ajouter `agricultureAgent` à `ALL_AGENTS` dans `agents/index.ts`.
+Le contrat complet, les permissions et les règles de validation sont décrits
+dans [`docs/configuration.md`](docs/configuration.md#variables--plateforme-env).
+Les agents TypeScript de `agents/index.ts` ne sont pas automatiquement activés
+dans le runtime Python/API.
 
 ## Références d'architecture et historique Phase 0
 

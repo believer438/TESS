@@ -66,12 +66,24 @@ un service d'intégration.
 
 ## 4. Ajouter un agent plug-and-play
 
-1. Créer `agents/<domaine>/<agent-id>/` avec manifest et stub ;
-2. Implémenter `AgentPlugin` (voir `agents/types/agent-plugin.ts`) ;
-3. Déclarer permissions, tools, scope et priority_handling ;
-4. Enregistrer via `AgentRegistry.register()` — **sans modifier le Core** ;
-5. Ajouter tests, documentation et workflow si applicable ;
-6. Valider en staging avant activation.
+Le contrat Python de production est défini dans `agents/base/agent.py`.
+
+1. Créer un module Python de plugin déployé avec TESS et implémenter un ou
+   plusieurs `AgentPlugin` avec une `AgentDefinition` explicite ;
+2. Déclarer permissions, tools, scope, risque et limites métier ;
+3. Exposer `create_tess_agents(event_bus=..., tool_registry=...)` ;
+4. Si le plugin fournit des tools, les enregistrer dans
+   `register_tess_tools(tool_registry)` avec un schéma, des permissions, un
+   risque et l'ID du plugin dans `agent_ids` ;
+5. Ajouter le nom du module à `TESS_AGENT_PLUGIN_MODULES` dans la configuration
+   serveur. Cette variable est une allowlist de code de confiance et ne doit
+   jamais être fournie par une requête utilisateur ;
+6. Ajouter tests, documentation et workflow si applicable, puis valider en
+   staging avant activation.
+
+Au démarrage, le bootstrap refuse un agent mal formé, un tool absent ou un tool
+qui n'autorise pas l'agent. Sans module configuré, les quatre agents canoniques
+restent les seuls agents métier actifs.
 
 ## 5. Interdictions Phase 0
 

@@ -27,6 +27,7 @@ class PlatformSettings(BaseSettings):
     env: str = "development"
     external_mode: str = "PRODUCTION"
     allow_mock_connectors: bool = False
+    agent_plugin_modules: list[str] = Field(default_factory=list)
     log_level: str = "info"
     service: str = "tess-platform"
 
