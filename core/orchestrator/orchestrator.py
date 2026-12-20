@@ -150,6 +150,10 @@ class TessOrchestrator:
         self.mission_system = mission_system
         self.task_reconciler = TaskReconciler(mission_system)
         self.event_bus = event_bus
+        self._external_result_unsubscribe = event_bus.subscribe(
+            EventType.TASK_EXTERNAL_RESULT_AVAILABLE,
+            self._on_external_result_available,
+        )
         self.agent_bus = agent_bus or AgentCommunicationBus()
         self.planning_agent = planning_agent or PlanningAgent(agent_registry)
         self.memory = memory or MemorySystem()
@@ -178,6 +182,26 @@ class TessOrchestrator:
         if not supervisor_bridge:
             self.supervisor_bridge.attach()
         self._phase_log: list[OrchestratorPhase] = []
+
+    async def _on_external_result_available(self, event: Any) -> None:
+        """Réveille le vérificateur métier à partir d'un signal, jamais d'un résultat brut."""
+        mission_id = event.payload.get("mission_id")
+        task_id = event.payload.get("task_id")
+        if not isinstance(mission_id, str) or not mission_id or not isinstance(task_id, str) or not task_id:
+            return
+        mission = self.mission_system.get(mission_id)
+        if mission is None or mission.status != MissionStatus.WAITING_EXTERNAL_SERVICE:
+            return
+        task = next((item for item in mission.tasks if item.task_id == task_id), None)
+        if task is None or task.status != ExecutionStatus.WAITING_EXTERNAL:
+            return
+        verification = await self.task_reconciler.reconcile(
+            mission_id, task_id, user_id=mission.user_id,
+        )
+        logger.info(
+            "External task reconciliation completed mission=%s task=%s status=%s correlation=%s",
+            mission_id, task_id, verification.status.value, event.correlation_id,
+        )
 
     async def process_message(self, input_data: ProcessMessageInput) -> OrchestratorResult:
         """Exécute le pipeline complet sur un message utilisateur."""

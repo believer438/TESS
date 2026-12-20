@@ -337,3 +337,14 @@ entrées. Cette vue porte sur les documents ingérés par `ingest_document`.
 Les connaissances canoniques et les résultats d'outils suivent leurs chemins
 de résolution dédiés. L'index de recherche sémantique existant reste disponible
 pour les demandes formulées par sujet.
+
+### Signal de résultat externe
+
+Un adaptateur peut publier `TASK_EXTERNAL_RESULT_AVAILABLE` avec `mission_id`
+et `task_id` lorsque son fournisseur annonce un changement. L'orchestrateur
+vérifie que la tâche attend ce fournisseur, puis appelle le vérificateur
+enregistré pour sa capacité. Le payload de l'événement n'est jamais copié dans
+le résultat de la tâche. Seule la réponse du vérificateur avec référence
+métier fait autorité. La mission passe à `PLANNED` quand toutes ses tâches
+externes sont réconciliées. La reprise des étapes restantes demeure un appel
+explicite à `resume_reconciled_mission`.

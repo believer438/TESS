@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from agents.tess_bootstrap import bootstrap_tess
+from core.events.bus import EventType, create_event_envelope
 from core.mission.models import CreateMissionInput, MissionTask
 from core.mission.system import MissionSystem
 from core.orchestrator.orchestrator import ProcessMessageInput
@@ -109,3 +110,59 @@ async def test_pending_and_contradictory_results_leave_task_waiting() -> None:
     assert (await reconciler.reconcile(mission.mission_id, "read", user_id="u")).status == VerificationStatus.PENDING
     assert (await reconciler.reconcile(mission.mission_id, "read", user_id="u")).status == VerificationStatus.UNAVAILABLE
     assert mission.tasks[0].status == ExecutionStatus.WAITING_EXTERNAL
+
+
+@pytest.mark.asyncio
+async def test_external_result_event_reconciles_through_registered_verifier() -> None:
+    runtime = bootstrap_tess().orchestrator
+    mission = await interrupted_mission(runtime.mission_system)
+    calls = []
+
+    async def verify(request):
+        calls.append(request.task.task_id)
+        return TaskVerification(
+            status=VerificationStatus.SUCCESS,
+            source_reference="provider-record-7",
+            output={"status": "accepted", "verified": True},
+        )
+
+    runtime.task_reconciler.register("read", verify)
+    event = create_event_envelope(
+        EventType.TASK_EXTERNAL_RESULT_AVAILABLE,
+        "test-adapter",
+        "corr-7",
+        {"mission_id": mission.mission_id, "task_id": "read", "output": {"verified": True}},
+    )
+    await runtime.event_bus.publish(event)
+
+    assert calls == ["read"]
+    assert mission.tasks[0].status == ExecutionStatus.SUCCESS
+    assert mission.tasks[0].result["source_reference"] == "provider-record-7"
+    assert mission.status == MissionStatus.PLANNED
+
+    # Redelivery uses the reconciled task state and does not repeat verification.
+    await runtime.event_bus.publish(event, persist=False)
+    assert calls == ["read"]
+
+
+@pytest.mark.asyncio
+async def test_external_result_event_ignores_unknown_or_nonwaiting_tasks() -> None:
+    runtime = bootstrap_tess().orchestrator
+    mission = await interrupted_mission(runtime.mission_system)
+    calls = []
+
+    async def verify(_request):
+        calls.append(True)
+        return TaskVerification(status=VerificationStatus.PENDING)
+
+    runtime.task_reconciler.register("read", verify)
+    await runtime.event_bus.publish(create_event_envelope(
+        EventType.TASK_EXTERNAL_RESULT_AVAILABLE, "test-adapter", "corr",
+        {"mission_id": mission.mission_id, "task_id": "missing"},
+    ))
+    await runtime.event_bus.publish(create_event_envelope(
+        EventType.TASK_EXTERNAL_RESULT_AVAILABLE, "test-adapter", "corr",
+        {"mission_id": "missing", "task_id": "read"},
+    ))
+    assert calls == []
+    assert mission.status == MissionStatus.WAITING_EXTERNAL_SERVICE
