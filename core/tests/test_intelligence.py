@@ -23,6 +23,7 @@ from core.intelligence.providers.openai_provider import _failure_cooldown_second
 from core.intelligence.base import LLMProvider
 from core.intelligence.types import LLMMessage, LLMResponse
 from core.intelligence.providers.heuristic import HeuristicLLMProvider
+from core.intelligence.providers.unavailable import UnavailableLLMProvider
 from core.intelligence.request_budget import request_budget
 from core.memory.vector_store import InMemoryVectorStore, VectorDocument, create_vector_store
 from core.types.common import RiskLevel
@@ -78,6 +79,46 @@ class TestProviderFactory:
         caps = get_intelligence_capabilities(heuristic_settings)
         assert caps.fallback_mode is True
         assert caps.llm_available is False
+
+    def test_missing_credentials_do_not_select_heuristic_provider(self) -> None:
+        settings = AISettings(
+            ai_provider=AIProviderName.OPENROUTER,
+            openrouter_api_key=None,
+            ai_api_key=None,
+            _env_file=None,
+        )
+
+        provider = create_llm_provider(settings)
+        capabilities = get_intelligence_capabilities(settings)
+
+        assert settings.effective_provider() == AIProviderName.OPENROUTER
+        assert isinstance(provider, UnavailableLLMProvider)
+        assert provider.provider_name == "openrouter"
+        assert capabilities.llm_provider == "openrouter"
+        assert capabilities.llm_available is False
+        assert capabilities.fallback_mode is False
+
+    def test_ollama_without_a_model_is_reported_unavailable(self) -> None:
+        settings = AISettings(ai_provider=AIProviderName.OLLAMA, ollama_model="", _env_file=None)
+
+        provider = create_llm_provider(settings)
+
+        assert settings.has_llm_credentials() is False
+        assert isinstance(provider, UnavailableLLMProvider)
+        assert provider.provider_name == "ollama"
+
+    @pytest.mark.asyncio
+    async def test_unconfigured_provider_fails_without_network_or_heuristic_response(self) -> None:
+        settings = AISettings(
+            ai_provider=AIProviderName.OPENROUTER,
+            openrouter_api_key=None,
+            ai_api_key=None,
+            _env_file=None,
+        )
+        provider = create_llm_provider(settings)
+
+        with pytest.raises(RuntimeError, match="openrouter indisponible"):
+            await provider.complete([LLMMessage(role="user", content="test")])
 
     @pytest.mark.asyncio
     async def test_llm_gateway_fails_over_to_secondary_provider(self) -> None:

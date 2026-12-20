@@ -269,7 +269,7 @@ class AISettings(BaseSettings):
         if self.ai_provider == AIProviderName.HEURISTIC:
             return False
         if self.ai_provider == AIProviderName.OLLAMA:
-            return True
+            return bool(self.ollama_model.strip())
         if self.ai_provider == AIProviderName.OPENROUTER:
             return bool(self.openrouter_api_key or self.ai_api_key)
         if self.ai_provider == AIProviderName.AZURE_OPENAI:
@@ -277,16 +277,10 @@ class AISettings(BaseSettings):
         return bool(self.ai_api_key)
 
     def effective_provider(self) -> AIProviderName:
-        # Un appelant qui demande explicitement le mode heuristique (tests,
-        # offline, dégradation contrôlée) ne doit jamais être remplacé par
-        # une clé trouvée dans l'environnement global.
-        if self.ai_provider == AIProviderName.HEURISTIC:
-            return AIProviderName.HEURISTIC
-        if self.ai_provider == AIProviderName.OLLAMA:
-            return AIProviderName.OLLAMA
-        if self.has_llm_credentials():
-            return self.ai_provider
-        return AIProviderName.HEURISTIC
+        # La sélection de configuration reste la source de vérité. Une clé
+        # absente rend ce provider indisponible; elle ne choisit jamais un
+        # autre provider ou le mode heuristique à la place.
+        return self.ai_provider
 
 
 class ConnectorSettings(BaseSettings):

@@ -150,8 +150,10 @@ Préfixe principal : `TESS_` (AI Gateway)
 | `TESS_TTS_LANGUAGE_DEFAULT` | `fr-CD` | Langue TTS par défaut |
 
 Sans identifiants valides, le fournisseur sélectionné reste indisponible et le
-runtime signale son mode dégradé; le provider heuristique n'est utilisé que
-lorsqu'il est explicitement sélectionné (`TESS_AI_PROVIDER=heuristic`).
+runtime signale cette indisponibilité sans appel réseau ni réponse du provider
+heuristique. Celui-ci n'est utilisé que lorsqu'il est explicitement sélectionné
+(`TESS_AI_PROVIDER=heuristic`). Un modèle Ollama sans nom de modèle configuré
+est lui aussi considéré indisponible.
 
 ## Variables — connecteurs (`.env.connectors`)
 

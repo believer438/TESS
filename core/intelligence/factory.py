@@ -27,6 +27,7 @@ from core.intelligence.providers.heuristic import (
 )
 from core.intelligence.providers.openai_provider import OpenAIEmbeddingProvider, OpenAILLMProvider
 from core.intelligence.providers.ollama_provider import OllamaLLMProvider
+from core.intelligence.providers.unavailable import UnavailableLLMProvider
 
 
 def create_llm_provider(
@@ -34,6 +35,13 @@ def create_llm_provider(
 ) -> LLMProvider:
     cfg = settings or get_ai_settings()
     provider = cfg.effective_provider()
+    if provider != AIProviderName.HEURISTIC and not cfg.has_llm_credentials():
+        reason = (
+            "modèle local non configuré"
+            if provider == AIProviderName.OLLAMA
+            else "identifiants ou paramètres requis absents"
+        )
+        return UnavailableLLMProvider(provider.value, reason)
     if provider == AIProviderName.OPENROUTER:
         return OpenAILLMProvider(
             cfg,
@@ -115,8 +123,10 @@ def get_intelligence_capabilities(settings: AISettings | None = None) -> Intelli
     stt = create_stt_provider()
     tts = create_tts_provider()
     return IntelligenceCapabilities(
-        llm_available=not fallback,
-        embedding_available=not embed.provider_name == "heuristic" and not fallback,
+        llm_available=cfg.has_llm_credentials() and not fallback,
+        embedding_available=(
+            cfg.has_llm_credentials() and embed.provider_name != "heuristic" and not fallback
+        ),
         stt_available=False,
         tts_available=False,
         llm_provider=llm.provider_name,
