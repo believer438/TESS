@@ -37,5 +37,5 @@ async def dispatch_event(event: EventEnvelope, request: Request) -> dict[str, st
     event_bus = getattr(platform, "event_bus", None)
     if event_bus is None:
         raise HTTPException(status_code=503, detail="Event Bus indisponible")
-    await event_bus.publish(event, persist=False)
+    await event_bus.publish(event, persist=False, strict=True)
     return {"accepted": True, "duplicate": False, "event_id": event_id}

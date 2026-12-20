@@ -1,5 +1,14 @@
 # Architecture TESS
 
+## Livraison des événements
+
+Le bus attend les abonnés en parallèle. En livraison stricte, une erreur d’un
+abonné est remontée après le traitement des autres, ce qui permet à l’outbox
+de réessayer. Un nouvel essai peut rappeler un abonné ayant déjà réussi.
+Les consommateurs doivent donc accepter une livraison répétée et utiliser
+`event_id` pour dédupliquer leurs effets. L’historique en mémoire ne conserve
+qu’une entrée par identifiant dans sa fenêtre de rétention.
+
 ## Mesure des appels au modèle
 
 Le budget d’une requête de conversation conserve son identifiant de mission

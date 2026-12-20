@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
@@ -77,6 +78,10 @@ class EventEnvelope(BaseModel):
 
 EventHandler = Callable[[EventEnvelope], Awaitable[None] | None]
 
+
+class EventDeliveryError(RuntimeError):
+    """One or more subscribers failed to handle an event."""
+
 _event_counter = count(1)
 
 
@@ -105,8 +110,8 @@ class AsyncEventBus:
     """
     Bus d'événements async — pattern observer avec exécution parallèle.
 
-    Les handlers sont exécutés via asyncio.gather sans bloquer le publisher.
-    Les erreurs individuelles sont loguées sans interrompre les autres subscribers.
+    Les handlers sont exécutés en parallèle et attendus par le publisher.
+    En mode strict, une erreur est remontée après la fin des autres handlers.
     """
 
     def __init__(
@@ -117,6 +122,7 @@ class AsyncEventBus:
     ) -> None:
         self._handlers: dict[str, set[EventHandler]] = defaultdict(set)
         self._history: list[EventEnvelope] = []
+        self._history_ids: set[str] = set()
         self._lock = asyncio.Lock()
         self._outbox_writer = outbox_writer
         self._max_history = max(1, max_history)
@@ -127,16 +133,22 @@ class AsyncEventBus:
         """Configure la persistance avant publication (bootstrap uniquement)."""
         self._outbox_writer = writer
 
-    async def publish(self, event: EventEnvelope, *, persist: bool = True) -> None:
+    async def publish(
+        self, event: EventEnvelope, *, persist: bool = True, strict: bool = False
+    ) -> None:
         """Publie un événement à tous les subscribers concernés en parallèle."""
         if persist and self._outbox_writer is not None:
             # L'outbox est écrit avant les effets de bord des subscribers.
             # Une panne DB bloque la livraison plutôt que de perdre l'événement.
             await self._outbox_writer(event)
         async with self._lock:
-            self._history.append(event)
-            if len(self._history) > self._max_history:
-                del self._history[:-self._max_history]
+            if event.event_id not in self._history_ids:
+                self._history.append(event)
+                self._history_ids.add(event.event_id)
+                if len(self._history) > self._max_history:
+                    expired = self._history[:-self._max_history]
+                    self._history_ids.difference_update(item.event_id for item in expired)
+                    del self._history[:-self._max_history]
 
         handlers = list(self._handlers.get(event.event_type, set()))
         handlers.extend(self._handlers.get("*", set()))
@@ -144,22 +156,26 @@ class AsyncEventBus:
         if not handlers:
             return
 
-        async def _safe_call(handler: EventHandler) -> None:
+        async def _safe_call(handler: EventHandler) -> bool:
             try:
                 result = handler(event)
-                if asyncio.iscoroutine(result):
+                if inspect.isawaitable(result):
                     await result
+                return True
             except Exception:
                 logger.exception(
                     "Event handler failed for %s (event_id=%s)",
                     event.event_type,
                     event.event_id,
                 )
+                return False
 
-        await asyncio.gather(*(_safe_call(h) for h in handlers))
+        results = await asyncio.gather(*(_safe_call(h) for h in handlers))
+        if strict and not all(results):
+            raise EventDeliveryError(f"Échec de livraison à {results.count(False)} abonné(s)")
 
     def subscribe(self, event_type: str | EventType, handler: EventHandler) -> Callable[[], None]:
-        """Enregistre un handler non-bloquant. Retourne une fonction de désabonnement."""
+        """Enregistre un handler. Retourne une fonction de désabonnement."""
         key = str(event_type)
         self._handlers[key].add(handler)
 
@@ -177,3 +193,4 @@ class AsyncEventBus:
     def clear_history(self) -> None:
         """Efface l'historique (tests uniquement)."""
         self._history.clear()
+        self._history_ids.clear()
