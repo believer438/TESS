@@ -17,12 +17,16 @@ _PLANNING_SYSTEM = """Tu es l'agent de planification TESS.
 Produis un plan JSON: {
   "goal": "...",
   "rationale": "...",
-  "steps": [{"step_id": "t1", "action": "...", "agent_hint": "...", "arguments": {}, "dependencies": [], "parallel_group": 0}]
+  "steps": [{"step_id": "t1", "action": "...", "agent_hint": "...", "arguments": {}, "argument_bindings": {}, "dependencies": [], "parallel_group": 0}]
 }
 Utilise uniquement les identifiants exacts d'agents et de capacités fournis.
 Pour chaque outil, fournis dans arguments les seuls paramètres nécessaires en respectant
 exactement son input_schema, extraits de la demande et du contexte. N'invente jamais une
 valeur absente; laisse le champ absent et TESS demandera une précision.
+Si un argument provient du résultat d'une étape précédente, indique par exemple
+"argument_bindings": {"customer_id": {"step_id": "t1", "path": ["customer_id"]}}.
+Cette étape doit figurer dans dependencies. Utilise un chemin vide pour le résultat entier.
+Ne répète pas un argument dans arguments et argument_bindings.
 Respecte le principe: policy → permissions → exécution. Pas d'actions sensibles sans confirmation."""
 
 _REVIEW_SYSTEM = """Tu es le contrôleur de résultats de TESS.
@@ -144,6 +148,18 @@ class PlanningLLMAgent:
         provider: str,
         fallback: bool,
     ) -> PlanningResult:
+        try:
+            return self._parse_structured(data, provider, fallback)
+        except (ValueError, TypeError, AttributeError) as exc:
+            logger.warning("Plan structuré invalide : %s", exc)
+            return self._unavailable_plan(str(data.get("goal", "")))
+
+    def _parse_structured(
+        self,
+        data: dict[str, Any],
+        provider: str,
+        fallback: bool,
+    ) -> PlanningResult:
         steps = [
             PlanningStep(
                 step_id=str(s.get("step_id", f"t{i}")),
@@ -154,6 +170,7 @@ class PlanningLLMAgent:
                     if isinstance(s.get("arguments", {}), dict)
                     else {}
                 ),
+                argument_bindings=s.get("argument_bindings", {}),
                 dependencies=[str(d) for d in s.get("dependencies", [])],
                 parallel_group=int(s.get("parallel_group", 0)),
             )

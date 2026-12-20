@@ -29,6 +29,7 @@ from core.mission.models import CreateMissionInput, MissionTask, MissionType
 from core.mission.system import MissionSystem, risk_to_priority
 from core.mission.task_graph import TaskGraph
 from core.tasks.execution import TaskOutcomeUnknown, execute_with_timeout
+from core.tasks.bindings import StepBinding, resolve_task_arguments
 from core.tasks.reconciliation import TaskReconciler
 from core.orchestrator.agent_bus import AgentCommunicationBus
 from core.autonomy.secure_bus import SecureAgentBus
@@ -1095,6 +1096,18 @@ class TessOrchestrator:
             task_by_step[step.step_id].dependencies = [
                 step_to_task_id[dependency] for dependency in step.dependencies
             ]
+            bindings = {}
+            for name, raw in step.argument_bindings.items():
+                try:
+                    binding = StepBinding.model_validate(raw)
+                except ValueError:
+                    return None
+                if (not name or name in step.arguments or binding.step_id not in step.dependencies
+                        or any(type(part) is int and part < 0 for part in binding.path)):
+                    return None
+                bindings[name] = {"task_id": step_to_task_id[binding.step_id], "path": binding.path}
+            if bindings:
+                task_by_step[step.step_id].input["argument_bindings"] = bindings
         try:
             TaskGraph(tasks)
         except ValueError as exc:
@@ -1175,20 +1188,17 @@ class TessOrchestrator:
 
             for task in ready_tasks:
                 await self.mission_system.update_task(mission_id, task.task_id, status=ExecutionStatus.RUNNING)
-            wave_results = await asyncio.gather(
-                *(
-                    self._execute_task(
-                        task,
-                        mission_id,
-                        input_data,
-                        correlation_id,
-                        events_emitted,
-                        domain=domain,
-                        user_roles=user_roles,
-                    )
-                    for task in ready_tasks
+            async def execute_ready(task: MissionTask) -> dict[str, Any]:
+                try:
+                    resolved = resolve_task_arguments(task, graph)
+                except ValueError as exc:
+                    return {"success": False, "task_id": task.task_id, "error": str(exc)}
+                return await self._execute_task(
+                    resolved, mission_id, input_data, correlation_id, events_emitted,
+                    domain=domain, user_roles=user_roles,
                 )
-            )
+
+            wave_results = await asyncio.gather(*(execute_ready(task) for task in ready_tasks))
 
             waiting_for_user = False
             waiting_for_external = False

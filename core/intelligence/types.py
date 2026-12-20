@@ -136,6 +136,7 @@ class PlanningStep(BaseModel):
     action: str
     agent_hint: str | None = None
     arguments: dict[str, Any] = Field(default_factory=dict)
+    argument_bindings: dict[str, Any] = Field(default_factory=dict)
     dependencies: list[str] = Field(default_factory=list)
     parallel_group: int = 0
 

@@ -297,3 +297,18 @@ tout en laissant le contrat remplaçable par Redis ou une queue durable.
 La console `/tasks` affiche en plus les étapes `MissionTask` renvoyées par
 `GET /api/v1/missions` (agent, tool et état), et rafraîchit uniquement les
 missions non terminales toutes les cinq secondes.
+
+### Résultats transmis entre tâches
+
+Un plan peut déclarer `argument_bindings` pour utiliser une valeur produite
+par une tâche dont il dépend. Par exemple, une étape peut déclarer
+`{"customer_id": {"step_id": "t1", "path": ["customers", 0, "id"]}}`.
+`path` part de la sortie de `t1`. Un chemin vide transmet la sortie entière.
+La référence est convertie en identifiant de tâche lors de la création du
+plan. Les dépendances doivent être déclarées dans `dependencies`.
+
+Les arguments constants restent dans `arguments`. Un même argument ne peut
+pas être déclaré dans les deux sections. La résolution se fait avant la
+délégation de la tâche suivante, à partir de la sortie enregistrée. Si le
+chemin manque, la tâche échoue sans appeler son agent. Le plan enregistré
+conserve les références afin de permettre une reprise après interruption.
