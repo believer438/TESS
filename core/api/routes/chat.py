@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 
 from core.api.dependencies import ChatUserDep, TraceDep
 from core.api.schemas import ChatMessageRequest, ChatMessageResponse, ChatRequest
+from core.intelligence.config import get_ai_settings
 from core.security.input_safety import detect_prompt_injection, sanitize_untrusted_text
 from core.intelligence.request_budget import request_budget
 from core.intelligence.preprocessor import preprocess_text
@@ -173,7 +174,14 @@ async def _process_message(
             conversation_summary = ""
     context_ms = round((time.perf_counter() - context_started) * 1000, 2)
     orchestration_started = time.perf_counter()
-    with request_budget(trace.request_id) as llm_budget:
+    ai_settings = get_ai_settings()
+    with request_budget(
+        trace.request_id,
+        max_model_calls=ai_settings.ai_request_max_calls,
+        max_prompt_tokens=ai_settings.ai_request_max_prompt_tokens,
+        max_completion_tokens=ai_settings.ai_request_max_completion_tokens,
+        max_provider_tokens=ai_settings.ai_max_context_tokens,
+    ) as llm_budget:
         result = await request.app.state.tess.orchestrator.process_message(
             text,
             resolved_user,
@@ -193,6 +201,7 @@ async def _process_message(
                 "input_profile": input_profile.as_dict(),
             },
         )
+        llm_budget.mission_id = result.mission_id or None
         result.data["llm_budget"] = llm_budget.snapshot()
         result.data["fast_path"] = fast_path
         result.data["input_profile"] = input_profile.as_dict()
@@ -262,6 +271,8 @@ async def _process_message(
         executions = result.data.get("execution_results", [])
         await metrics_store.record_llm_request({
             "request_id": trace.request_id,
+            "mission_id": result.mission_id or None,
+            "correlation_id": trace.correlation_id,
             "user_id": resolved_user.user_id,
             "intent": result.intent_domain,
             "agent": next(
@@ -271,11 +282,13 @@ async def _process_message(
             "provider": (budget_snapshot.get("providers") or [intelligence.get("provider")])[0],
             "model": (budget_snapshot.get("models") or [None])[0],
             "input_tokens": budget_snapshot.get("estimated_prompt_tokens", 0),
+            "reported_input_tokens": budget_snapshot.get("reported_prompt_tokens", 0),
             "output_tokens": budget_snapshot.get("completion_tokens", 0),
             "latency_ms": result.data["timings_ms"].get("total", 0),
             "tool_calls": len(executions),
             "status": "degraded" if intelligence.get("fallback") else "success",
             "estimated_cost": budget_snapshot.get("cost_usd", 0.0),
+            "cost_complete": budget_snapshot.get("cost_complete", False),
             "fallback_used": bool(intelligence.get("fallback")),
             "model_calls": budget_snapshot.get("model_calls", 0),
             "fast_path": bool(result.data.get("fast_path")),

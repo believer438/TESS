@@ -138,6 +138,10 @@ Préfixe principal : `TESS_` (AI Gateway)
 | `TESS_AI_AZURE_API_VERSION` | `2024-02-15-preview` | Version API Azure |
 | `TESS_AI_TIMEOUT_SECONDS` | `8` | Timeout HTTP providers; keep the normal chat path responsive |
 | `TESS_AI_MAX_TOKENS` | `384` | Tokens max par complétion; les tâches longues demandent leur budget explicitement |
+| `TESS_AI_REQUEST_MAX_CALLS` | `4` | Nombre maximal d’opérations cognitives par requête |
+| `TESS_AI_REQUEST_MAX_PROMPT_TOKENS` | `12000` | Plafond cumulé des jetons estimés en entrée |
+| `TESS_AI_REQUEST_MAX_COMPLETION_TOKENS` | `1024` | Plafond cumulé des jetons de sortie |
+| `TESS_AI_MAX_CONTEXT_TOKENS` | `4096` | Enveloppe estimée entrée et sortie par appel |
 | `TESS_OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Endpoint natif local Ollama |
 | `TESS_AI_TEMPERATURE` | `0.2` | Température LLM |
 | `TESS_VECTOR_BACKEND` | `memory` | Backend vectoriel : `memory`, `pgvector` |

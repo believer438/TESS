@@ -1,5 +1,15 @@
 # Architecture TESS
 
+## Mesure des appels au modèle
+
+Le budget d’une requête de conversation conserve son identifiant de mission
+quand une mission est créée. Le relevé distingue l’estimation des jetons
+d’entrée des valeurs rapportées par le fournisseur. Il inclut les durées,
+modèles et coûts disponibles pour les appels terminés. `cost_complete` indique
+si tous les appels ont fourni un coût et qu’aucun fournisseur n’a échoué.
+Les plafonds sont configurables dans les variables décrites dans
+`docs/configuration.md`. Les relevés ne contiennent pas le texte des prompts.
+
 ## Graphe de mission
 
 Le Core valide les identifiants et dépendances d’un plan avant de le publier.

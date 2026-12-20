@@ -29,8 +29,10 @@ class MetricsStore:
         "requests": 0,
         "model_calls": 0,
         "prompt_tokens": 0,
+        "reported_prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0,
+        "unpriced_requests": 0,
         "fallbacks": 0,
         "errors": 0,
         "total_latency_ms": 0,
@@ -75,10 +77,10 @@ class MetricsStore:
         safe = {
             key: observation.get(key)
             for key in (
-                "request_id", "user_id", "intent", "agent", "model", "provider",
-                "input_tokens", "output_tokens", "latency_ms", "ttft_ms",
+                "request_id", "mission_id", "correlation_id", "user_id", "intent", "agent", "model", "provider",
+                "input_tokens", "reported_input_tokens", "output_tokens", "latency_ms", "ttft_ms",
                 "queue_time_ms", "tool_calls", "status", "error",
-                "estimated_cost", "fallback_used", "model_calls", "fast_path",
+                "estimated_cost", "cost_complete", "fallback_used", "model_calls", "fast_path",
             )
             if observation.get(key) is not None
         }
@@ -88,10 +90,14 @@ class MetricsStore:
             totals["requests"] += 1
             totals["model_calls"] += int(safe.get("model_calls", 0) or 0)
             totals["prompt_tokens"] += int(safe.get("input_tokens", 0) or 0)
+            totals["reported_prompt_tokens"] += int(safe.get("reported_input_tokens", 0) or 0)
             totals["completion_tokens"] += int(safe.get("output_tokens", 0) or 0)
             totals["total_latency_ms"] += int(safe.get("latency_ms", 0) or 0)
             totals["fallbacks"] += int(bool(safe.get("fallback_used", False)))
             totals["errors"] += int(safe.get("status") == "error")
+            totals["unpriced_requests"] += int(
+                bool(safe.get("model_calls")) and not safe.get("cost_complete", False)
+            )
             if safe.get("estimated_cost") is not None:
                 totals["cost_usd"] += float(safe["estimated_cost"])
 

@@ -156,7 +156,7 @@ class LLMGateway(LLMProvider):
             self._unavailable_until = 0.0
             self.last_success_at = datetime.now(UTC)
             if budget is not None:
-                budget.record(response)
+                budget.record(response, duration_ms=duration_ms)
             return response
         except Exception as primary_error:
             logger.warning(
@@ -214,7 +214,7 @@ class LLMGateway(LLMProvider):
                 self._unavailable_until = 0.0
                 self.last_success_at = datetime.now(UTC)
                 if budget is not None:
-                    budget.record(response)
+                    budget.record(response, duration_ms=duration_ms)
                 return response
             except Exception as fallback_error:
                 logger.error(
@@ -276,6 +276,7 @@ class LLMGateway(LLMProvider):
     ) -> AsyncIterator[LLMStreamChunk]:
         """Stream the primary provider, falling back before emitting errors."""
         budget = current_budget()
+        started = time.monotonic()
         primary_messages = messages
         if budget is not None:
             primary_messages = fit_messages_to_token_budget(
@@ -304,6 +305,8 @@ class LLMGateway(LLMProvider):
                     provider=provider,
                     model=model,
                     completion_tokens=(usage.completion_tokens if usage else sum(len(item) for item in chunks) // 4),
+                    usage=usage,
+                    duration_ms=int((time.monotonic() - started) * 1000),
                 )
             return
         except Exception as primary_error:
@@ -324,10 +327,23 @@ class LLMGateway(LLMProvider):
                 # plafond de tokens ; il reste autorisé dans la même opération
                 # après l'échec du provider primaire.
                 budget.reserve(fallback_messages, fallback_tokens, logical_call=False)
+            fallback_started = time.monotonic()
+            provider, model, usage = self._fallback.provider_name, "unknown", None
+            chunks = []
             async for chunk in self._fallback.stream(
                 fallback_messages, temperature=temperature, max_tokens=fallback_tokens, json_mode=json_mode
             ):
+                provider, model = chunk.provider, chunk.model
+                usage = chunk.usage or usage
+                if chunk.content:
+                    chunks.append(chunk.content)
                 yield chunk
+            if budget is not None:
+                budget.record_stream(
+                    provider=provider, model=model,
+                    completion_tokens=(usage.completion_tokens if usage else sum(len(item) for item in chunks) // 4),
+                    usage=usage, duration_ms=int((time.monotonic() - fallback_started) * 1000),
+                )
             return
         raise RuntimeError(self.last_error or "Aucun fournisseur LLM disponible")
 

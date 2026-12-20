@@ -196,6 +196,10 @@ class AISettings(BaseSettings):
     # Les appels courts (classification et dialogue) ne doivent pas réserver
     # inutilement un grand budget chez un provider facturé au token.
     ai_max_tokens: int = 384
+    ai_request_max_calls: int = Field(default=4, ge=1, le=32)
+    ai_request_max_prompt_tokens: int = Field(default=12000, ge=256)
+    ai_request_max_completion_tokens: int = Field(default=1024, ge=1)
+    ai_max_context_tokens: int = Field(default=4096, ge=256)
     ai_prompt_char_budget: int = Field(
         # 5 600 caractères ≈ 1 400 tokens, sous les plafonds gratuits
         # observés chez OpenRouter avant les éventuels tokens de marge.
