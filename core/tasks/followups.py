@@ -26,6 +26,7 @@ class FollowUp(BaseModel):
     follow_up_id: str = Field(default_factory=lambda: f"fup_{uuid4().hex[:12]}")
     user_id: str
     description: str = Field(min_length=1, max_length=2000)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
     mission_id: str | None = None
     task_id: str | None = None
     case_id: str | None = None
@@ -100,12 +101,14 @@ class FollowUpService:
         session_id: str | None = None,
         due_at: datetime | None = None,
         watch_events: list[str] | None = None,
+        idempotency_key: str | None = None,
     ) -> FollowUp:
         if not mission_id and not task_id and not case_id:
             raise ValueError("mission_id, task_id ou case_id requis")
         follow_up = FollowUp(
             user_id=user_id,
             description=description,
+            idempotency_key=idempotency_key.strip() if idempotency_key else None,
             mission_id=mission_id,
             task_id=task_id,
             case_id=case_id,
@@ -113,14 +116,65 @@ class FollowUpService:
             due_at=due_at,
             watch_events=watch_events or FollowUp.model_fields["watch_events"].default_factory(),
         )
+        created = True
         async with self._lock:
-            if self.store is None:
+            if follow_up.idempotency_key:
+                if self.store is None:
+                    existing = next(
+                        (
+                            item for item in self._items.values()
+                            if item.user_id == user_id
+                            and item.idempotency_key == follow_up.idempotency_key
+                        ),
+                        None,
+                    )
+                    if existing is not None:
+                        self._assert_same_request(existing, follow_up)
+                        follow_up, created = existing, False
+                else:
+                    create_idempotent = getattr(self.store, "create_idempotent", None)
+                    if callable(create_idempotent):
+                        requested = follow_up
+                        follow_up, created = await create_idempotent(requested)
+                        if not created:
+                            self._assert_same_request(follow_up, requested)
+                    else:
+                        existing = next(
+                            (
+                                item for item in await self.store.list_for_user(user_id)
+                                if item.idempotency_key == follow_up.idempotency_key
+                            ),
+                            None,
+                        )
+                        if existing is not None:
+                            self._assert_same_request(existing, follow_up)
+                            follow_up, created = existing, False
+                        else:
+                            await self.store.save(follow_up)
+            elif self.store is not None:
+                await self.store.save(follow_up)
+            if created and self.store is None:
                 self._items[follow_up.follow_up_id] = follow_up
                 await self._persist()
-            else:
-                await self.store.save(follow_up)
-        await self.event_bus.publish(create_event_envelope(EventType.FOLLOW_UP_CREATED, "tess-follow-up-service", mission_id or task_id or case_id or follow_up.follow_up_id, follow_up.model_dump(mode="json")))
+        if created:
+            await self.event_bus.publish(
+                create_event_envelope(
+                    EventType.FOLLOW_UP_CREATED,
+                    "tess-follow-up-service",
+                    mission_id or task_id or case_id or follow_up.follow_up_id,
+                    follow_up.model_dump(mode="json"),
+                )
+            )
         return follow_up
+
+    @staticmethod
+    def _assert_same_request(existing: FollowUp, requested: FollowUp) -> None:
+        fields = (
+            "description", "mission_id", "task_id", "case_id", "session_id",
+            "due_at", "watch_events",
+        )
+        if any(getattr(existing, name) != getattr(requested, name) for name in fields):
+            raise ValueError("Clé d'idempotence déjà utilisée pour un autre suivi")
 
     def set_due_handler(self, handler: Callable[[FollowUp], Awaitable[Any]] | None) -> None:
         self._due_handler = handler

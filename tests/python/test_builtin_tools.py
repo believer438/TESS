@@ -101,9 +101,21 @@ def test_support_tools_use_user_scoped_services_and_validated_registry(tmp_path)
                 "follow_up.create",
                 "user-1",
                 {"case_id": case["case_id"], "description": "Vérifier la réponse"},
+                execution_context={"idempotency_key": "follow-up-task-1"},
                 **common,
             )
             assert follow_up["data"]["follow_up"]["case_id"] == case["case_id"]
+            repeated_follow_up = await registry.execute_async(
+                "follow_up.create",
+                "user-1",
+                {"case_id": case["case_id"], "description": "Vérifier la réponse"},
+                execution_context={"idempotency_key": "follow-up-task-1"},
+                **common,
+            )
+            assert (
+                repeated_follow_up["data"]["follow_up"]["follow_up_id"]
+                == follow_up["data"]["follow_up"]["follow_up_id"]
+            )
 
             knowledge = await registry.execute_async(
                 "search_knowledge",

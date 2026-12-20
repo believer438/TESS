@@ -88,9 +88,12 @@ Tool Registry : création et lecture de dossier, ajout d'événement, suivi et
 recherche RAG. Les handlers reçoivent les services Core injectés; les dossiers
 sont filtrés par `user_id` et l'entrée est validée au registre. Les connecteurs
 externes restent séparément dépendants de leurs identifiants et de leur mode
-réel. `follow_up.create` n'a pas encore de clé d'idempotence persistée par le
-service FollowUp; l'orchestrateur doit éviter les retries automatiques pour
-cette création jusqu'à ce contrat.
+réel. `follow_up.create` utilise maintenant une clé d'idempotence persistée
+par utilisateur, avec contrainte unique PostgreSQL dans la migration 021. Le
+rejeu renvoie le suivi existant et refuse une demande différente sous la même
+clé. La migration doit encore être appliquée dans chaque environnement de
+base PostgreSQL avant d'activer cette voie; le stockage JSON local conserve
+l'idempotence au redémarrage mais ne coordonne pas plusieurs processus.
 `case.create` réutilise aussi une clé de tâche pour les retries séquentiels,
 mais le stockage ne possède pas de contrainte unique sur `dedupe_key` : les
 retries concurrents ne sont pas garantis sans doublon.

@@ -84,8 +84,11 @@ def register_support_tools(
         return _result({"case": case.model_dump(mode="json") if case else None})
 
     async def create_follow_up(
-        user_id: str, params: dict[str, Any], _context: dict[str, Any]
+        user_id: str, params: dict[str, Any], context: dict[str, Any]
     ) -> dict[str, Any]:
+        idempotency_key = str(context.get("idempotency_key") or "").strip()
+        if not idempotency_key:
+            raise ValueError("Clé d'idempotence de tâche requise pour créer un suivi")
         case = await case_service.get(params["case_id"], user_id)
         if case is None:
             return _result({"follow_up": None, "reason": "case_not_found"})
@@ -95,6 +98,7 @@ def register_support_tools(
             case_id=case.case_id,
             session_id=case.session_id,
             watch_events=params.get("watch_events"),
+            idempotency_key=idempotency_key,
         )
         return _result({"follow_up": follow_up.model_dump(mode="json")})
 
@@ -212,7 +216,7 @@ def register_support_tools(
                 },
                 output_schema={"type": "object"},
                 effects=["follow_up:create"],
-                idempotency_supported=False,
+                idempotency_supported=True,
                 verification_required=True,
             ),
             create_follow_up,

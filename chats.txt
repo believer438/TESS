@@ -748,3 +748,12 @@ leurs connecteurs le prouvent réellement.
 - Validation après changement : 35 tests ciblés passent; `python tools/tess_ready_check.py`, `npm run typecheck`, `npm run validate` et `git diff --check` passent.
 - C: indique environ 1,40 Go libres au contrôle. Aucun fichier système ou temporaire n'a été supprimé.
 - Commit/push en attente.
+
+### 2026-12-20 — Codex — idempotence des suivis Support
+
+- `follow_up.create` exige une clé issue du contexte fiable du runtime; le rejeu identique renvoie le même suivi et ne republie pas `FOLLOW_UP_CREATED`. Une même clé avec des données différentes est refusée.
+- Le stockage PostgreSQL ajoute `idempotency_key` et une unicité partielle par utilisateur (migration 021), ce qui protège les créations concurrentes. Le stockage JSON garde l'idempotence après redémarrage dans un seul processus.
+- La coordination crée ses suivis avec une clé dérivée du `request_id`; l'API accepte aussi une clé explicite. `case.create` reste signalé comme non garanti pour les retries concurrents.
+- Validations: 21 tests ciblés passent, puis 9 tests concernés repassent après correction du registre; `tess_ready_check`, `npm run typecheck`, `npm run validate` et `git diff --check` passent. Aucun script `build` n'est défini dans `package.json`.
+- C: environ 0,24 Go libres; 133 fichiers `bmarket-tests-*.sqlite3` dans `%TEMP%` occupent environ 0,98 Go. Aucun fichier supprimé; une tentative antérieure a été bloquée par le contrôle de politique.
+- La migration 021 n'a pas été appliquée à une base PostgreSQL de production. Commit et push à effectuer sur le seul dépôt TESS.

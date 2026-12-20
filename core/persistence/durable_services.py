@@ -184,35 +184,96 @@ class PostgresFollowUpStore:
         async with self._database.session() as session:
             await session.execute(text("""
                 INSERT INTO core.follow_ups
-                  (follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at, description, watch_events,
+                  (follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at, description, idempotency_key, watch_events,
                    status, triggered_at, last_event_id, last_event_type, result, created_at, updated_at)
-                VALUES (:id, :user_id, :mission_id, :task_id, :case_id, :session_id, :due_at, :description, CAST(:watch_events AS jsonb),
+                VALUES (:id, :user_id, :mission_id, :task_id, :case_id, :session_id, :due_at, :description, :idempotency_key, CAST(:watch_events AS jsonb),
                         :status, :triggered_at, :last_event_id, :last_event_type,
                         CAST(:result AS jsonb), :created_at, :updated_at)
                 ON CONFLICT (follow_up_id) DO UPDATE SET
                   status=EXCLUDED.status, triggered_at=EXCLUDED.triggered_at,
                   last_event_id=EXCLUDED.last_event_id, last_event_type=EXCLUDED.last_event_type,
-                  result=EXCLUDED.result, updated_at=EXCLUDED.updated_at
+                  result=EXCLUDED.result, idempotency_key=EXCLUDED.idempotency_key,
+                  updated_at=EXCLUDED.updated_at
             """), {"id": item.follow_up_id, "user_id": item.user_id, "mission_id": item.mission_id,
                    "task_id": item.task_id, "case_id": item.case_id, "session_id": item.session_id, "due_at": item.due_at, "description": item.description,
+                   "idempotency_key": item.idempotency_key,
                    "watch_events": _json(item.watch_events),
                    "status": item.status.value, "triggered_at": item.triggered_at,
                    "last_event_id": item.last_event_id, "last_event_type": item.last_event_type,
                    "result": _json(item.result), "created_at": item.created_at, "updated_at": item.updated_at})
 
+    async def create_idempotent(self, item: FollowUp) -> tuple[FollowUp, bool]:
+        """Insert once per user/key under the database unique index."""
+        if not item.idempotency_key:
+            await self.save(item)
+            return item, True
+        async with self._database.session() as session:
+            inserted = await session.execute(
+                text("""
+                    INSERT INTO core.follow_ups
+                      (follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at,
+                       description, idempotency_key, watch_events, status, triggered_at,
+                       last_event_id, last_event_type, result, created_at, updated_at)
+                    VALUES
+                      (:id, :user_id, :mission_id, :task_id, :case_id, :session_id, :due_at,
+                       :description, :idempotency_key, CAST(:watch_events AS jsonb), :status,
+                       :triggered_at, :last_event_id, :last_event_type, CAST(:result AS jsonb),
+                       :created_at, :updated_at)
+                    ON CONFLICT (user_id, idempotency_key)
+                      WHERE idempotency_key IS NOT NULL DO NOTHING
+                    RETURNING follow_up_id
+                """),
+                {
+                    "id": item.follow_up_id,
+                    "user_id": item.user_id,
+                    "mission_id": item.mission_id,
+                    "task_id": item.task_id,
+                    "case_id": item.case_id,
+                    "session_id": item.session_id,
+                    "due_at": item.due_at,
+                    "description": item.description,
+                    "idempotency_key": item.idempotency_key,
+                    "watch_events": _json(item.watch_events),
+                    "status": item.status.value,
+                    "triggered_at": item.triggered_at,
+                    "last_event_id": item.last_event_id,
+                    "last_event_type": item.last_event_type,
+                    "result": _json(item.result),
+                    "created_at": item.created_at,
+                    "updated_at": item.updated_at,
+                },
+            )
+            if inserted.scalar_one_or_none() is not None:
+                return item, True
+            existing = await session.execute(
+                text("""
+                    SELECT follow_up_id, user_id, mission_id, task_id, case_id, session_id,
+                           due_at, description, idempotency_key, watch_events, status,
+                           triggered_at, last_event_id, last_event_type, result, created_at,
+                           updated_at
+                    FROM core.follow_ups
+                    WHERE user_id=:user_id AND idempotency_key=:idempotency_key
+                """),
+                {"user_id": item.user_id, "idempotency_key": item.idempotency_key},
+            )
+            row = existing.first()
+            if row is None:
+                raise RuntimeError("Suivi idempotent introuvable après conflit d'insertion")
+            return self._row(row), False
+
     async def list_for_user(self, user_id: str) -> list[FollowUp]:
         async with self._database.session() as session:
-            result = await session.execute(text("SELECT follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at, description, watch_events, status, triggered_at, last_event_id, last_event_type, result, created_at, updated_at FROM core.follow_ups WHERE user_id=:user_id ORDER BY created_at"), {"user_id": user_id})
+            result = await session.execute(text("SELECT follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at, description, idempotency_key, watch_events, status, triggered_at, last_event_id, last_event_type, result, created_at, updated_at FROM core.follow_ups WHERE user_id=:user_id ORDER BY created_at"), {"user_id": user_id})
             return [self._row(row) for row in result.all()]
 
     async def list_for_user_all(self) -> list[FollowUp]:
         async with self._database.session() as session:
-            result = await session.execute(text("SELECT follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at, description, watch_events, status, triggered_at, last_event_id, last_event_type, result, created_at, updated_at FROM core.follow_ups ORDER BY created_at"))
+            result = await session.execute(text("SELECT follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at, description, idempotency_key, watch_events, status, triggered_at, last_event_id, last_event_type, result, created_at, updated_at FROM core.follow_ups ORDER BY created_at"))
             return [self._row(row) for row in result.all()]
 
     async def get_for_user(self, follow_up_id: str, user_id: str) -> FollowUp | None:
         async with self._database.session() as session:
-            result = await session.execute(text("SELECT follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at, description, watch_events, status, triggered_at, last_event_id, last_event_type, result, created_at, updated_at FROM core.follow_ups WHERE follow_up_id=:id AND user_id=:user_id"), {"id": follow_up_id, "user_id": user_id})
+            result = await session.execute(text("SELECT follow_up_id, user_id, mission_id, task_id, case_id, session_id, due_at, description, idempotency_key, watch_events, status, triggered_at, last_event_id, last_event_type, result, created_at, updated_at FROM core.follow_ups WHERE follow_up_id=:id AND user_id=:user_id"), {"id": follow_up_id, "user_id": user_id})
             row = result.first()
             return self._row(row) if row else None
 

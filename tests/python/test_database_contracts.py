@@ -5,6 +5,9 @@ from core.database.base import Base
 
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "migrations" / "versions" / "004_runtime_platform.py"
+FOLLOWUP_IDEMPOTENCY_MIGRATION = (
+    ROOT / "migrations" / "versions" / "021_followup_idempotency.py"
+)
 
 
 def test_runtime_models_register_all_durable_responsibilities():
@@ -41,3 +44,11 @@ def test_jwt_claim_helpers_fail_closed_for_malformed_uuid_values():
     assert "NULLIF(current_setting('request.jwt.claim.tenant_id', true), '')" in source
     assert "NULLIF(current_setting('request.jwt.claim.oid', true), '')" in source
     assert "THEN claim::uuid ELSE NULL END" in source
+
+
+def test_followup_idempotency_migration_has_a_user_scoped_unique_index():
+    source = FOLLOWUP_IDEMPOTENCY_MIGRATION.read_text(encoding="utf-8")
+    assert 'revision = "021_followup_idempotency"' in source
+    assert 'down_revision = "020_incident_operations_indexes"' in source
+    assert "ON core.follow_ups(user_id, idempotency_key)" in source
+    assert "WHERE idempotency_key IS NOT NULL" in source

@@ -12,6 +12,7 @@ router = APIRouter()
 
 class FollowUpCreateRequest(BaseModel):
     description: str = Field(min_length=1, max_length=2000)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
     mission_id: str | None = Field(default=None, max_length=128)
     task_id: str | None = Field(default=None, max_length=128)
     case_id: str | None = Field(default=None, max_length=128)
@@ -26,6 +27,7 @@ async def create_follow_up(body: FollowUpCreateRequest, request: Request, user: 
         return await request.app.state.tess.followups.create(
             user_id=user.user_id,
             description=body.description,
+            idempotency_key=body.idempotency_key,
             mission_id=body.mission_id,
             task_id=body.task_id,
             case_id=body.case_id,

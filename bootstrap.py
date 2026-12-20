@@ -321,6 +321,7 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
             ),
             case_id=request.case_id,
             due_at=due_at,
+            idempotency_key=f"coordination:{request.request_id}",
         )
 
     coordination.bind_followup_creator(create_coordination_followup)
