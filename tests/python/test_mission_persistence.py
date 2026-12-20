@@ -10,7 +10,10 @@ from core.mission.persistence import (
     attach_mission_persistence, persist_mission, restore_active_missions,
 )
 from core.mission.system import MissionSystem
+from core.tasks.reconciliation import TaskReconciler, TaskVerification, VerificationStatus
+from core.orchestrator.orchestrator import ProcessMessageInput
 from core.types.common import ExecutionStatus, MissionStatus
+from core.types.common import TraceContext
 
 
 class Result:
@@ -76,6 +79,55 @@ async def test_roundtrip_restores_task_dependencies_and_uncertain_work() -> None
     assert copy.tasks[0].result == {"text": "ok"}
     assert copy.tasks[1].status == ExecutionStatus.WAITING_EXTERNAL
     assert copy.tasks[1].dependencies == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_verified_external_result_resumes_after_runtime_restart(monkeypatch) -> None:
+    from agents.tess_bootstrap import bootstrap_tess
+
+    db, system = MemoryDatabase(), MissionSystem()
+    attach_mission_persistence(system, db)
+    mission = await system.create(CreateMissionInput(
+        title="Lecture", description="Lire puis résumer", user_id="u", intent_id="i",
+    ))
+    await system.add_tasks(mission.mission_id, [
+        MissionTask(task_id="read", capability="read", status=ExecutionStatus.WAITING_EXTERNAL),
+        MissionTask(task_id="summary", capability="summarize", dependencies=["read"]),
+    ])
+    await system.update_status(mission.mission_id, MissionStatus.WAITING_EXTERNAL_SERVICE)
+    reconciler = TaskReconciler(system)
+
+    async def verify(_request):
+        return TaskVerification(status=VerificationStatus.SUCCESS, source_reference="doc-42",
+                                output={"text": "contenu lu"})
+
+    reconciler.register("read", verify)
+    await reconciler.reconcile(mission.mission_id, "read", user_id="u")
+    restored = MissionSystem()
+    assert await restore_active_missions(db, restored) == 1
+    resumed = restored.get(mission.mission_id)
+    assert resumed.status == MissionStatus.PLANNED
+    assert resumed.context["_reconciled_tasks"] == ["read"]
+    assert resumed.tasks[0].result["source_reference"] == "doc-42"
+
+    runtime = bootstrap_tess().orchestrator
+    runtime.mission_system = restored
+    runtime.task_reconciler = TaskReconciler(restored)
+    executed = []
+
+    async def execute(task, *args, **kwargs):
+        executed.append(task.task_id)
+        return {"success": True, "output": {"summary": "résumé vérifié"}}
+
+    monkeypatch.setattr(runtime, "_execute_task", execute)
+    result = await runtime.resume_reconciled_mission(
+        mission.mission_id,
+        ProcessMessageInput(text="reprendre", user_id="u", session_id="s",
+                            trace=TraceContext(request_id="r", correlation_id="c")),
+        domain="general", user_roles=frozenset(),
+    )
+    assert executed == ["summary"]
+    assert result["status"] == "COMPLETED"
 
 
 @pytest.mark.asyncio
