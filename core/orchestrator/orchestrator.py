@@ -2001,6 +2001,8 @@ class TessOrchestrator:
                 "resolved_references": [r.model_dump() for r in resolved_refs],
                 "conversation_answer": intent_result.metadata.get("conversation_answer"),
                 "clarification_answer": intent_result.metadata.get("clarification_answer"),
+                "llm_enriched": intent_result.metadata.get("llm_enriched") is True,
+                "llm_fallback": intent_result.metadata.get("llm_fallback") is True,
                 "case_lookup": bool(intent_result.metadata.get("case_lookup")),
                 "semantic_safety_risk": bool(intent_result.metadata.get("semantic_safety_risk")),
                 "post_incident_report": bool(intent_result.metadata.get("post_incident_report")),

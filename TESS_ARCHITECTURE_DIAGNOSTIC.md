@@ -678,6 +678,7 @@ vérifiée avec :
 ```text
 python -m pytest core/tests/test_intelligence.py core/tests/test_dialogue_contract.py core/tests/test_orchestrator_execution.py core/tests/test_memory_context_workflows.py -q
 82 passed
+```
 
 ## Quatrième correction — mémoire progressive plutôt que préchargement lexical
 
@@ -691,4 +692,18 @@ voies déterministes dédiées.
 
 Vérification : `83 passed` sur les suites intelligence, dialogue,
 orchestrateur et mémoire.
-```
+
+## Cinquième correction — réponse de conversation réutilisée
+
+La façade API réutilise maintenant `conversation_answer` lorsque les conditions
+suivantes sont toutes vérifiées : la classification vient d'un LLM sans fallback,
+le tour est une conversation générale sans action, sans historique, sans dossier,
+sans recherche ni résultat métier, et le statut Core est `CONVERSATIONAL`.
+Dans les autres cas, `DialogueLLMAgent` reçoit son contexte vérifié et garde son
+appel propre. Les tours de recherche, les suivis et les situations avec une
+information manquante ne réutilisent donc pas la réponse courte du classifieur.
+
+Les tests vérifient la provenance de la réponse dans `Intent`, les conditions de
+réutilisation, et que le passage dialogue ne rappelle pas le modèle lorsqu'une
+réponse pré-calculée acceptable lui est fournie. Une validation de bout en bout
+avec un provider réel reste à faire dans l'environnement disposant d'un modèle.

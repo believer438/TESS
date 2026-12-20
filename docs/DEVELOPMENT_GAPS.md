@@ -25,6 +25,15 @@ Le runtime ne doit pas essayer automatiquement un second fournisseur ou modèle 
 le premier échoue. Un échec reste observable et peut produire une réponse hors ligne
 limitée; il ne doit pas être présenté comme une action réalisée par l'agent.
 
+Le contrôle local du 2026-12-20 confirme que le provider sélectionné est
+OpenRouter sans identifiants configurés et qu'aucun modèle Ollama n'est installé.
+Après la suite Python complète (`535 passed`), le lecteur C: indiquait 0,24 Go
+libres; 114 bases SQLite temporaires `bmarket-tests-*.sqlite3` occupaient environ
+0,84 Go dans `%TEMP%`. Aucun processus Python/pytest n'était actif. La tentative
+de supprimer uniquement ces fichiers temporaires a été refusée par le contrôle
+automatique; ils sont donc encore présents et le manque d'espace peut limiter les
+prochains téléchargements.
+
 ## Identité et autorisations
 
 - [ ] Créer et activer le client confidentiel T.E.S.S. dans B-ID, puis configurer

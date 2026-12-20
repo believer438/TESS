@@ -98,6 +98,74 @@ class OrchestratorService:
         self._coordination: CoordinationService | None = None
         self._rag: RAGService | None = None
 
+    @staticmethod
+    def _reusable_classifier_answer(
+        intent_entities: dict[str, Any],
+        *,
+        profile: str,
+        dialogue_state: str | None,
+        history: list[dict[str, Any]],
+        history_summary: str | None,
+        outcome: dict[str, Any],
+    ) -> str | None:
+        """Reuse only a real model answer from a context-free chat turn.
+
+        Operational, factual, history-dependent and safety conversations go
+        through the dialogue pass with their verified runtime context.
+        """
+        answer = intent_entities.get("conversation_answer")
+        if not isinstance(answer, str) or not answer.strip() or len(answer) > 1000:
+            return None
+        if (
+            intent_entities.get("llm_enriched") is not True
+            or intent_entities.get("llm_fallback") is True
+            or intent_entities.get("intent_type") != "general_query"
+            or intent_entities.get("action_requested") is not False
+            or intent_entities.get("requested_action")
+            or intent_entities.get("information_need", "none") != "none"
+            or intent_entities.get("case_lookup") is True
+        ):
+            return None
+        if (
+            profile != "normal"
+            or dialogue_state is not None
+            or history
+            or not isinstance(history_summary, str)
+            or history_summary.strip()
+            or outcome.get("status") != "CONVERSATIONAL"
+            or outcome.get("case") is not None
+            or outcome.get("waiting_for_user")
+            or outcome.get("missing_information")
+            or outcome.get("informational_question")
+            or outcome.get("informational_request")
+            or outcome.get("capability_question")
+            or outcome.get("information_need", "none") != "none"
+            or outcome.get("history_dependent")
+            or outcome.get("tasks_executed", 0)
+            or outcome.get("errors")
+            or outcome.get("external_action_executed")
+            or outcome.get("requires_confirmation")
+            or outcome.get("relevant_memory")
+            or outcome.get("authoritative_runtime")
+            or outcome.get("situation_state")
+            or outcome.get("coordination_response")
+            or outcome.get("capability_resolution")
+        ):
+            return None
+        knowledge_gate = outcome.get("knowledge_gate")
+        if isinstance(knowledge_gate, dict) and knowledge_gate.get("must_admit_unknown"):
+            return None
+        execution_state = outcome.get("execution_state")
+        if isinstance(execution_state, dict) and execution_state.get("requested"):
+            return None
+        ecosystem = outcome.get("ecosystem_registry")
+        if isinstance(ecosystem, dict) and ecosystem.get("registry_available"):
+            return None
+        verified_results = outcome.get("verified_results", {})
+        if not isinstance(verified_results, dict) or any(verified_results.values()):
+            return None
+        return answer.strip()
+
     @property
     def core(self) -> TessOrchestrator:
         return self._orchestrator
@@ -985,10 +1053,73 @@ class OrchestratorService:
             data["capability_question"] = capability_question
             data["information_need"] = result.intent.entities.get("information_need", "none")
             data["information_scope"] = result.intent.entities.get("information_scope", "none")
+            dialogue_history = data["request_context"].get("conversation_history", [])
+            dialogue_history_summary = data["request_context"].get("conversation_summary", "")
+            dialogue_outcome = {
+                "status": status,
+                "mission_id": result.mission_id or None,
+                "history_dependent": bool(
+                    data["request_context"].get("history_dependent", False)
+                ),
+                "case": dialogue_case,
+                "situation_state": (
+                    situation_state.model_dump(mode="json")
+                    if situation_state is not None else None
+                ),
+                "waiting_for_user": bool(waiting_for_user),
+                "missing_information": (
+                    (dialogue_case or {}).get("collected", {}).get("missing_information", [])
+                    if isinstance(dialogue_case, dict)
+                    else list(knowledge_gate.missing_topics)
+                    if knowledge_gate.must_admit_unknown
+                    else []
+                ),
+                "informational_question": informational_question,
+                "informational_request": informational_request,
+                "capability_question": capability_question,
+                "information_need": data["information_need"],
+                "information_scope": data["information_scope"],
+                "information_query": result.intent.entities.get("information_query"),
+                "capability_resolution": initial_capability_resolution,
+                "requires_confirmation": result.policy.requires_confirmation,
+                "tasks_executed": int(report.get("tasks_executed", 0)),
+                "errors": execution_errors,
+                "verified_results": {
+                    "products": commerce_results,
+                    "local_places": local_places,
+                    "reminders": reminder_results,
+                    "follow_ups": follow_up_results,
+                },
+                "relevant_memory": relevant_memory,
+                "knowledge_gate": knowledge_gate.as_context(),
+                "authoritative_runtime": data.get("authoritative_runtime", []),
+                "self_knowledge": self_knowledge,
+                "semantic_safety_risk": bool(result.intent.entities.get("semantic_safety_risk")),
+                "execution_state": execution_state,
+                "ecosystem_registry": ecosystem_context,
+                "coordination_response": data["request_context"].get("coordination_response"),
+                "external_action_executed": bool(
+                    status in {"SUCCEEDED", "COMPLETED"}
+                    and execution_results
+                    and all(
+                        item.get("success") is True
+                        for item in execution_results
+                        if isinstance(item, dict)
+                    )
+                ),
+            }
+            precomputed_answer = self._reusable_classifier_answer(
+                result.intent.entities,
+                profile=profile,
+                dialogue_state=dialogue_state,
+                history=dialogue_history,
+                history_summary=dialogue_history_summary,
+                outcome=dialogue_outcome,
+            )
             decision = await self._dialogue_llm.decide(
                 text,
-                history=data["request_context"].get("conversation_history", []),
-                history_summary=data["request_context"].get("conversation_summary", ""),
+                history=dialogue_history,
+                history_summary=dialogue_history_summary,
                 context={
                     "locale": user.locale,
                     "timezone": user.timezone,
@@ -999,60 +1130,8 @@ class OrchestratorService:
                     "dialogue_state": dialogue_state,
                     "conversation_summary": data["request_context"].get("conversation_summary", ""),
                     "history_dependent": data["request_context"].get("history_dependent", False),
-                    # Les champs de compatibilité du classifieur ne sont
-                    # jamais une réponse utilisateur. Chaque tour passe par
-                    # le cerveau conversationnel, qui reçoit l'état vérifié.
-                    "_precomputed_answer": None,
-                    "outcome": {
-                        "status": status,
-                        "mission_id": result.mission_id or None,
-                        "case": dialogue_case,
-                        "situation_state": (
-                            situation_state.model_dump(mode="json")
-                            if situation_state is not None else None
-                        ),
-                        "waiting_for_user": bool(waiting_for_user),
-                        "missing_information": (
-                            (dialogue_case or {}).get("collected", {}).get("missing_information", [])
-                            if isinstance(dialogue_case, dict)
-                            else list(knowledge_gate.missing_topics)
-                            if knowledge_gate.must_admit_unknown
-                            else []
-                        ),
-                        "informational_question": informational_question,
-                        "informational_request": informational_request,
-                        "capability_question": capability_question,
-                        "information_need": data["information_need"],
-                        "information_scope": data["information_scope"],
-                        "information_query": result.intent.entities.get("information_query"),
-                        "capability_resolution": initial_capability_resolution,
-                        "requires_confirmation": result.policy.requires_confirmation,
-                        "tasks_executed": int(report.get("tasks_executed", 0)),
-                        "errors": execution_errors,
-                        "verified_results": {
-                            "products": commerce_results,
-                            "local_places": local_places,
-                            "reminders": reminder_results,
-                            "follow_ups": follow_up_results,
-                        },
-                        "relevant_memory": relevant_memory,
-                        "knowledge_gate": knowledge_gate.as_context(),
-                        "authoritative_runtime": data.get("authoritative_runtime", []),
-                        "self_knowledge": self_knowledge,
-                        "semantic_safety_risk": bool(result.intent.entities.get("semantic_safety_risk")),
-                        "execution_state": execution_state,
-                        "ecosystem_registry": ecosystem_context,
-                        "coordination_response": data["request_context"].get("coordination_response"),
-                        "external_action_executed": bool(
-                            status in {"SUCCEEDED", "COMPLETED"}
-                            and execution_results
-                            and all(
-                                item.get("success") is True
-                                for item in execution_results
-                                if isinstance(item, dict)
-                            )
-                        ),
-                    },
+                    "_precomputed_answer": precomputed_answer,
+                    "outcome": dialogue_outcome,
                 },
                 capabilities=catalog,
                 on_token=(request_context or {}).get("token_callback"),

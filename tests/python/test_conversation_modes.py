@@ -4,6 +4,7 @@ import pytest
 
 from core.intelligence.conversation_modes import conversation_profile
 from core.intelligence.agents.dialogue import DialogueLLMAgent
+from core.api.services.orchestrator import OrchestratorService
 from core.knowledge.gate import assess_research_grounding, research_sources
 from core.orchestrator.orchestrator import ProcessMessageInput
 from core.types.common import TraceContext
@@ -74,6 +75,81 @@ def test_search_context_only_includes_current_cited_sources() -> None:
 
 def test_normal_context_has_no_mode_instruction() -> None:
     assert "mode_instruction" not in DialogueLLMAgent._compact_context({"mode": "assistant"})
+
+
+def test_classifier_answer_is_reused_only_for_a_plain_model_classified_turn() -> None:
+    intent = {
+        "intent_type": "general_query",
+        "action_requested": False,
+        "information_need": "none",
+        "llm_enriched": True,
+        "llm_fallback": False,
+        "conversation_answer": "Bonjour, comment puis-je vous aider ?",
+    }
+    outcome = {
+        "status": "CONVERSATIONAL",
+        "verified_results": {},
+        "execution_state": {"requested": False},
+    }
+
+    answer = OrchestratorService._reusable_classifier_answer(
+        intent,
+        profile="normal",
+        dialogue_state=None,
+        history=[],
+        history_summary="",
+        outcome=outcome,
+    )
+
+    assert answer == intent["conversation_answer"]
+    assert OrchestratorService._reusable_classifier_answer(
+        intent,
+        profile="normal",
+        dialogue_state=None,
+        history=[{"role": "user", "content": "Bonjour"}],
+        history_summary="",
+        outcome=outcome,
+    ) is None
+    assert OrchestratorService._reusable_classifier_answer(
+        {**intent, "llm_fallback": True},
+        profile="normal",
+        dialogue_state=None,
+        history=[],
+        history_summary="",
+        outcome=outcome,
+    ) is None
+    assert OrchestratorService._reusable_classifier_answer(
+        intent,
+        profile="search",
+        dialogue_state=None,
+        history=[],
+        history_summary="",
+        outcome=outcome,
+    ) is None
+    assert OrchestratorService._reusable_classifier_answer(
+        intent,
+        profile="normal",
+        dialogue_state=None,
+        history=[],
+        history_summary=None,
+        outcome=outcome,
+    ) is None
+    assert OrchestratorService._reusable_classifier_answer(
+        intent,
+        profile="normal",
+        dialogue_state=None,
+        history=[],
+        history_summary="",
+        outcome={**outcome, "knowledge_gate": {"must_admit_unknown": True}},
+    ) is None
+    assert OrchestratorService._reusable_classifier_answer(
+        intent,
+        profile="normal",
+        dialogue_state=None,
+        history=[],
+        history_summary="",
+        outcome={**outcome, "relevant_memory": [{"content": "fait sourcé"}]},
+    ) is None
 
 
 @pytest.mark.asyncio

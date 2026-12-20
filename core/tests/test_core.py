@@ -313,6 +313,28 @@ class TestOrchestrator:
         assert result.required_agents == []
         assert result.action_requested is False
 
+    def test_mapped_intent_preserves_model_answer_provenance(self) -> None:
+        classified = IntentResult(
+            intent_id="intent-chat",
+            raw_text="Bonjour",
+            intent_type="general_query",
+            classified_domain="general",
+            confidence=0.99,
+            risk_level=RiskLevel.LOW,
+            severity=IntentSeverity.INFO,
+            metadata={
+                "conversation_answer": "Bonjour, comment puis-je vous aider ?",
+                "llm_enriched": True,
+                "llm_fallback": False,
+            },
+        )
+
+        intent = TessOrchestrator._map_intent_result(classified, [])
+
+        assert intent.entities["conversation_answer"].startswith("Bonjour")
+        assert intent.entities["llm_enriched"] is True
+        assert intent.entities["llm_fallback"] is False
+
     @pytest.mark.asyncio
     async def test_llm_plan_preserves_forward_dependencies(
         self, registry: AgentRegistry

@@ -703,3 +703,23 @@ leurs connecteurs le prouvent réellement.
   l'environnement vers 34 % sans rapport d'échec ; les suites hors intégration
   (`384 passed`), ciblées (`129` et `31 passed`) et le premier test intégration
   isolé (`1 passed`) sont vertes.
+
+### 2026-12-20 — Codex — réutilisation ciblée d'une réponse LLM
+
+- La façade API réutilise la réponse de classification uniquement pour une
+  conversation générale sans historique ni action, après classification LLM
+  réussie et état Core `CONVERSATIONAL`.
+- Les tours métier, les demandes de connaissance/capacité, les suivis et les
+  situations nécessitant un contexte de dialogue gardent leur passage dédié.
+- Validation ciblée : 17 tests Core/dialogue/modes passent après la dernière
+  restriction (mémoire RAG exclue de la réutilisation).
+- Validation complète : `python -m pytest -q` donne `535 passed`.
+- `python tools/tess_ready_check.py`, `npm run typecheck` et
+  `npm run validate` passent. `ruff` n'est pas installé dans cet environnement.
+- `python -m tools.check_llm` indique OpenRouter non configuré; `ollama list`
+  ne montre aucun modèle.
+- Après pytest, C: est à 0,24 Go libres; 114 bases SQLite temporaires de test
+  occupent environ 0,84 Go dans `%TEMP%`. Aucun processus Python/pytest actif
+  n'a été détecté. La suppression ciblée a été rejetée par le contrôle
+  automatique; aucun de ces fichiers n'a été supprimé.
+- Commit/push en attente.
