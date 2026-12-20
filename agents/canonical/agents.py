@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -91,7 +92,8 @@ class CanonicalAgent(BaseAgent):
             )
 
         try:
-            result = self._tool_registry.execute(
+            result = await asyncio.to_thread(
+                self._tool_registry.execute,
                 tool_id,
                 str(input.context.get("user_id", "")),
                 arguments,

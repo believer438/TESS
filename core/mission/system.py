@@ -192,9 +192,13 @@ class MissionSystem:
             if status == ExecutionStatus.SUCCESS
             else EventType.TASK_FAILED
             if status == ExecutionStatus.FAILED
+            else EventType.TASK_WAITING_EXTERNAL
+            if status == ExecutionStatus.WAITING_EXTERNAL
+            else EventType.TASK_WAITING_APPROVAL
+            if status == ExecutionStatus.WAITING_APPROVAL
             else EventType.TASK_ASSIGNED
         )
-        await self._emit(mission, event_type, {"task_id": task_id})
+        await self._emit(mission, event_type, {"task_id": task_id, "task_status": task.status.value})
         return mission
 
     def get_task_graph(self, mission_id: str) -> TaskGraph | None:

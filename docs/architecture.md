@@ -32,6 +32,12 @@ graphe complet. Les tâches prêtes sont exécutées par vagues. Si une tâche
 attend l’utilisateur, les résultats des autres tâches de la vague sont conservés
 avant la mise en attente de la mission.
 
+La délégation asynchrone respecte le délai de chaque tâche. Après expiration,
+la tâche passe en attente externe et les étapes suivantes ne démarrent pas.
+Une opération déjà transmise peut continuer chez le fournisseur. Son résultat
+doit être vérifié avant toute nouvelle tentative. Les outils synchrones des
+agents canoniques sont exécutés hors de la boucle événementielle.
+
 ## Modes de conversation
 
 Le mode Normal conserve le traitement conversationnel habituel. Réfléchir

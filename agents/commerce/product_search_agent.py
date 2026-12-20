@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -74,7 +75,8 @@ class ProductSearchAgent(BaseAgent):
                     message="Permission commerce:read requise.",
                     output={"error_type": "PermissionError"},
                 )
-            raw = self._tool_registry.execute(
+            raw = await asyncio.to_thread(
+                self._tool_registry.execute,
                 "search_product",
                 user_id,
                 {"query": query},

@@ -28,6 +28,7 @@ from core.memory import MemorySystem
 from core.mission.models import CreateMissionInput, MissionTask, MissionType
 from core.mission.system import MissionSystem, risk_to_priority
 from core.mission.task_graph import TaskGraph
+from core.tasks.execution import TaskOutcomeUnknown, execute_with_timeout
 from core.orchestrator.agent_bus import AgentCommunicationBus
 from core.autonomy.secure_bus import SecureAgentBus
 from core.orchestrator.planning_agent import ExecutionPlan, PlanningAgent
@@ -1158,7 +1159,16 @@ class TessOrchestrator:
             )
 
             waiting_for_user = False
+            waiting_for_external = False
             for task, result in zip(ready_tasks, wave_results):
+                if result.get("outcome_unknown"):
+                    await self.mission_system.update_task(
+                        mission_id, task.task_id, status=ExecutionStatus.WAITING_EXTERNAL,
+                        error=result.get("error"),
+                    )
+                    waiting_for_external = True
+                    results.append(result)
+                    continue
                 if result.get("waiting_user"):
                     await self.mission_system.update_task(
                         mission_id,
@@ -1187,6 +1197,9 @@ class TessOrchestrator:
                     )
                 results.append(result)
 
+            if waiting_for_external:
+                await self.mission_system.update_status(mission_id, MissionStatus.WAITING_EXTERNAL_SERVICE)
+                return results
             if waiting_for_user:
                 await self.mission_system.update_status(mission_id, MissionStatus.WAITING_HUMAN)
                 return results
@@ -1353,7 +1366,9 @@ class TessOrchestrator:
                 mission_id=mission_id,
                 task_id=task.task_id,
             )
-            agent_result = await agent.handle(handle_input)
+            agent_result = await execute_with_timeout(
+                agent.handle(handle_input), timeout_seconds=max(1, task.timeout_seconds)
+            )
             nested_result = (agent_result.output or {}).get("sub_result", {})
             nested_status = nested_result.get("status") if isinstance(nested_result, dict) else None
             output = agent_result.output or {}
@@ -1442,6 +1457,16 @@ class TessOrchestrator:
                 "message": agent_result.message,
                 "error": execution_error,
             }
+        except TaskOutcomeUnknown as exc:
+            await self._emit_agent_result(
+                task, mission_id, correlation_id, events_emitted,
+                success=False, error=str(exc), capability=task.capability,
+                output={"status": "WAITING_EXTERNAL", "outcome_unknown": True},
+            )
+            return {
+                "task_id": task.task_id, "capability": task.capability,
+                "success": False, "outcome_unknown": True, "error": str(exc),
+            }
         except Exception as exc:
             logger.exception("Task execution failed: %s", task.task_id)
             await self._emit_agent_result(
@@ -1500,8 +1525,10 @@ class TessOrchestrator:
     ) -> MissionStatus:
         """Supervise l'état final de la mission."""
         current_mission = self.mission_system.get(mission_id)
-        if current_mission and current_mission.status == MissionStatus.WAITING_HUMAN:
-            return MissionStatus.WAITING_HUMAN
+        if current_mission and current_mission.status in {
+            MissionStatus.WAITING_HUMAN, MissionStatus.WAITING_EXTERNAL_SERVICE,
+        }:
+            return current_mission.status
         if supervisor_decisions:
             for decision in supervisor_decisions:
                 if decision.action == SupervisorAction.HUMAN_ESCALATION:
