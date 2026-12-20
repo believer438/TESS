@@ -24,7 +24,9 @@ class PostgresCaseStore:
                 text(
                     """SELECT payload FROM core.case_records
                     WHERE user_id = :user_id AND session_id = :session_id
-                      AND status IN (:draft, :needs_information, :awaiting_confirmation)
+                      AND status IN (
+                          :draft, :needs_information, :awaiting_confirmation, :reopened
+                      )
                     ORDER BY updated_at DESC LIMIT 1"""
                 ),
                 {
@@ -33,6 +35,7 @@ class PostgresCaseStore:
                     "draft": CaseStatus.DRAFT.value,
                     "needs_information": CaseStatus.NEEDS_INFORMATION.value,
                     "awaiting_confirmation": CaseStatus.AWAITING_CONFIRMATION.value,
+                    "reopened": CaseStatus.REOPENED.value,
                 },
             )
             payload = result.scalar_one_or_none()
