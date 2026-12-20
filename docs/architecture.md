@@ -1,5 +1,13 @@
 # Architecture TESS
 
+## Graphe de mission
+
+Le Core valide les identifiants et dépendances d’un plan avant de le publier.
+Les tâches sont ajoutées ensemble à la mission pour que les abonnés voient un
+graphe complet. Les tâches prêtes sont exécutées par vagues. Si une tâche
+attend l’utilisateur, les résultats des autres tâches de la vague sont conservés
+avant la mise en attente de la mission.
+
 ## Modes de conversation
 
 Le mode Normal conserve le traitement conversationnel habituel. Réfléchir

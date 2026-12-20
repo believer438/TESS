@@ -622,8 +622,7 @@ class TessOrchestrator:
                 },
             )
 
-        for task in plan.tasks:
-            await self.mission_system.add_task(mission.mission_id, task)
+        await self.mission_system.add_tasks(mission.mission_id, plan.tasks)
 
         await self.mission_system.update_status(mission.mission_id, MissionStatus.PLANNED)
         self.context_engine.bind_mission(
@@ -717,8 +716,7 @@ class TessOrchestrator:
                     events_emitted,
                     progress_callback,
                 )
-                for task in follow_up_plan.tasks:
-                    await self.mission_system.add_task(mission.mission_id, task)
+                await self.mission_system.add_tasks(mission.mission_id, follow_up_plan.tasks)
                 follow_up_results = await self._execute_plan(
                     mission.mission_id,
                     follow_up_plan,
@@ -1055,7 +1053,7 @@ class TessOrchestrator:
             agent_id = step.agent_hint or default_agent
             action = step.action.strip()
             if not action or agent_id not in allowed_agents or action not in allowed_capabilities:
-                continue
+                return None
             if not step.step_id or step.step_id in step_ids:
                 return None
             step_ids.add(step.step_id)
@@ -1094,6 +1092,11 @@ class TessOrchestrator:
             task_by_step[step.step_id].dependencies = [
                 step_to_task_id[dependency] for dependency in step.dependencies
             ]
+        try:
+            TaskGraph(tasks)
+        except ValueError as exc:
+            logger.warning("Plan LLM rejeté : %s", exc)
+            return None
         return tasks
 
     async def _execute_plan(
@@ -1154,6 +1157,7 @@ class TessOrchestrator:
                 )
             )
 
+            waiting_for_user = False
             for task, result in zip(ready_tasks, wave_results):
                 if result.get("waiting_user"):
                     await self.mission_system.update_task(
@@ -1162,11 +1166,9 @@ class TessOrchestrator:
                         status=ExecutionStatus.WAITING_APPROVAL,
                         result=result.get("output"),
                     )
-                    await self.mission_system.update_status(
-                        mission_id, MissionStatus.WAITING_HUMAN
-                    )
+                    waiting_for_user = True
                     results.append(result)
-                    return results
+                    continue
                 if result.get("success"):
                     graph.mark_completed(task.task_id, result.get("output"))
                     await self.mission_system.update_task(
@@ -1184,6 +1186,10 @@ class TessOrchestrator:
                         error=result.get("error"),
                     )
                 results.append(result)
+
+            if waiting_for_user:
+                await self.mission_system.update_status(mission_id, MissionStatus.WAITING_HUMAN)
+                return results
 
         return results
 

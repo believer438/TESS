@@ -144,15 +144,21 @@ class MissionSystem:
         return mission
 
     async def add_task(self, mission_id: str, task: MissionTask) -> Mission | None:
+        return await self.add_tasks(mission_id, [task])
+
+    async def add_tasks(self, mission_id: str, tasks: list[MissionTask]) -> Mission | None:
+        """Attach a complete task batch before publishing its creation events."""
         async with self._lock:
             mission = self._missions.get(mission_id)
             if mission is None:
                 return None
-            task.mission_id = mission_id
-            mission.tasks.append(task)
+            TaskGraph([*mission.tasks, *tasks])
+            for task in tasks:
+                task.mission_id = mission_id
+            mission.tasks.extend(tasks)
             mission.updated_at = datetime.now(timezone.utc).isoformat()
-
-        await self._emit(mission, EventType.TASK_CREATED, {"task_id": task.task_id})
+        for task in tasks:
+            await self._emit(mission, EventType.TASK_CREATED, {"task_id": task.task_id})
         return mission
 
     async def update_task(

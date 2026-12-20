@@ -16,6 +16,9 @@ class TaskGraph:
 
     def __init__(self, tasks: list[MissionTask]) -> None:
         self._tasks = {t.task_id: t for t in tasks}
+        if len(self._tasks) != len(tasks):
+            raise ValueError("Identifiants de tâches dupliqués")
+        self._validate_dependencies()
         self._validate_acyclic()
 
     @property
@@ -26,8 +29,16 @@ class TaskGraph:
         return self._tasks.get(task_id)
 
     def add_task(self, task: MissionTask) -> None:
-        self._tasks[task.task_id] = task
-        self._validate_acyclic()
+        if task.task_id in self._tasks:
+            raise ValueError(f"Tâche déjà présente : {task.task_id}")
+        candidate = TaskGraph([*self.tasks, task])
+        self._tasks = candidate._tasks
+
+    def _validate_dependencies(self) -> None:
+        for task in self._tasks.values():
+            unknown = set(task.dependencies) - self._tasks.keys()
+            if unknown:
+                raise ValueError(f"Dépendances inconnues pour {task.task_id} : {sorted(unknown)}")
 
     def get_ready_tasks(self) -> list[MissionTask]:
         """Retourne les tâches PENDING dont toutes les dépendances sont résolues."""
