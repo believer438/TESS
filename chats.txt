@@ -723,3 +723,12 @@ leurs connecteurs le prouvent réellement.
   n'a été détecté. La suppression ciblée a été rejetée par le contrôle
   automatique; aucun de ces fichiers n'a été supprimé.
 - Commit/push en attente.
+
+### 2026-12-20 — Codex — inventaire outils des agents canoniques
+
+- Le bootstrap lie désormais `search_product` au connecteur `ecommerce.search_products`; `MarketAgent` et `BankAgent` ont chacun tous leurs outils déclarés enregistrés.
+- `result_verification` a été retiré des outils directs du `BankAgent`, car cette vérification relève du Core et de `TaskReconciler`.
+- Le résumé du bootstrap expose la couverture des outils par agent. Il signale encore cinq outils Support non enregistrés dans le registre central (`case.create`, `case.get`, `case.add_event`, `follow_up.create`, `search_knowledge`).
+- Validation ciblée : 34 tests passent. `python tools/tess_ready_check.py`, `npm run typecheck` et `npm run validate` passent. `git diff --check` passe.
+- C: a environ 1,02 Go libres lors du contrôle. Aucun fichier temporaire n’a été supprimé.
+- Commit et push en attente.

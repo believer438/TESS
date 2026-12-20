@@ -184,7 +184,9 @@ BANK_AGENT = _agent(
     id="bank-agent", name="BankAgent", domain="finance",
     description="Consultations financières et opérations autorisées.",
     permissions=["banking:read", "payment:request"],
-    tools=["get_balance", "payment_status", "result_verification"],
+    # La vérification finale d'une opération appartient à l'orchestrateur et
+    # TaskReconciler; ce n'est pas un outil que le BankAgent peut s'accorder.
+    tools=["get_balance", "payment_status"],
     scope=["bank", "banking", "finance", "payments"],
     can=["consulter une donnée financière autorisée", "vérifier un paiement", "préparer une opération soumise à policy"],
     cannot=["inventer un solde ou une transaction", "confirmer un paiement sans preuve"],

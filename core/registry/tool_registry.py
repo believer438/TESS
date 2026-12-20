@@ -22,6 +22,7 @@ _CONNECTORS_REGISTRY_PATH = (
 # tool_id → (connector_id, operation) — alias ou collision explicite
 _TOOL_BINDINGS: dict[str, tuple[str, str]] = {
     "get_balance": ("banking", "read_balance"),
+    "search_product": ("ecommerce", "search_products"),
     # Alias public v1 conservé pendant la migration vers BankAgent.
     "check_balance": ("banking", "read_balance"),
     "get_transactions": ("banking", "read_transactions"),

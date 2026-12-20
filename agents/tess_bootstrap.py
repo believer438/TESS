@@ -45,10 +45,21 @@ class TessBootstrap:
 
     def summary(self) -> dict[str, Any]:
         definitions = self.agent_registry.list_definitions()
+        tool_coverage = {}
+        for definition in definitions:
+            registered = [
+                tool_id for tool_id in definition.tools
+                if self.tool_registry.get(tool_id) is not None
+            ]
+            tool_coverage[definition.id] = {
+                "registered": registered,
+                "missing": [tool_id for tool_id in definition.tools if tool_id not in registered],
+            }
         return {
             "agents": self.agent_count(),
             "agent_ids": sorted(definition.id for definition in definitions),
             "tools": self.tool_count(),
+            "agent_tool_coverage": tool_coverage,
             "workflows": self.workflow_engine.list_workflows(),
             "domains": sorted({definition.domain for definition in definitions}),
             "task_verifiers": list(self.orchestrator.task_reconciler.registered_capabilities),

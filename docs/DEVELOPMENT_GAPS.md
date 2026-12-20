@@ -77,6 +77,17 @@ passer un test local.
 Un outil mock, simulé ou non vérifié ne peut pas produire un succès métier. L'agent doit
 demander l'information manquante ou annoncer l'indisponibilité du connecteur.
 
+L'inventaire du bootstrap du 2026-12-20 a révélé que `CityAgent` et `MarketAgent`
+ont leurs outils déclarés enregistrés après l'ajout de la liaison
+`search_product` → `ecommerce.search_products`. `BankAgent` déclare maintenant
+uniquement `get_balance` et `payment_status`, qui sont les outils du registre;
+la vérification d'un résultat reste une responsabilité du Core. `SupportAgent`
+déclare encore `case.create`, `case.get`, `case.add_event`, `follow_up.create` et
+`search_knowledge`, absents du Tool Registry. Des fonctions proches existent dans
+des services API séparés, mais elles ne sont pas invocables par cet agent via le
+registre central. Le bootstrap expose désormais cette couverture manquante au
+lieu de la masquer.
+
 ## Contrats et validation
 
 - [ ] Confirmer que les prompts de référence sous `attached_assets/` et les documents

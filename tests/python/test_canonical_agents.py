@@ -26,6 +26,36 @@ def test_production_bootstrap_does_not_activate_legacy_agents():
     }
 
 
+def test_canonical_market_agent_has_its_declared_search_tool_registered():
+    platform = asyncio.run(bootstrap_platform(connect_db=False))
+    tool = platform.tess.tool_registry.get("search_product")
+    binding = platform.tess.tool_registry.get_binding("search_product")
+
+    assert tool is not None
+    assert "market-agent" in tool.agent_ids
+    assert binding is not None
+    assert (binding.connector_id, binding.operation) == ("ecommerce", "search_products")
+    assert platform.tess.summary()["agent_tool_coverage"]["market-agent"]["missing"] == []
+
+
+def test_bank_agent_declares_only_registered_tools_and_keeps_verification_in_core():
+    platform = asyncio.run(bootstrap_platform(connect_db=False))
+    bank = platform.agent_registry.get("bank-agent")
+
+    assert bank is not None
+    assert set(bank.definition.tools) == {"get_balance", "payment_status"}
+    assert platform.tess.summary()["agent_tool_coverage"]["bank-agent"]["missing"] == []
+
+
+def test_bootstrap_reports_support_tools_not_yet_in_central_registry():
+    platform = asyncio.run(bootstrap_platform(connect_db=False))
+    summary = platform.tess.summary()
+
+    assert summary["agent_tool_coverage"]["support-agent"]["missing"] == [
+        "case.create", "case.get", "case.add_event", "follow_up.create", "search_knowledge",
+    ]
+
+
 def test_canonical_agent_never_claims_external_success():
     result = asyncio.run(
         CANONICAL_AGENTS[3].handle(
