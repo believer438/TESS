@@ -732,3 +732,13 @@ leurs connecteurs le prouvent réellement.
 - Validation ciblée : 34 tests passent. `python tools/tess_ready_check.py`, `npm run typecheck` et `npm run validate` passent. `git diff --check` passe.
 - C: a environ 1,02 Go libres lors du contrôle. Aucun fichier temporaire n’a été supprimé.
 - Commit et push en attente.
+
+### 2026-12-20 — Codex — tools locaux du SupportAgent
+
+- Le Tool Registry prend en charge des handlers async du Core, avec le même contrôle d'agent, de permissions et de schéma que les connecteurs.
+- Le bootstrap complet relie `case.create`, `case.get`, `case.add_event`, `follow_up.create` et `search_knowledge` aux services Case, FollowUp et RAG injectés.
+- Le contexte de session est injecté par l'orchestrateur depuis `ProcessMessageInput`; il n'est pas demandé au modèle. La lecture/écriture de dossier reste limitée au propriétaire.
+- Une répétition séquentielle de création avec la même clé réutilise le dossier; le stockage n'a toutefois pas de contrainte unique sur `dedupe_key`, et le suivi ne possède pas encore d'idempotence persistée. Ces limites sont consignées dans `docs/DEVELOPMENT_GAPS.md`.
+- Validation après changement : 35 tests ciblés passent; `python tools/tess_ready_check.py`, `npm run typecheck`, `npm run validate` et `git diff --check` passent.
+- C: indique environ 1,40 Go libres au contrôle. Aucun fichier système ou temporaire n'a été supprimé.
+- Commit/push en attente.

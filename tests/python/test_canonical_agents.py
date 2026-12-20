@@ -47,13 +47,14 @@ def test_bank_agent_declares_only_registered_tools_and_keeps_verification_in_cor
     assert platform.tess.summary()["agent_tool_coverage"]["bank-agent"]["missing"] == []
 
 
-def test_bootstrap_reports_support_tools_not_yet_in_central_registry():
+def test_bootstrap_registers_support_tools_against_core_services():
     platform = asyncio.run(bootstrap_platform(connect_db=False))
     summary = platform.tess.summary()
 
-    assert summary["agent_tool_coverage"]["support-agent"]["missing"] == [
+    assert summary["agent_tool_coverage"]["support-agent"]["missing"] == []
+    assert {
         "case.create", "case.get", "case.add_event", "follow_up.create", "search_knowledge",
-    ]
+    } <= {tool.definition.tool_id for tool in platform.tool_registry.list_local_tools()}
 
 
 def test_canonical_agent_never_claims_external_success():

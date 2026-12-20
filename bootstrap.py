@@ -38,6 +38,7 @@ from core.monitoring.service import MonitoringService
 from core.skills.registry import SkillRegistry, get_skill_registry
 from core.tasks.reminders import ReminderService
 from core.tasks.followups import FollowUpService
+from core.registry.builtin_tools import register_support_tools
 from core.memory.service import UserMemoryService
 from core.notifications.service import NotificationService
 from core.learning.service import LearningService
@@ -346,6 +347,12 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
     )
     rag = RAGService(store=tess.orchestrator.memory.vector)
     orchestrator.bind_rag(rag)
+    register_support_tools(
+        tess.tool_registry,
+        case_service=orchestrator.case_service,
+        followups=followups,
+        rag=rag,
+    )
     gatekeeper = AutonomyGatekeeper()
     from core.knowledge.local_graph import GomaLocalGraph
 

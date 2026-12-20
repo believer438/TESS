@@ -92,15 +92,37 @@ class CanonicalAgent(BaseAgent):
             )
 
         try:
-            result = await asyncio.to_thread(
-                self._tool_registry.execute,
-                tool_id,
-                str(input.context.get("user_id", "")),
-                arguments,
-                agent_id=self.definition.id,
-                permissions=list(input.context.get("user_permissions", [])),
-                confirmed=confirmed,
-            )
+            execution_context = {
+                key: input.context[key]
+                for key in (
+                    "session_id", "mission_id", "task_id", "correlation_id",
+                    "idempotency_key",
+                )
+                if input.context.get(key) is not None
+            }
+            async_execute = getattr(self._tool_registry, "execute_async", None)
+            if callable(async_execute):
+                result = await async_execute(
+                    tool_id,
+                    str(input.context.get("user_id", "")),
+                    arguments,
+                    agent_id=self.definition.id,
+                    permissions=list(input.context.get("user_permissions", [])),
+                    confirmed=confirmed,
+                    execution_context=execution_context,
+                )
+            else:
+                # Compatibility for small external registries implementing
+                # the previous synchronous contract.
+                result = await asyncio.to_thread(
+                    self._tool_registry.execute,
+                    tool_id,
+                    str(input.context.get("user_id", "")),
+                    arguments,
+                    agent_id=self.definition.id,
+                    permissions=list(input.context.get("user_permissions", [])),
+                    confirmed=confirmed,
+                )
         except (KeyError, PermissionError, ValueError) as exc:
             return AgentHandleResult(
                 agent_id=self.definition.id,
@@ -150,7 +172,9 @@ def _agent(**kwargs: object) -> CanonicalAgent:
 SUPPORT_AGENT = _agent(
     id="support-agent", name="SupportAgent", domain="support",
     description="Assistance générale, orientation, dossiers et suivi.",
-    permissions=["support:read", "case:read", "case:create", "followups:create"],
+    permissions=[
+        "support:read", "case:read", "case:create", "case:update", "followups:create",
+    ],
     tools=["case.create", "case.get", "case.add_event", "follow_up.create", "search_knowledge"],
     scope=["support", "administrative", "social", "cases"],
     can=["répondre aux questions générales", "orienter un citoyen", "créer et suivre un dossier"],

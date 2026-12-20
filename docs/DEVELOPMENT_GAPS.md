@@ -77,16 +77,22 @@ passer un test local.
 Un outil mock, simulé ou non vérifié ne peut pas produire un succès métier. L'agent doit
 demander l'information manquante ou annoncer l'indisponibilité du connecteur.
 
-L'inventaire du bootstrap du 2026-12-20 a révélé que `CityAgent` et `MarketAgent`
-ont leurs outils déclarés enregistrés après l'ajout de la liaison
-`search_product` → `ecommerce.search_products`. `BankAgent` déclare maintenant
-uniquement `get_balance` et `payment_status`, qui sont les outils du registre;
-la vérification d'un résultat reste une responsabilité du Core. `SupportAgent`
-déclare encore `case.create`, `case.get`, `case.add_event`, `follow_up.create` et
-`search_knowledge`, absents du Tool Registry. Des fonctions proches existent dans
-des services API séparés, mais elles ne sont pas invocables par cet agent via le
-registre central. Le bootstrap expose désormais cette couverture manquante au
-lieu de la masquer.
+Le bootstrap complet enregistre les cinq tools locaux de `SupportAgent` via le
+Tool Registry : création et lecture de dossier, ajout d'événement, suivi et
+recherche RAG. Les handlers reçoivent les services Core injectés; les dossiers
+sont filtrés par `user_id` et l'entrée est validée au registre. Les connecteurs
+externes restent séparément dépendants de leurs identifiants et de leur mode
+réel. `follow_up.create` n'a pas encore de clé d'idempotence persistée par le
+service FollowUp; l'orchestrateur doit éviter les retries automatiques pour
+cette création jusqu'à ce contrat.
+`case.create` réutilise aussi une clé de tâche pour les retries séquentiels,
+mais le stockage ne possède pas de contrainte unique sur `dedupe_key` : les
+retries concurrents ne sont pas garantis sans doublon.
+
+`MarketAgent` a `search_product` lié à `ecommerce.search_products` et
+`BankAgent` expose `get_balance` et `payment_status`; la vérification finale
+d'un résultat reste une responsabilité du Core. La couverture agent/tool est
+visible dans le résumé du bootstrap.
 
 ## Contrats et validation
 

@@ -1425,6 +1425,9 @@ class TessOrchestrator:
                     "idempotency_key": f"{mission_id}:{task.task_id}",
                     "mission_type": task.input.get("mission_type", "GENERAL"),
                     "user_id": input_data.user_id,
+                    # Session comes from the authenticated server-side input,
+                    # not from model-proposed tool arguments.
+                    "session_id": input_data.session_id,
                     "user_permissions": input_data.context.get(
                         "permissions", input_data.context.get("user_permissions", [])
                     ),

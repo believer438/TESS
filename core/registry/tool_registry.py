@@ -6,10 +6,12 @@ Les agents n'appellent jamais directement les connecteurs.
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Awaitable, Callable, Protocol
 
 from core.integrations.connect import ConnectService, get_connect_service
 from core.types.common import RiskLevel, ToolDefinition
@@ -93,6 +95,16 @@ def _schema_error(value: Any, schema: dict[str, Any], path: str = "$") -> str | 
     }
     if expected in type_ok and not type_ok[expected]:
         return f"{path}: type attendu {expected}"
+    if isinstance(value, str):
+        if len(value) < int(schema.get("minLength", 0)):
+            return f"{path}: longueur minimale {schema['minLength']}"
+        if "maxLength" in schema and len(value) > int(schema["maxLength"]):
+            return f"{path}: longueur maximale {schema['maxLength']}"
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if "minimum" in schema and value < schema["minimum"]:
+            return f"{path}: valeur minimale {schema['minimum']}"
+        if "maximum" in schema and value > schema["maximum"]:
+            return f"{path}: valeur maximale {schema['maximum']}"
     if isinstance(value, dict):
         for name in schema.get("required", []):
             if name not in value or value[name] is None:
@@ -248,15 +260,27 @@ class ConnectorToolBinding:
 class RegisteredTool:
     definition: ToolDefinition
     binding: ConnectorToolBinding | None = None
+    handler: Callable[
+        [str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]] | dict[str, Any]
+    ] | None = None
 
 
 class ToolRegistry(Protocol):
-    def register(self, tool: ToolDefinition, binding: ConnectorToolBinding | None = None) -> None: ...
+    def register(
+        self,
+        tool: ToolDefinition,
+        binding: ConnectorToolBinding | None = None,
+        *,
+        handler: Callable[
+            [str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]] | dict[str, Any]
+        ] | None = None,
+    ) -> None: ...
     def unregister(self, tool_id: str) -> bool: ...
     def get(self, tool_id: str) -> ToolDefinition | None: ...
     def get_binding(self, tool_id: str) -> ConnectorToolBinding | None: ...
     def list(self) -> list[ToolDefinition]: ...
     def list_for_agent(self, agent_id: str) -> list[ToolDefinition]: ...
+    def list_local_tools(self) -> list[RegisteredTool]: ...
     def execute(
         self,
         tool_id: str,
@@ -267,6 +291,18 @@ class ToolRegistry(Protocol):
         agent_id: str | None = None,
         permissions: list[str] | None = None,
         confirmed: bool = False,
+    ) -> dict[str, Any]: ...
+
+    async def execute_async(
+        self,
+        tool_id: str,
+        user_id: str,
+        params: dict[str, Any] | None = None,
+        *,
+        agent_id: str | None = None,
+        permissions: list[str] | None = None,
+        confirmed: bool = False,
+        execution_context: dict[str, Any] | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -280,11 +316,19 @@ class InMemoryToolRegistry:
         self,
         tool: ToolDefinition,
         binding: ConnectorToolBinding | None = None,
+        *,
+        handler: Callable[
+            [str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]] | dict[str, Any]
+        ] | None = None,
     ) -> None:
         tool_id = tool.tool_id
         if tool_id in self._tools:
             raise ValueError(f"Tool already registered: {tool_id}")
-        self._tools[tool_id] = RegisteredTool(definition=tool, binding=binding)
+        if binding is not None and handler is not None:
+            raise ValueError("Un tool ne peut pas avoir simultanément un connecteur et un handler")
+        self._tools[tool_id] = RegisteredTool(
+            definition=tool, binding=binding, handler=handler
+        )
 
     def unregister(self, tool_id: str) -> bool:
         return self._tools.pop(tool_id, None) is not None
@@ -310,22 +354,21 @@ class InMemoryToolRegistry:
     def list_connector_tools(self) -> list[RegisteredTool]:
         return [entry for entry in self._tools.values() if entry.binding is not None]
 
-    def execute(
+    def list_local_tools(self) -> list[RegisteredTool]:
+        return [entry for entry in self._tools.values() if entry.handler is not None]
+
+    def _validate_call(
         self,
         tool_id: str,
-        user_id: str,
-        params: dict[str, Any] | None = None,
+        params: dict[str, Any] | None,
         *,
-        connect_service: ConnectService | None = None,
-        agent_id: str | None = None,
-        permissions: list[str] | None = None,
-        confirmed: bool = False,
-    ) -> dict[str, Any]:
+        agent_id: str | None,
+        permissions: list[str] | None,
+        confirmed: bool,
+    ) -> tuple[RegisteredTool, dict[str, Any]]:
         registered = self._tools.get(tool_id)
         if registered is None:
             raise KeyError(f"Tool inconnu : {tool_id}")
-        if registered.binding is None:
-            raise ValueError(f"Tool {tool_id} n'est pas lié à un connecteur")
         definition = registered.definition
         effective_agent_id = _AGENT_ALIASES.get(agent_id, agent_id)
         if (
@@ -334,9 +377,6 @@ class InMemoryToolRegistry:
             and effective_agent_id not in definition.agent_ids
         ):
             raise PermissionError(f"Agent non autorisé pour l'outil {tool_id}")
-        # L'absence de permissions n'est jamais une autorisation implicite.
-        # Les appels internes doivent fournir explicitement le contexte de
-        # permissions, même lorsqu'il est vide.
         if permissions is None:
             raise PermissionError(f"Permissions explicites requises pour l'outil {tool_id}")
         granted = set(permissions)
@@ -350,20 +390,58 @@ class InMemoryToolRegistry:
         if definition.confirmation_required and not confirmed:
             raise PermissionError(f"Confirmation explicite requise pour l'outil {tool_id}")
 
-        params = params or {}
+        validated_params = params or {}
         required = set(definition.required_inputs)
         required.update(definition.input_schema.get("required", []))
-        missing = sorted(name for name in required if name not in params or params[name] in (None, ""))
+        missing = sorted(
+            name for name in required
+            if name not in validated_params or validated_params[name] in (None, "")
+        )
         if missing:
-            raise ValueError(f"Paramètres requis manquants pour {tool_id}: {', '.join(missing)}")
+            raise ValueError(
+                f"Paramètres requis manquants pour {tool_id}: {', '.join(missing)}"
+            )
         properties = definition.input_schema.get("properties", {})
         if definition.input_schema.get("additionalProperties") is False:
-            unknown = sorted(set(params) - set(properties))
+            unknown = sorted(set(validated_params) - set(properties))
             if unknown:
                 raise ValueError(f"Paramètres inconnus pour {tool_id}: {', '.join(unknown)}")
-        schema_error = _schema_error(params, definition.input_schema)
+        schema_error = _schema_error(validated_params, definition.input_schema)
         if schema_error:
             raise ValueError(f"Paramètres invalides pour {tool_id}: {schema_error}")
+        return registered, validated_params
+
+    @staticmethod
+    def _validate_output(registered: RegisteredTool, payload: dict[str, Any]) -> dict[str, Any]:
+        output_schema = registered.definition.output_schema or {}
+        if output_schema:
+            schema_error = _schema_error(payload.get("data", {}), output_schema, "$.data")
+            if schema_error:
+                raise ValueError(
+                    f"Résultat invalide pour {registered.definition.tool_id}: {schema_error}"
+                )
+        return redact_secrets(payload)  # type: ignore[return-value]
+
+    def execute(
+        self,
+        tool_id: str,
+        user_id: str,
+        params: dict[str, Any] | None = None,
+        *,
+        connect_service: ConnectService | None = None,
+        agent_id: str | None = None,
+        permissions: list[str] | None = None,
+        confirmed: bool = False,
+    ) -> dict[str, Any]:
+        registered, params = self._validate_call(
+            tool_id,
+            params,
+            agent_id=agent_id,
+            permissions=permissions,
+            confirmed=confirmed,
+        )
+        if registered.binding is None:
+            raise ValueError(f"Tool {tool_id} n'a pas d'exécuteur synchrone")
 
         service = connect_service or get_connect_service()
         result = service.execute_via_connector(
@@ -373,20 +451,53 @@ class InMemoryToolRegistry:
             params,
         )
         payload = result.to_dict()
-        output_schema = definition.output_schema or {}
-        if output_schema:
-            schema_error = _schema_error(payload.get("data", {}), output_schema, "$.data")
-            if schema_error:
-                raise ValueError(f"Résultat invalide pour {tool_id}: {schema_error}")
-        return redact_secrets(payload)  # type: ignore[return-value]
+        return self._validate_output(registered, payload)
+
+    async def execute_async(
+        self,
+        tool_id: str,
+        user_id: str,
+        params: dict[str, Any] | None = None,
+        *,
+        agent_id: str | None = None,
+        permissions: list[str] | None = None,
+        confirmed: bool = False,
+        execution_context: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        registered, validated_params = self._validate_call(
+            tool_id,
+            params,
+            agent_id=agent_id,
+            permissions=permissions,
+            confirmed=confirmed,
+        )
+        if registered.handler is None:
+            return await asyncio.to_thread(
+                self.execute,
+                tool_id,
+                user_id,
+                validated_params,
+                agent_id=agent_id,
+                permissions=permissions,
+                confirmed=confirmed,
+            )
+        result = registered.handler(user_id, validated_params, execution_context or {})
+        payload = await result if inspect.isawaitable(result) else result
+        if not isinstance(payload, dict):
+            raise ValueError(f"Résultat invalide pour {tool_id}: objet attendu")
+        return self._validate_output(registered, payload)
 
     def register_if_absent(
         self,
         tool: ToolDefinition,
         binding: ConnectorToolBinding | None = None,
+        *,
+        handler: Callable[
+            [str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]] | dict[str, Any]
+        ] | None = None,
     ) -> None:
         if self.get(tool.tool_id) is None:
-            self.register(tool, binding)
+            self.register(tool, binding, handler=handler)
 
 
 def _load_connectors_manifest() -> dict[str, list[str]]:
