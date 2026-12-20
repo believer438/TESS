@@ -192,10 +192,35 @@ def assess_research_grounding(relevant_memory: list[dict[str, Any]] | None) -> K
     )
 
 
+def research_sources(memory: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return unique references to the current, verified research evidence."""
+    ids = assess_research_grounding(memory).evidence_ids
+    sources: dict[str, dict[str, Any]] = {}
+    for item in memory:
+        metadata = item.get("metadata") if isinstance(item, dict) else None
+        if not isinstance(metadata, dict):
+            continue
+        identifier = str(metadata.get("knowledge_id") or metadata.get("source_id") or item.get("id"))
+        if identifier not in ids or identifier in sources:
+            continue
+        if metadata.get("verification_status") != "verified" or metadata.get("knowledge_status", "active") != "active":
+            continue
+        if not (metadata.get("citation") or metadata.get("source")):
+            continue
+        sources[identifier] = {
+            "id": identifier,
+            "citation": str(metadata.get("citation") or metadata.get("source")),
+            "version": metadata.get("knowledge_version"),
+            "updated_at": metadata.get("updated_at"),
+        }
+    return list(sources.values())[:5]
+
+
 __all__ = [
     "KnowledgeGateResult",
     "assess_grounding",
     "assess_research_grounding",
+    "research_sources",
     "requires_grounding",
     "safe_unknown_answer",
 ]

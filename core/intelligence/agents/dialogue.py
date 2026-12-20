@@ -11,6 +11,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from core.intelligence.base import LLMProvider
+from core.intelligence.internal_requests import compact_internal_resolution
 from core.intelligence.types import LLMMessage, LLMRole
 from core.knowledge.gate import assess_research_grounding
 
@@ -458,6 +459,7 @@ class DialogueLLMAgent:
             and not any((outcome.get("verified_results") or {}).values())
             and not outcome.get("capability_question")
             and not outcome.get("informational_request")
+            and not outcome.get("internal_request_resolution")
             and not (outcome.get("knowledge_gate") or {}).get("requires_grounding")
         )
         capability_dialogue = bool(
@@ -1085,7 +1087,9 @@ class DialogueLLMAgent:
                 }
             internal_resolution = outcome.get("internal_request_resolution")
             if isinstance(internal_resolution, dict):
-                compact_outcome["internal_request_resolution"] = internal_resolution
+                compact_outcome["internal_request_resolution"] = compact_internal_resolution(
+                    internal_resolution, cited_only=context.get("mode") == "search"
+                )
             memory = outcome.get("relevant_memory")
             if isinstance(memory, list) and not safety_intake:
                 if context.get("mode") == "search":

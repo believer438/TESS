@@ -13,6 +13,16 @@ disponibles sont exposées dans `research_sources`.
 La recherche porte sur les connaissances indexées accessibles à l’utilisateur.
 Elle ne lance aucune recherche sur le Web sans connecteur dédié configuré.
 
+## Contexte à la demande
+
+Le dialogue peut demander une connaissance, une recherche en mémoire ou une
+vue précise de l’état courant. Le Core résout la demande et effectue au plus
+un passage complémentaire du modèle. Les extraits transmis sont limités en
+nombre et en longueur. Les vues de contexte portent sur les champs demandés,
+comme le statut d’un dossier. Une demande sans sujet ou sans vue explicite
+reste non résolue. Les résultats complets restent disponibles dans l’état
+de traitement sans être envoyés intégralement au modèle.
+
 ## Flux nominal
 
 ```text

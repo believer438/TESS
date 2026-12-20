@@ -11,6 +11,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from core.knowledge.gate import assess_research_grounding
+
 _ALLOWED_CONTEXT_FIELDS = frozenset(
     {"pending_case", "request_context", "situation_state", "execution_state"}
 )
@@ -22,7 +24,7 @@ def _context_projection(field: str, value: Any) -> Any:
         return None
     if field == "request_context":
         return {
-            key: value[key]
+            key: value[key][:80] if isinstance(value[key], str) else value[key]
             for key in ("mode", "analysis_mode", "long_thinking", "history_dependent")
             if key in value and isinstance(value[key], (str, bool))
         }
@@ -33,7 +35,10 @@ def _context_projection(field: str, value: Any) -> Any:
             if isinstance(value.get(key), str)
         }
         collected = value.get("collected")
-        missing = collected.get("missing_information") if isinstance(collected, dict) else None
+        missing = (
+            collected.get("missing_information") if isinstance(collected, dict)
+            else value.get("missing_information")
+        )
         if isinstance(missing, list):
             result["missing_information"] = [item[:80] for item in missing[:8] if isinstance(item, str)]
         return result
@@ -56,6 +61,52 @@ def _query(request: dict[str, Any]) -> str:
         for key in ("query", "topic", "question", "subject", "goal", "reason")
         if str(request.get(key, "")).strip()
     )[:500]
+
+
+def compact_internal_resolution(
+    resolution: dict[str, Any], *, cited_only: bool = False
+) -> dict[str, Any]:
+    """Project lookup results into a bounded dialogue context."""
+    requests = resolution.get("requests")
+    if not isinstance(requests, dict):
+        return {"status": "not_requested", "requests": {}}
+    compact: dict[str, Any] = {}
+    for kind, value in requests.items():
+        if kind not in {"knowledge", "memory", "context"} or not isinstance(value, dict):
+            continue
+        entry = {"status": str(value.get("status") or "unavailable")[:40]}
+        if isinstance(value.get("query"), str):
+            entry["query"] = value["query"][:500]
+        if kind in {"knowledge", "memory"}:
+            key = "evidence" if kind == "knowledge" else "matches"
+            items = value.get(key)
+            items = items if isinstance(items, list) else []
+            if cited_only and kind == "knowledge":
+                items = [item for item in items if assess_research_grounding([item]).has_authoritative_evidence]
+                if not items:
+                    entry["status"] = "unavailable"
+            entry[key] = [
+                {
+                    "id": str(item.get("id") or "")[:160],
+                    "content": str(item.get("content") or "")[:700],
+                    "metadata": {
+                        name: str(item["metadata"][name])[:240]
+                        for name in ("knowledge_id", "source_id", "source", "citation", "verification_status")
+                        if isinstance(item.get("metadata"), dict) and name in item["metadata"]
+                    },
+                }
+                for item in items[:3]
+                if isinstance(item, dict)
+            ]
+        elif isinstance(value.get("state"), dict):
+            entry["state"] = {
+                field: projection
+                for field, data in value["state"].items()
+                if field in _ALLOWED_CONTEXT_FIELDS
+                and (projection := _context_projection(field, data))
+            }
+        compact[kind] = entry
+    return {"status": "resolved", "requests": compact}
 
 
 async def resolve_internal_requests(
@@ -145,4 +196,4 @@ async def resolve_internal_requests(
     }
 
 
-__all__ = ["resolve_internal_requests"]
+__all__ = ["compact_internal_resolution", "resolve_internal_requests"]

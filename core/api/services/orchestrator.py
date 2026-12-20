@@ -45,6 +45,7 @@ from core.memory.vector_store import VectorDocument
 from core.knowledge.gate import (
     assess_grounding,
     assess_research_grounding,
+    research_sources,
     requires_grounding,
     safe_unknown_answer,
 )
@@ -759,19 +760,7 @@ class OrchestratorService:
         data["relevant_memory"] = relevant_memory
         data["conversation_profile"] = profile
         if profile == "search":
-            data["research_sources"] = [
-                {
-                    "id": str(metadata.get("knowledge_id") or metadata.get("source_id") or item.get("id")),
-                    "citation": str(metadata.get("citation") or metadata.get("source")),
-                    "version": metadata.get("knowledge_version"),
-                    "updated_at": metadata.get("updated_at"),
-                }
-                for item in relevant_memory
-                if isinstance(item, dict)
-                and isinstance((metadata := item.get("metadata")), dict)
-                and str(metadata.get("knowledge_id") or metadata.get("source_id") or item.get("id"))
-                in knowledge_gate.evidence_ids
-            ][:5]
+            data["research_sources"] = research_sources(relevant_memory)
         data["plan_source"] = report.get("plan_source", "unknown")
         data["plan_rationale"] = report.get("plan_rationale", "")
         if informational_question or informational_request:
@@ -1087,9 +1076,19 @@ class OrchestratorService:
             )
             if internal_resolution.get("status") != "not_requested":
                 data["internal_request_resolution"] = internal_resolution
+                followup_memory = relevant_memory[:5]
+                if profile == "search":
+                    evidence = internal_resolution.get("requests", {}).get("knowledge", {}).get("evidence", [])
+                    relevant_memory = [*evidence, *relevant_memory]
+                    knowledge_gate = assess_research_grounding(relevant_memory)
+                    data["relevant_memory"] = relevant_memory
+                    data["research_sources"] = research_sources(relevant_memory)
+                    if not knowledge_gate.must_admit_unknown and dialogue_state == "knowledge_gap":
+                        dialogue_state = None
                 if internal_resolution.get("has_verified_data"):
                     data["knowledge_request_satisfied"] = bool(
                         internal_resolution.get("requests", {}).get("knowledge", {}).get("evidence")
+                        and (profile != "search" or not knowledge_gate.must_admit_unknown)
                     )
                 # A request is a bounded information lookup, not an action.
                 # One follow-up is enough to let the LLM formulate the answer
@@ -1101,22 +1100,15 @@ class OrchestratorService:
                     context={
                         "locale": user.locale,
                         "timezone": user.timezone,
-                        "mode": data["request_context"].get("mode", "assistant"),
+                        "mode": profile if profile != "normal" else data["request_context"].get("mode", "assistant"),
                         "dialogue_state": dialogue_state,
                         "history_dependent": data["request_context"].get("history_dependent", False),
                         "outcome": {
                             "status": status,
                             "internal_request_resolution": internal_resolution,
-                            "relevant_memory": [
-                                *relevant_memory,
-                                *(
-                                    internal_resolution.get("requests", {})
-                                    .get("knowledge", {})
-                                    .get("evidence", [])
-                                    if isinstance(internal_resolution, dict)
-                                    else []
-                                ),
-                            ][:5],
+                            # Les résultats demandés figurent déjà dans la vue
+                            # bornée internal_request_resolution.
+                            "relevant_memory": followup_memory,
                             "knowledge_gate": knowledge_gate.as_context(),
                             "verified_results": {},
                             "execution_state": execution_state,
@@ -1166,7 +1158,7 @@ class OrchestratorService:
                 followup_context = {
                     "locale": user.locale,
                     "timezone": user.timezone,
-                    "mode": data["request_context"].get("mode", "assistant"),
+                    "mode": profile if profile != "normal" else data["request_context"].get("mode", "assistant"),
                     "dialogue_state": dialogue_state,
                     "history_dependent": data["request_context"].get("history_dependent", False),
                     "outcome": {
