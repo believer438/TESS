@@ -4,6 +4,37 @@ import pytest
 
 from core.conversations.service import ConversationService
 from core.api.services.orchestrator import OrchestratorService
+from core.conversations.service import _summary_excerpt, _summary_turns
+
+
+def test_summary_selects_relevant_middle_turns_in_original_order() -> None:
+    turns = [
+        {"role": "user", "content": "Bonjour"},
+        {"role": "assistant", "content": "Comment aider ?"},
+        {"role": "user", "content": "Le laboratoire de chimie déménage."},
+        {"role": "assistant", "content": "Le laboratoire de chimie ouvre lundi."},
+        {"role": "user", "content": "Parlons maintenant de transport."},
+        {"role": "assistant", "content": "Le bus arrive demain."},
+    ]
+
+    selected = _summary_turns(turns, "Rappelle le laboratoire de chimie")
+
+    assert [index for index, _ in selected] == [3, 4]
+
+
+def test_summary_without_query_keeps_opening_turns() -> None:
+    turns = [{"role": "user", "content": f"Tour {index}"} for index in range(8)]
+
+    assert [index for index, _ in _summary_turns(turns, "")] == [1, 2, 3, 4]
+
+
+def test_summary_excerpt_keeps_a_match_late_in_a_long_turn() -> None:
+    content = "texte ordinaire " * 80 + "Le laboratoire ouvre lundi."
+
+    excerpt = _summary_excerpt(content, "laboratoire", 100)
+
+    assert len(excerpt) <= 100
+    assert "laboratoire" in excerpt
 
 
 class _MemoryConversationStore:

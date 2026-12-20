@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +19,42 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 from core.intelligence.preprocessor import is_casual_conversation
+
+
+def _summary_turns(turns: list[dict[str, str]], query: str) -> list[tuple[int, dict[str, str]]]:
+    """Select a small chronological set of older turns relevant to the query."""
+    indexed = list(enumerate(turns, start=1))
+    if not query.strip():
+        return indexed[:4]
+    query_terms = set(re.findall(r"[\wÀ-ÿ]{4,}", query.casefold()))
+    if not query_terms:
+        return indexed[:4]
+
+    def score(item: tuple[int, dict[str, str]]) -> tuple[int, int]:
+        index, turn = item
+        terms = set(re.findall(r"[\wÀ-ÿ]{4,}", turn["content"].casefold()))
+        return len(query_terms & terms), index
+
+    ranked = sorted(indexed, key=score, reverse=True)
+    matching = [item for item in ranked if score(item)[0] > 0]
+    selected = matching[:4] if matching else indexed[:4]
+    return sorted(selected, key=lambda item: item[0])
+
+
+def _summary_excerpt(content: str, query: str, limit: int) -> str:
+    content = " ".join(content.split())
+    if len(content) <= limit:
+        return content
+    terms = sorted(
+        set(re.findall(r"[\wÀ-ÿ]{4,}", query)),
+        key=lambda term: (-len(term), term.casefold()),
+    )
+    for term in terms:
+        match = re.search(re.escape(term), content, re.IGNORECASE)
+        if match:
+            start = max(0, min(match.start() - limit // 3, len(content) - limit))
+            return content[start:start + limit]
+    return content[:limit]
 
 
 class ConversationMessage(BaseModel):
@@ -170,19 +207,15 @@ class ConversationService:
         if query.strip() and is_casual_conversation(query):
             return recent, ""
 
-        # Une formulation nouvelle peut dépendre d'un dossier ancien. On
-        # transmet donc une petite fenêtre récente de l'historique ancien,
-        # sans tenter de comprendre la demande avec des marqueurs lexicaux.
-        # La limite de caractères reste la protection contre un prompt lourd.
-        # Garder l'ouverture du sujet permet de retrouver le thème initial;
-        # les tours récents restent déjà transmis séparément.
-        selected = older[:4]
+        # Sélectionner les anciens tours proches de la demande et les restituer
+        # dans leur ordre d'origine, avec une limite de caractères partagée.
+        selected = _summary_turns(older, query)
 
         lines: list[str] = []
         used = 0
-        for index, turn in enumerate(selected, start=1):
-            content = " ".join(turn["content"].split())
-            content = content[:360]
+        excerpt_limit = min(360, max(80, (summary_chars - 80) // max(1, len(selected))))
+        for index, turn in selected:
+            content = _summary_excerpt(turn["content"], query, excerpt_limit)
             line = f"{index}. {turn['role']}: {content}"
             if used + len(line) + 1 > summary_chars:
                 break
