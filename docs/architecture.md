@@ -1,5 +1,18 @@
 # Architecture TESS
 
+## Modes de conversation
+
+Le mode Normal conserve le traitement conversationnel habituel. Réfléchir
+demande une synthèse des hypothèses utiles et des conclusions vérifiables,
+avec un budget de sortie supérieur sur le chemin de décision structurée.
+Recherche déclenche une récupération documentaire dans le Core. Le contexte
+de recherche privilégie les sources actives, vérifiées et citées. En leur
+absence, le service signale le manque de connaissances. Les références
+disponibles sont exposées dans `research_sources`.
+
+La recherche porte sur les connaissances indexées accessibles à l’utilisateur.
+Elle ne lance aucune recherche sur le Web sans connecteur dédié configuré.
+
 ## Flux nominal
 
 ```text

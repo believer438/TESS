@@ -33,6 +33,7 @@ from core.cases import CaseRecord, CaseService, CaseStatus, render_case_document
 from core.context.engine import ContextEngine
 from core.intelligence.agents.dialogue import DialogueLLMAgent
 from core.intelligence.base import LLMProvider
+from core.intelligence.conversation_modes import conversation_profile
 from core.intelligence.capabilities import build_capability_catalog
 from core.intelligence.capabilities import compact_capability_catalog
 from core.intelligence.capabilities import resolve_capability_request
@@ -41,7 +42,12 @@ from core.intelligence.self_knowledge import build_execution_state, build_self_k
 from core.intent.engine import IntentEngine
 from core.mission.models import CreateMissionInput, MissionType
 from core.memory.vector_store import VectorDocument
-from core.knowledge.gate import assess_grounding, requires_grounding, safe_unknown_answer
+from core.knowledge.gate import (
+    assess_grounding,
+    assess_research_grounding,
+    requires_grounding,
+    safe_unknown_answer,
+)
 from core.orchestrator.orchestrator import ProcessMessageInput, TessOrchestrator
 from core.types.common import TraceContext as CoreTraceContext
 from core.ecosystem.service import EcosystemRegistry
@@ -332,15 +338,16 @@ class OrchestratorService:
         # Un message court peut tout de même demander explicitement la base
         # documentaire interne. Dans ce cas, le mode « léger » ne doit pas
         # court-circuiter la recherche PgVector/Supabase.
+        profile = conversation_profile(request_context)
         grounding_requested = requires_grounding(text)
         should_retrieve = getattr(self._orchestrator, "_should_retrieve_memory", None)
         retrieval_requested = grounding_requested or (
             bool(should_retrieve(text)) if callable(should_retrieve) else False
         )
-        if (lightweight_dialogue or safety_follow_up) and not retrieval_requested:
-            # The active safety case is the authoritative context for this
-            # turn. Do not spend an embedding lookup or load unrelated memory
-            # while the user is answering the case questions.
+        if profile == "search" or (
+            (lightweight_dialogue or safety_follow_up) and not retrieval_requested
+        ):
+            # La recherche explicite est effectuée une seule fois par le Core.
             relevant_memory = []
             ecosystem_context = {"registry_available": False, "deferred": True}
         else:
@@ -357,7 +364,10 @@ class OrchestratorService:
         # A social turn must never inherit a technical knowledge record just
         # because the vector store found a semantically similar document.
         # Grounding is reserved for an explicit technical/runtime question.
-        knowledge_gate = assess_grounding(text, relevant_memory)
+        knowledge_gate = (
+            assess_research_grounding(relevant_memory)
+            if profile == "search" else assess_grounding(text, relevant_memory)
+        )
         merged_context = {
             **(tess_ctx.model_dump(mode="json") if tess_ctx else {}),
             "roles": user.roles,
@@ -444,10 +454,12 @@ class OrchestratorService:
         report = result.report or {}
         if isinstance(report.get("relevant_memory"), list):
             relevant_memory = report["relevant_memory"]
-            knowledge_gate = assess_grounding(
-                text,
-                relevant_memory,
-                semantic_need=result.intent.entities.get("information_need"),
+            knowledge_gate = (
+                assess_research_grounding(relevant_memory)
+                if profile == "search"
+                else assess_grounding(
+                    text, relevant_memory, semantic_need=result.intent.entities.get("information_need")
+                )
             )
         status = report.get("status", "UNKNOWN")
         execution_results = report.get("execution_results", [])
@@ -745,6 +757,21 @@ class OrchestratorService:
         data = {"execution_results": execution_results}
         data["request_context"] = merged_context["request_context"]
         data["relevant_memory"] = relevant_memory
+        data["conversation_profile"] = profile
+        if profile == "search":
+            data["research_sources"] = [
+                {
+                    "id": str(metadata.get("knowledge_id") or metadata.get("source_id") or item.get("id")),
+                    "citation": str(metadata.get("citation") or metadata.get("source")),
+                    "version": metadata.get("knowledge_version"),
+                    "updated_at": metadata.get("updated_at"),
+                }
+                for item in relevant_memory
+                if isinstance(item, dict)
+                and isinstance((metadata := item.get("metadata")), dict)
+                and str(metadata.get("knowledge_id") or metadata.get("source_id") or item.get("id"))
+                in knowledge_gate.evidence_ids
+            ][:5]
         data["plan_source"] = report.get("plan_source", "unknown")
         data["plan_rationale"] = report.get("plan_rationale", "")
         if informational_question or informational_request:
@@ -971,7 +998,10 @@ class OrchestratorService:
                 context={
                     "locale": user.locale,
                     "timezone": user.timezone,
-                    "mode": data["request_context"].get("mode", "assistant"),
+                    "mode": (
+                        profile if profile != "normal"
+                        else data["request_context"].get("mode", "assistant")
+                    ),
                     "dialogue_state": dialogue_state,
                     "conversation_summary": data["request_context"].get("conversation_summary", ""),
                     "history_dependent": data["request_context"].get("history_dependent", False),

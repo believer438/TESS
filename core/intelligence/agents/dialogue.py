@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from core.intelligence.base import LLMProvider
 from core.intelligence.types import LLMMessage, LLMRole
+from core.knowledge.gate import assess_research_grounding
 
 logger = logging.getLogger(__name__)
 
@@ -449,6 +450,7 @@ class DialogueLLMAgent:
         # le contrat structuré contrôlé par l'orchestrateur.
         direct_cloud_dialogue = (
             not local_dialogue
+            and context.get("mode") not in {"reflect", "search"}
             and not safety_intake
             and str(outcome.get("status", "")).upper() == "CONVERSATIONAL"
             and not outcome.get("errors")
@@ -742,6 +744,7 @@ class DialogueLLMAgent:
                 {
                     "message": text,
                     "state": compact_context.get("dialogue_state"),
+                    "mode_instruction": compact_context.get("mode_instruction"),
                     "outcome": outcome,
                     "history": recent_history,
                     "history_summary": (history_summary or "")[:1200],
@@ -893,7 +896,7 @@ class DialogueLLMAgent:
                 # Une décision courte suffit; demander 320 tokens provoque
                 # des 402 chez les crédits OpenRouter faibles, même lorsque
                 # la réponse réelle ne fait que quelques dizaines de tokens.
-                max_tokens=96,
+                max_tokens={"reflect": 256, "search": 192}.get(context.get("mode"), 96),
             )
         except Exception as exc:
             logger.warning("Dialogue LLM indisponible: %s", exc)
@@ -1021,6 +1024,12 @@ class DialogueLLMAgent:
             )
             if key in context
         }
+        mode_instruction = {
+            "reflect": "Présente une synthèse des hypothèses utiles et des conclusions vérifiables.",
+            "search": "Cite les sources fournies et indique les limites des informations disponibles.",
+        }.get(context.get("mode"))
+        if mode_instruction:
+            allowed["mode_instruction"] = mode_instruction
         outcome = context.get("outcome")
         if isinstance(outcome, dict):
             safety_intake = context.get("dialogue_state") in {"safety_intake", "alert_intake"}
@@ -1079,17 +1088,28 @@ class DialogueLLMAgent:
                 compact_outcome["internal_request_resolution"] = internal_resolution
             memory = outcome.get("relevant_memory")
             if isinstance(memory, list) and not safety_intake:
+                if context.get("mode") == "search":
+                    ids = assess_research_grounding(memory).evidence_ids
+                    memory = [
+                        item for item in memory
+                        if isinstance(item, dict)
+                        and isinstance(item.get("metadata"), dict)
+                        and str(item["metadata"].get("knowledge_id") or item["metadata"].get("source_id") or item.get("id")) in ids
+                    ]
                 compact_outcome["relevant_memory"] = [
                     {
                         "content": str(item.get("content", ""))[:700],
                         "score": item.get("score"),
                         "metadata": {
                             key: item.get("metadata", {}).get(key)
-                            for key in ("knowledge_id", "source", "verification_status")
+                            for key in (
+                                "knowledge_id", "source_id", "source", "citation",
+                                "knowledge_version", "updated_at", "verification_status",
+                            )
                             if isinstance(item.get("metadata"), dict) and key in item["metadata"]
                         },
                     }
-                    for item in memory[:3]
+                    for item in memory[:5 if context.get("mode") == "search" else 3]
                     if isinstance(item, dict)
                 ]
             registry = outcome.get("ecosystem_registry")

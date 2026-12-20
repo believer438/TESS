@@ -168,9 +168,34 @@ def safe_unknown_answer(result: KnowledgeGateResult) -> str:
     )
 
 
+def assess_research_grounding(relevant_memory: list[dict[str, Any]] | None) -> KnowledgeGateResult:
+    """Identify cited, current sources returned by an explicit research request."""
+    ids: list[str] = []
+    for item in relevant_memory or []:
+        metadata = item.get("metadata") if isinstance(item, dict) else None
+        if not isinstance(metadata, dict):
+            continue
+        if metadata.get("verification_status") != "verified":
+            continue
+        if metadata.get("knowledge_status", "active") != "active":
+            continue
+        source = metadata.get("citation") or metadata.get("source")
+        identifier = metadata.get("knowledge_id") or metadata.get("source_id") or item.get("id")
+        if source and identifier:
+            ids.append(str(identifier))
+    return KnowledgeGateResult(
+        requires_grounding=True,
+        has_authoritative_evidence=bool(ids),
+        must_admit_unknown=not ids,
+        missing_topics=() if ids else ("les sources demandées",),
+        evidence_ids=tuple(dict.fromkeys(ids)),
+    )
+
+
 __all__ = [
     "KnowledgeGateResult",
     "assess_grounding",
+    "assess_research_grounding",
     "requires_grounding",
     "safe_unknown_answer",
 ]

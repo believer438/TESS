@@ -63,6 +63,7 @@ from core.types.common import (
 from core.types.context_models import IntentResult, IntentSeverity
 from core.intelligence.agents.planning import PlanningLLMAgent
 from core.intelligence.capabilities import build_capability_catalog
+from core.intelligence.conversation_modes import conversation_profile
 from core.integrations.connect import get_connect_service
 from workflows.engine import WorkflowEngine, WorkflowExecution
 
@@ -197,6 +198,7 @@ class TessOrchestrator:
         # and avoids a duplicate lookup from the API facade.
         relevant_memory = list(supplied_memory) if isinstance(supplied_memory, list) and supplied_memory else []
         request_context = input_data.context.get("request_context", {}) if isinstance(input_data.context, dict) else {}
+        profile = conversation_profile(request_context)
         pending_case = request_context.get("pending_case") if isinstance(request_context, dict) else None
 
         # Classify first through the cognitive gateway. No visible lifecycle
@@ -253,6 +255,13 @@ class TessOrchestrator:
                 query=str(intent_result.metadata.get("information_query") or input_data.text),
                 force_runtime_knowledge=False,
                 knowledge_scope=str(intent_result.metadata.get("information_scope") or "none"),
+            )
+        elif profile == "search" and not relevant_memory:
+            await self._emit_phase(
+                OrchestratorPhase.CONTEXT, correlation_id, events_emitted, progress_callback
+            )
+            relevant_memory = await self._retrieve_relevant_memory(
+                user_id=input_data.user_id, query=input_data.text, top_k=5
             )
         guest_mode = bool(request_context.get("guest_mode")) or (
             input_data.user_id.startswith("guest_")
@@ -2057,7 +2066,7 @@ class TessOrchestrator:
             )[:top_k]
         except Exception as exc:
             logger.warning("RAG mémoire indisponible pour la session: %s", exc)
-            return runtime_memory
+            return [*canonical_memory, *runtime_memory]
         semantic_memory = [
             {
                 "id": result.document.id,
