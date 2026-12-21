@@ -247,9 +247,14 @@ def test_canonical_agent_waits_for_explicit_tool_confirmation():
     assert registry.called is False
 
 
-def test_canonical_agents_are_not_advertised_as_operational_services():
+def test_local_tools_make_only_bound_agents_operational():
     platform = asyncio.run(bootstrap_platform(connect_db=False))
-    catalog = build_capability_catalog(agent_registry=platform.agent_registry)
+    catalog = build_capability_catalog(
+        agent_registry=platform.agent_registry,
+        tool_registry=platform.tool_registry,
+        connect_service=platform.connect,
+        user_id="user-1",
+    )
 
     support = next(
         agent
@@ -257,14 +262,23 @@ def test_canonical_agents_are_not_advertised_as_operational_services():
         if agent["name"] == "SupportAgent"
     )
     assert support["implementation_status"] == "IMPLEMENTED"
-    assert support["available_for_real_execution"] is False
-    assert support["status"] == "UNAVAILABLE"
+    assert support["available_for_real_execution"] is True
+    assert support["status"] == "ONLINE"
+    city = next(
+        agent
+        for agent in catalog["registered_agents"]
+        if agent["name"] == "CityAgent"
+    )
+    assert city["available_for_real_execution"] is True
+    city_tool = next(tool for tool in catalog["tools"] if tool["id"] == "search_place")
+    assert city_tool["connector_mode"] == "LOCAL_CORE"
+    assert city_tool["available_for_real_execution"] is True
 
     question_catalog = compact_capability_catalog(
         catalog,
         query="SupportAgent sert à quoi ici ?",
     )
-    assert question_catalog["agents"] == []
+    assert question_catalog["agents"][0]["name"] == "SupportAgent"
     assert question_catalog["registered_agents"][0]["name"] == "SupportAgent"
     answer = DialogueLLMAgent._grounded_capability_answer(
         text="SupportAgent sert à quoi ici ?",
@@ -273,8 +287,7 @@ def test_canonical_agents_are_not_advertised_as_operational_services():
     )
     assert answer is not None
     assert "Assistance générale" in answer
-    assert "n’est pas vérifié" in answer
-    assert "opérationnel n’est pas vérifié" in answer
+    assert "agent enregistré" in answer.lower()
 
     inventory_catalog = compact_capability_catalog(
         catalog,
@@ -294,6 +307,6 @@ def test_canonical_agents_are_not_advertised_as_operational_services():
         capabilities=inventory_catalog,
     )
     assert inventory is not None
-    assert "SupportAgent" not in inventory
-    assert "CityAgent" not in inventory
+    assert "SupportAgent" in inventory
+    assert "CityAgent" in inventory
     assert "MarketAgent" not in inventory

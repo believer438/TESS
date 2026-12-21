@@ -38,7 +38,7 @@ from core.monitoring.service import MonitoringService
 from core.skills.registry import SkillRegistry, get_skill_registry
 from core.tasks.reminders import ReminderService
 from core.tasks.followups import FollowUpService
-from core.registry.builtin_tools import register_support_tools
+from core.registry.builtin_tools import register_city_tools, register_support_tools
 from core.memory.service import UserMemoryService
 from core.notifications.service import NotificationService
 from core.learning.service import LearningService
@@ -369,6 +369,7 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
             await city.hydrate_from_database(db_manager)
         except Exception:
             logger.warning("Chargement du modèle geo Supabase échoué", exc_info=True)
+    register_city_tools(tess.tool_registry, city=city)
     channel_store = PostgresChannelMessageStore(db_manager) if db_available else None
     channel_ingress = ChannelIngressService(orchestrator, tess.event_bus, store=channel_store)
     iot_store = PostgresIoTReadingStore(db_manager) if db_available else None

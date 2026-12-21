@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from core.cases import CaseService
+from core.city.service import CityKnowledgeService
 from core.knowledge.rag import RAGService
 from core.registry.tool_registry import InMemoryToolRegistry
 from core.tasks.followups import FollowUpService
@@ -263,4 +264,91 @@ def register_support_tools(
     return registered
 
 
-__all__ = ["register_support_tools"]
+def register_city_tools(
+    registry: InMemoryToolRegistry,
+    *,
+    city: CityKnowledgeService,
+) -> int:
+    """Branche la recherche de lieux sur le graphe territorial chargé.
+
+    Le wrapper maps historique est remplacé ici par le service local afin que
+    CityAgent ne puisse pas transformer une requête en coordonnées inventées.
+    Les résultats gardent leur provenance et leur mode de connaissance.
+    """
+
+    async def search_place(
+        _user_id: str, params: dict[str, Any], _context: dict[str, Any]
+    ) -> dict[str, Any]:
+        query = str(params["query"]).strip()
+        results = city.search(query, node_type=params.get("node_type"))
+        if not results:
+            resolved = city.resolve(query)
+            results = [resolved] if resolved is not None else []
+        if not results:
+            return {
+                "status": "UNAVAILABLE",
+                "verified": False,
+                "mode": "LOCAL_CORE",
+                "error_code": "NOT_FOUND_IN_LOCAL_KNOWLEDGE",
+                "data": {
+                    "query": query,
+                    "knowledge_mode": city.snapshot()["knowledge_mode"],
+                    "source_policy": city.snapshot()["source_policy"],
+                },
+            }
+        snapshot = city.snapshot()
+        return {
+            "status": "SUCCESS",
+            "verified": True,
+            "mode": "LOCAL_CORE",
+            "data": {
+                "query": query,
+                "places": [item.model_dump(mode="json") for item in results[:5]],
+                "knowledge_mode": snapshot["knowledge_mode"],
+                "source_policy": snapshot["source_policy"],
+                "real_time": False,
+                "provenance_note": (
+                    "Résultat issu du graphe local TESS; la présence d'une fiche "
+                    "ne certifie pas son actualité sur le terrain."
+                ),
+            },
+        }
+
+    definition = ToolDefinition(
+        tool_id="search_place",
+        name="Rechercher un lieu dans la connaissance territoriale locale",
+        description=(
+            "Recherche une fiche existante dans le graphe local TESS avec sa "
+            "provenance; ne géocode pas et ne fournit pas de données temps réel."
+        ),
+        agent_ids=["city-agent"],
+        permissions=["geo:read"],
+        risk_level=RiskLevel.LOW,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "minLength": 1, "maxLength": 200},
+                "node_type": {
+                    "type": "string",
+                    "enum": ["place", "quarter", "landmark", "route", "institution", "business", "event"],
+                },
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+        output_schema={"type": "object", "additionalProperties": True},
+        required_inputs=["query"],
+        effects=["geo:read"],
+        verification_required=True,
+    )
+    existing = registry.get("search_place")
+    if existing is not None:
+        local = any(item.definition.tool_id == "search_place" for item in registry.list_local_tools())
+        if local:
+            return 0
+        registry.unregister("search_place")
+    registry.register(definition, handler=search_place)
+    return 1
+
+
+__all__ = ["register_city_tools", "register_support_tools"]

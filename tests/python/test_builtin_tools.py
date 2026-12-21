@@ -6,11 +6,47 @@ import pytest
 from agents.base.agent import AgentHandleInput
 from agents.canonical.agents import SUPPORT_AGENT, CanonicalAgent
 from core.cases import CaseService
+from core.city.service import CityKnowledgeService
 from core.events.bus import AsyncEventBus
+from core.knowledge.local_graph import GomaLocalGraph
 from core.knowledge.rag import KnowledgeChunk
-from core.registry.builtin_tools import register_support_tools
+from core.registry.builtin_tools import register_city_tools, register_support_tools
 from core.registry.tool_registry import InMemoryToolRegistry
 from core.tasks.followups import FollowUpService
+
+
+def test_city_tool_uses_local_graph_provenance_and_does_not_invent_places():
+    async def run():
+        registry = InMemoryToolRegistry()
+        city = CityKnowledgeService(GomaLocalGraph(seed=True))
+        assert register_city_tools(registry, city=city) == 1
+        result = await registry.execute_async(
+            "search_place",
+            "user-1",
+            {"query": "Katindo"},
+            agent_id="city-agent",
+            permissions=["geo:read"],
+        )
+        assert result["status"] == "SUCCESS"
+        assert result["verified"] is True
+        assert result["mode"] == "LOCAL_CORE"
+        assert result["data"]["knowledge_mode"] == "PHASE0_SEED"
+        assert result["data"]["real_time"] is False
+        assert result["data"]["places"]
+        assert all(place["sources"] for place in result["data"]["places"])
+
+        missing = await registry.execute_async(
+            "search_place",
+            "user-1",
+            {"query": "lieu totalement absent"},
+            agent_id="city-agent",
+            permissions=["geo:read"],
+        )
+        assert missing["status"] == "UNAVAILABLE"
+        assert missing["verified"] is False
+        assert missing["error_code"] == "NOT_FOUND_IN_LOCAL_KNOWLEDGE"
+
+    asyncio.run(run())
 
 
 class FakeRag:

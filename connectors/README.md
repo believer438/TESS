@@ -14,7 +14,7 @@ Les agents n'accèdent jamais directement aux connectors. Ils passent par des **
 connectors/
 ├── base.py              # Interface Provider + ResilientConnector (primary/secondary/fallback)
 ├── registry.py          # Registre central
-├── maps/                # TESS Local Map + OpenStreetMap fallback
+├── maps/                # UNAVAILABLE tant qu'un provider cartographique n'est pas configuré
 ├── banking/             # UNAVAILABLE sans provider bancaire réel/sandbox
 ├── hospital/
 ├── university/
@@ -33,6 +33,12 @@ provider configuré, les outils concernés renvoient `UNAVAILABLE` et
 `NOT_EXECUTED`.
 
 ## Services Core associés
+
+La recherche de lieux de CityAgent passe par `CityKnowledgeService` et le
+graphe local, pas par le connecteur `maps`. Elle expose la provenance et le
+mode (`PHASE0_SEED` ou `SUPABASE_GEO`) et précise qu'elle ne fournit pas de
+validation temps réel. Le géocodage externe reste `UNAVAILABLE` jusqu'à la
+configuration d'un véritable fournisseur.
 
 | Composant | Fichier | Rôle |
 |-----------|---------|------|

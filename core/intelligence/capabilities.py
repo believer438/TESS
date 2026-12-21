@@ -302,6 +302,10 @@ def build_capability_catalog(
 
     tools: list[dict[str, Any]] = []
     if tool_registry is not None:
+        local_tool_ids = {
+            str(item.definition.tool_id)
+            for item in getattr(tool_registry, "list_local_tools", lambda: [])()
+        }
         for tool in getattr(tool_registry, "list", lambda: [])():
             binding = getattr(tool_registry, "get_binding", lambda _id: None)(tool.tool_id)
             service = None
@@ -311,10 +315,14 @@ def build_capability_catalog(
                 )
             connector_mode = str(getattr(service, "mode", "UNCONFIGURED"))
             connector_status = str(getattr(service, "status", "UNAVAILABLE"))
-            real_execution = (
+            is_local = binding is None and tool.tool_id in local_tool_ids
+            real_execution = is_local or (
                 _is_runtime_state(connector_status, "CONNECTED")
                 and _is_runtime_state(connector_mode, "PRODUCTION")
             )
+            if is_local:
+                connector_mode = "LOCAL_CORE"
+                connector_status = "AVAILABLE"
             tools.append(
                 {
                     "id": tool.tool_id,

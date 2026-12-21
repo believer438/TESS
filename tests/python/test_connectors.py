@@ -26,8 +26,10 @@ def test_connector_registry_loads_all_connectors():
 def test_maps_connector_fallback_chain():
     registry = get_connector_registry()
     result = registry.execute("maps", "geocode", {"query": "Katindo"})
-    assert result.status.value == "SUCCESS"
-    assert result.provider_id == "tess_local_map"
+    assert result.status.value == "UNAVAILABLE"
+    assert result.verified is False
+    assert result.data == {"status": "NOT_EXECUTED"}
+    assert result.error_code == "MAP_PROVIDER_NOT_CONFIGURED"
 
 
 def test_banking_mock_never_returns_synthetic_financial_data():
