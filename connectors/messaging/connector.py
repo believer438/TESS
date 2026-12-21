@@ -1,4 +1,4 @@
-"""Connecteur messagerie — canaux de communication (MOCK)."""
+"""Connecteur de messagerie — aucun inbox ni livraison simulés comme réels."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from connectors.base import (
 
 
 class MessagingMockProvider(Provider):
+    """Provider local fermé tant qu'aucun canal de messagerie n'est configuré."""
+
     @property
     def provider_id(self) -> str:
         return "messaging_mock"
@@ -24,61 +26,28 @@ class MessagingMockProvider(Provider):
         return ProviderRole.PRIMARY
 
     def execute(self, operation: str, params: dict[str, Any]) -> ConnectorResult:
-        if operation == "send_message":
+        if operation not in {"send_message", "list_conversations", "get_thread"}:
             return ConnectorResult(
                 connector_id="messaging",
                 provider_id=self.provider_id,
                 provider_role=self.role,
                 mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.PARTIAL,
+                status=ConnectorStatus.FAILED,
                 verified=False,
                 operation=operation,
-                data={
-                    "message_id": "msg_mock_001",
-                    "channel": params.get("channel", "in_app"),
-                    "recipient_id": params.get("recipient_id"),
-                    "status": "PREPARED_MOCK",
-                },
-                warning="aucun message externe réellement livré — Phase 0 MOCK",
-            )
-        if operation == "list_conversations":
-            return ConnectorResult(
-                connector_id="messaging",
-                provider_id=self.provider_id,
-                provider_role=self.role,
-                mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.SUCCESS,
-                verified=True,
-                operation=operation,
-                data={
-                    "conversations": [
-                        {"conversation_id": "conv_001", "title": "Support TESS", "unread": 0},
-                    ],
-                },
-            )
-        if operation == "get_thread":
-            return ConnectorResult(
-                connector_id="messaging",
-                provider_id=self.provider_id,
-                provider_role=self.role,
-                mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.SUCCESS,
-                verified=True,
-                operation=operation,
-                data={
-                    "conversation_id": params.get("conversation_id"),
-                    "messages": [],
-                },
+                error_code="UNSUPPORTED_OPERATION",
             )
         return ConnectorResult(
             connector_id="messaging",
             provider_id=self.provider_id,
             provider_role=self.role,
             mode=IntegrationMode.MOCK,
-            status=ConnectorStatus.FAILED,
+            status=ConnectorStatus.UNAVAILABLE,
             verified=False,
             operation=operation,
-            error_code="UNSUPPORTED_OPERATION",
+            data={"status": "NOT_EXECUTED"},
+            error_code="MESSAGING_PROVIDER_NOT_CONFIGURED",
+            warning="Aucun message n'a été livré et aucune conversation réelle n'a été lue.",
         )
 
 
@@ -93,7 +62,7 @@ class MessagingConnector(ResilientConnector):
 
     @property
     def description(self) -> str:
-        return "Messagerie multi-canal — in-app, email, chat (MOCK)"
+        return "Messagerie multi-canal — indisponible sans provider connecté"
 
     def get_providers(self) -> list[Provider]:
         return [MessagingMockProvider()]

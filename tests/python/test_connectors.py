@@ -2,6 +2,10 @@
 
 from connectors.registry import get_connector_registry
 from connectors.ecommerce.connector import EcommerceConnector, EcommerceMockProvider
+from connectors.hospital.connector import HospitalMockProvider
+from connectors.messaging.connector import MessagingMockProvider
+from connectors.telecom.connector import TelecomMockProvider
+from connectors.university.connector import UniversityMockProvider
 from core.integrations.connect import ServiceConnectionStatus, get_connect_service
 from core.knowledge.local_graph import get_local_graph
 from core.registry.platform import bootstrap_platform
@@ -62,6 +66,40 @@ def test_ecommerce_real_provider_configuration_is_not_masked_by_mock(monkeypatch
     assert mock.available is False
 
 
+def test_unconfigured_hospital_provider_does_not_invent_contacts_or_callbacks():
+    provider = HospitalMockProvider()
+    for operation in ("search_hospitals", "get_contact", "request_callback"):
+        result = provider.execute(operation, {})
+        assert result.status.value == "UNAVAILABLE"
+        assert result.verified is False
+        assert result.data == {"status": "NOT_EXECUTED"}
+        assert result.error_code == "HOSPITAL_PROVIDER_NOT_CONFIGURED"
+
+
+def test_unconfigured_university_provider_does_not_invent_institutions_or_schedules():
+    provider = UniversityMockProvider()
+    for operation in ("search_institutions", "get_schedules", "get_contact"):
+        result = provider.execute(operation, {})
+        assert result.status.value == "UNAVAILABLE"
+        assert result.verified is False
+        assert result.data == {"status": "NOT_EXECUTED"}
+        assert result.error_code == "UNIVERSITY_PROVIDER_NOT_CONFIGURED"
+
+
+def test_unconfigured_messaging_and_telecom_do_not_forge_personal_data_or_delivery():
+    providers = (
+        (MessagingMockProvider(), ("send_message", "list_conversations", "get_thread"), "MESSAGING_PROVIDER_NOT_CONFIGURED"),
+        (TelecomMockProvider(), ("send_sms", "initiate_call", "push_notification"), "TELECOM_PROVIDER_NOT_CONFIGURED"),
+    )
+    for provider, operations, error_code in providers:
+        for operation in operations:
+            result = provider.execute(operation, {})
+            assert result.status.value == "UNAVAILABLE"
+            assert result.verified is False
+            assert result.data == {"status": "NOT_EXECUTED"}
+            assert result.error_code == error_code
+
+
 def test_connect_service_user_services():
     service = get_connect_service()
     user_services = service.list_user_services("user_demo")
@@ -114,8 +152,10 @@ def test_tool_execute_search_hospitals():
         connect_service=connect,
         permissions=["location", "health:read"],
     )
-    assert result["status"] == "SUCCESS"
     assert result["connector_id"] == "hospital"
+    assert result["status"] == "UNAVAILABLE"
+    assert result["verified"] is False
+    assert result["data"] == {"status": "NOT_EXECUTED"}
 
 
 def test_tool_execute_get_balance_alias():

@@ -26,9 +26,11 @@ connectors/
 └── government/
 ```
 
-Les providers MOCK de la banque et du commerce ne renvoient plus de soldes,
-prix, produits ou commandes synthétiques avec un statut de succès. Sans
-connexion réelle, les outils renvoient `UNAVAILABLE` et `NOT_EXECUTED`.
+Les providers MOCK de la banque, du commerce, des hôpitaux, de l'université,
+de la messagerie et du télécom ne renvoient pas de données sensibles,
+personnelles ou d'actions externes fictives avec un statut de succès. Sans
+provider configuré, les outils concernés renvoient `UNAVAILABLE` et
+`NOT_EXECUTED`.
 
 ## Services Core associés
 

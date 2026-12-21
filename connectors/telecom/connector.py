@@ -1,4 +1,4 @@
-"""Connecteur télécom — SMS, appels, notifications (MOCK)."""
+"""Connecteur télécom — aucune livraison simulée comme une action réelle."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from connectors.base import (
 
 
 class TelecomMockProvider(Provider):
+    """Provider local fermé tant qu'aucun opérateur n'est configuré."""
+
     @property
     def provider_id(self) -> str:
         return "telecom_mock"
@@ -24,63 +26,28 @@ class TelecomMockProvider(Provider):
         return ProviderRole.PRIMARY
 
     def execute(self, operation: str, params: dict[str, Any]) -> ConnectorResult:
-        if operation == "send_sms":
+        if operation not in {"send_sms", "initiate_call", "push_notification"}:
             return ConnectorResult(
                 connector_id="telecom",
                 provider_id=self.provider_id,
                 provider_role=self.role,
                 mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.PARTIAL,
+                status=ConnectorStatus.FAILED,
                 verified=False,
                 operation=operation,
-                data={
-                    "message_id": "sms_mock_001",
-                    "to": params.get("to"),
-                    "status": "PREPARED_MOCK",
-                },
-                warning="aucun SMS réel envoyé — Phase 0 MOCK; confirmation/provider requis",
-            )
-        if operation == "initiate_call":
-            return ConnectorResult(
-                connector_id="telecom",
-                provider_id=self.provider_id,
-                provider_role=self.role,
-                mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.PARTIAL,
-                verified=False,
-                operation=operation,
-                data={
-                    "call_id": "call_mock_001",
-                    "to": params.get("to"),
-                    "status": "PREPARED_MOCK",
-                },
-                warning="aucun appel réel initié — Phase 0 MOCK",
-            )
-        if operation == "push_notification":
-            return ConnectorResult(
-                connector_id="telecom",
-                provider_id=self.provider_id,
-                provider_role=self.role,
-                mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.PARTIAL,
-                verified=False,
-                operation=operation,
-                data={
-                    "notification_id": "notif_mock_001",
-                    "device_id": params.get("device_id"),
-                    "status": "PREPARED_MOCK",
-                },
-                warning="aucune notification réelle envoyée — Phase 0 MOCK",
+                error_code="UNSUPPORTED_OPERATION",
             )
         return ConnectorResult(
             connector_id="telecom",
             provider_id=self.provider_id,
             provider_role=self.role,
             mode=IntegrationMode.MOCK,
-            status=ConnectorStatus.FAILED,
+            status=ConnectorStatus.UNAVAILABLE,
             verified=False,
             operation=operation,
-            error_code="UNSUPPORTED_OPERATION",
+            data={"status": "NOT_EXECUTED"},
+            error_code="TELECOM_PROVIDER_NOT_CONFIGURED",
+            warning="Aucun SMS, appel ou push n'a été initié.",
         )
 
 
@@ -95,7 +62,7 @@ class TelecomConnector(ResilientConnector):
 
     @property
     def description(self) -> str:
-        return "SMS, appels et notifications push (MOCK)"
+        return "SMS, appels et notifications push — indisponibles sans opérateur connecté"
 
     def get_providers(self) -> list[Provider]:
         return [TelecomMockProvider()]

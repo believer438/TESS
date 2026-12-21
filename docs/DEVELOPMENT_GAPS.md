@@ -115,6 +115,9 @@ Le connecteur e-commerce adopte aussi un refus fermé : sans URL B-Market
 configurée, il ne retourne aucun produit, prix, panier ou commande synthétique,
 et `ProductSearchAgent` rapporte `UNAVAILABLE`. Le contrat HTTP B-Market existe,
 mais sa configuration et sa réponse réelle restent à vérifier.
+Les providers hôpital, université, messagerie et télécom ne déclarent plus
+de contacts, horaires, conversations, appels ou messages fictifs comme succès;
+ils rapportent `UNAVAILABLE` sans intégration vérifiée.
 La vérification finale d'un résultat reste une responsabilité du Core. La
 couverture agent/tool est visible dans le résumé du bootstrap.
 
