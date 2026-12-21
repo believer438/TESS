@@ -68,6 +68,13 @@ depuis l'environnement de déploiement restent à vérifier. Le login B-ID côt�
 client, la révocation/fin de session B-ID et le mapping des `sub` B-ID vers les
 identifiants locaux UUID des fonctionnalités d'identité TESS restent à intégrer.
 
+Le WebSocket `/ws/chat` distingue désormais trois cas : un token validé reprend
+les permissions validées par l'identité, une connexion anonyme sans
+authentification obligatoire reçoit un profil `guest` sans permission métier,
+et les permissions Phase 0 ne sont accordées que si `auth_dev_bypass` est
+explicitement activé. Cela ne remplace pas la vérification réelle de B-ID ni
+la validation du contrat de scopes en déploiement.
+
 Ne pas désactiver la vérification OIDC, PKCE ou les contrôles de permissions pour faire
 passer un test local.
 

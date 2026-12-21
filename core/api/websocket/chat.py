@@ -56,10 +56,14 @@ async def _resolve_ws_user(websocket: WebSocket, session_id: str, user_id: str) 
     if settings.auth_required:
         return None
 
+    # An optional-auth deployment still treats anonymous WebSocket clients as
+    # guests. Phase 0 permissions are reserved for the explicit development
+    # bypass and must never be granted merely because authentication is off.
     return UserContext(
-        user_id=user_id,
+        user_id=f"guest_{session_id}",
         session_id=session_id,
-        permissions=phase0_stub_permissions(),
+        roles=["guest"],
+        permissions=[],
     )
 
 
