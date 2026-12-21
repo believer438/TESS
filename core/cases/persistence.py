@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from core.database.connection import DatabaseManager
 
@@ -41,33 +42,60 @@ class PostgresCaseStore:
             payload = result.scalar_one_or_none()
         return CaseRecord.model_validate(payload) if payload else None
 
-    async def save(self, case: Any) -> None:
+    async def save(self, case: Any) -> Any:
         payload = case.model_dump(mode="json")
-        async with self._db.session() as session:
-            await session.execute(
-                text(
-                    """INSERT INTO core.case_records
-                    (case_id, user_id, session_id, status, payload, created_at, updated_at)
-                    VALUES (:case_id, :user_id, :session_id, :status,
-                            CAST(:payload AS jsonb), CAST(:created_at AS timestamptz),
-                            CAST(:updated_at AS timestamptz))
-                    ON CONFLICT (case_id) DO UPDATE SET
-                      user_id = EXCLUDED.user_id,
-                      session_id = EXCLUDED.session_id,
-                      status = EXCLUDED.status,
-                      payload = EXCLUDED.payload,
-                      updated_at = EXCLUDED.updated_at"""
-                ),
+        try:
+            async with self._db.session() as session:
+                await session.execute(
+                    text(
+                        """INSERT INTO core.case_records
+                        (case_id, user_id, session_id, status, payload, created_at, updated_at)
+                        VALUES (:case_id, :user_id, :session_id, :status,
+                                CAST(:payload AS jsonb), CAST(:created_at AS timestamptz),
+                                CAST(:updated_at AS timestamptz))
+                        ON CONFLICT (case_id) DO UPDATE SET
+                          user_id = EXCLUDED.user_id,
+                          session_id = EXCLUDED.session_id,
+                          status = EXCLUDED.status,
+                          payload = EXCLUDED.payload,
+                          updated_at = EXCLUDED.updated_at"""
+                    ),
+                    {
+                        "case_id": case.case_id,
+                        "user_id": case.user_id,
+                        "session_id": case.session_id,
+                        "status": case.status.value,
+                        "payload": json.dumps(payload, ensure_ascii=False),
+                        "created_at": case.created_at,
+                        "updated_at": case.updated_at,
+                    },
+                )
+        except IntegrityError as exc:
+            original = getattr(exc, "orig", None)
+            diagnostic = getattr(original, "diag", None)
+            constraint_name = (
+                getattr(original, "constraint_name", None)
+                or getattr(diagnostic, "constraint_name", None)
+            )
+            if constraint_name != "case_records_dedupe_unique_idx" or not case.dedupe_key:
+                raise
+            # The transaction has rolled back before this lookup. A concurrent
+            # creator won the unique-key race; return its durable record so a
+            # retry cannot invent a second case identity.
+            existing = await self.find_by_dedupe(
+                case.user_id,
+                case.dedupe_key,
+                None,
                 {
-                    "case_id": case.case_id,
-                    "user_id": case.user_id,
-                    "session_id": case.session_id,
-                    "status": case.status.value,
-                    "payload": json.dumps(payload, ensure_ascii=False),
-                    "created_at": case.created_at,
-                    "updated_at": case.updated_at,
+                    "DRAFT", "NEEDS_INFORMATION", "AWAITING_CONFIRMATION",
+                    "ASSIGNED", "ESCALATED", "REOPENED", "RUNNING",
+                    "UNAVAILABLE", "FAILED",
                 },
             )
+            if existing is None:
+                raise
+            return existing
+        return case
 
     async def get(self, case_id: str, user_id: str):
         from core.cases.service import CaseRecord

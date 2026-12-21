@@ -99,8 +99,12 @@ clé. La migration doit encore être appliquée dans chaque environnement de
 base PostgreSQL avant d'activer cette voie; le stockage JSON local conserve
 l'idempotence au redémarrage mais ne coordonne pas plusieurs processus.
 `case.create` réutilise aussi une clé de tâche pour les retries séquentiels,
-mais le stockage ne possède pas de contrainte unique sur `dedupe_key` : les
-retries concurrents ne sont pas garantis sans doublon.
+et la migration 022 ajoute une contrainte unique partielle par utilisateur
+pour les dossiers actifs. Si deux processus tentent la même création, le
+perdant relit et retourne le dossier déjà persisté. Avant d'appliquer cette
+migration sur une base existante, vérifier qu'elle ne contient pas déjà des
+clés actives dupliquées : la migration s'arrête explicitement dans ce cas,
+sans fusionner ni supprimer de dossier.
 
 `MarketAgent` a `search_product` lié à `ecommerce.search_products` et
 `BankAgent` expose `get_balance` et `payment_status`; la vérification finale

@@ -142,7 +142,9 @@ class CaseService:
             now = datetime.now(UTC)
             case.updated_at = now
             if self.store is not None:
-                await self.store.save(case)
+                persisted = await self.store.save(case)
+                if isinstance(persisted, CaseRecord):
+                    case = persisted
             else:
                 self._records[case.case_id] = case.model_dump(mode="json")
                 await self._persist()

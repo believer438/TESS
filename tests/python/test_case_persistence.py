@@ -1,12 +1,14 @@
 """Regression checks for durable case lifecycle queries."""
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from core.cases.persistence import PostgresCaseStore
-from core.cases.service import CaseRecord, CaseStatus
+from core.cases.service import CaseRecord, CaseService, CaseStatus
 
 
 class _Result:
@@ -62,3 +64,89 @@ async def test_postgres_pending_query_restores_reopened_case() -> None:
     assert restored.status is CaseStatus.REOPENED
     assert session.params is not None
     assert session.params["reopened"] == CaseStatus.REOPENED.value
+
+
+@pytest.mark.asyncio
+async def test_postgres_case_store_returns_winning_case_after_dedupe_race() -> None:
+    now = datetime.now(UTC)
+    winning_case = CaseRecord(
+        case_id="case_winner",
+        user_id="user_1",
+        session_id="session_1",
+        dedupe_key="task:case.create",
+        status=CaseStatus.NEEDS_INFORMATION,
+        created_at=now,
+        updated_at=now,
+    )
+
+    class _CollisionSession(_Session):
+        async def execute(self, query: Any, params: dict[str, Any]) -> _Result:
+            if "INSERT INTO core.case_records" in str(query):
+                original = SimpleNamespace(
+                    constraint_name="case_records_dedupe_unique_idx"
+                )
+                raise IntegrityError(str(query), params, original)
+            self.params = params
+            return _Result(winning_case.model_dump(mode="json"))
+
+    session = _CollisionSession(winning_case.model_dump(mode="json"))
+    store = PostgresCaseStore(_Database(session))  # type: ignore[arg-type]
+    incoming_case = CaseRecord(
+        case_id="case_loser",
+        user_id="user_1",
+        session_id="session_1",
+        dedupe_key="task:case.create",
+        status=CaseStatus.NEEDS_INFORMATION,
+        created_at=now,
+        updated_at=now,
+    )
+
+    persisted = await store.save(incoming_case)
+
+    assert persisted.case_id == winning_case.case_id
+    assert session.params == {
+        "user_id": "user_1",
+        "dedupe_key": "task:case.create",
+        "status_0": "ASSIGNED",
+        "status_1": "AWAITING_CONFIRMATION",
+        "status_2": "DRAFT",
+        "status_3": "ESCALATED",
+        "status_4": "FAILED",
+        "status_5": "NEEDS_INFORMATION",
+        "status_6": "REOPENED",
+        "status_7": "RUNNING",
+        "status_8": "UNAVAILABLE",
+    }
+
+
+@pytest.mark.asyncio
+async def test_case_service_returns_persisted_record_from_dedupe_race(tmp_path) -> None:
+    now = datetime.now(UTC)
+    winning_case = CaseRecord(
+        case_id="case_winner",
+        user_id="user_1",
+        session_id="session_1",
+        dedupe_key="task:case.create",
+        status=CaseStatus.NEEDS_INFORMATION,
+        created_at=now,
+        updated_at=now,
+    )
+
+    class _Store:
+        async def save(self, _case: CaseRecord) -> CaseRecord:
+            return winning_case
+
+    service = CaseService(path=tmp_path / "cases.json", store=_Store())
+    incoming_case = CaseRecord(
+        case_id="case_loser",
+        user_id="user_1",
+        session_id="session_1",
+        dedupe_key="task:case.create",
+        status=CaseStatus.NEEDS_INFORMATION,
+        created_at=now,
+        updated_at=now,
+    )
+
+    persisted = await service.upsert(incoming_case)
+
+    assert persisted.case_id == winning_case.case_id
