@@ -78,6 +78,20 @@ async def test_bid_access_token_is_introspected_and_maps_only_returned_scopes() 
 
 
 @pytest.mark.asyncio
+async def test_bid_opaque_token_uses_introspection_when_tess_database_is_available() -> None:
+    validator = _introspector(_payload())
+    try:
+        identity = IdentityService(db_available=True, oidc_introspector=validator)
+        user = await identity.validate_token("opaque-bid-access-token")
+    finally:
+        await validator._client.aclose()
+
+    assert user is not None
+    assert user.user_id == "user-123"
+    assert user.permissions == ["openid", "profile", "city.report:create"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "changes",
     [

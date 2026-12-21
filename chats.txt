@@ -766,3 +766,10 @@ leurs connecteurs le prouvent réellement.
 - Validations : tests/python/test_canonical_agents.py (11 passed), python tools/tess_ready_check.py, npm run typecheck, npm run validate et git diff --check.
 - package.json ne définit pas de script build. C: indique environ 0,38 Go libres; aucun fichier temporaire supprimé.
 - La clé et le modèle réel restent à configurer; pas d'appel fournisseur réel effectué.
+
+### 2026-12-20 — Codex — validation B-ID avec PostgreSQL activé
+
+- Ajout d'un test de frontière qui valide qu'un access token opaque B-ID est toujours introspecté lorsque le backend PostgreSQL TESS est déclaré disponible, au lieu d'être rejeté comme un JWT TESS invalide.
+- Le test utilise un transport HTTPX contrôlé; aucun token ou secret réel n'est utilisé.
+- Validations : tests/python/test_bid_oidc.py (16 passed), python tools/tess_ready_check.py et git diff --check.
+- L'introspection réelle, le mapping du subject B-ID vers les UUID métier TESS et la révocation par le fournisseur restent à confirmer/configurer.
