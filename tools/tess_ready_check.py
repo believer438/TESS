@@ -39,6 +39,22 @@ REQUIRED_IMPORTS = [
 ]
 
 
+def check_llm_configuration() -> tuple[str, str]:
+    """Report configuration without making a provider call or exposing secrets."""
+    from core.intelligence.config import AIProviderName, get_ai_settings
+
+    settings = get_ai_settings()
+    provider = settings.effective_provider()
+    if provider == AIProviderName.HEURISTIC:
+        return "DEGRADED", "mode heuristique sélectionné; aucun modèle LLM configuré"
+    if not settings.has_llm_credentials():
+        return "UNAVAILABLE", f"provider {provider.value} sélectionné, identifiants absents"
+    return (
+        "CONFIGURED_NOT_PROBED",
+        f"provider {provider.value} configuré; connectivité à vérifier avec tools/check_llm.py --call",
+    )
+
+
 def check_structure() -> list[str]:
     errors: list[str] = []
     for rel in REQUIRED_PATHS:
@@ -115,11 +131,19 @@ async def main() -> int:
         print(f"  - {e}")
     all_errors.extend(bootstrap_errors)
 
+    llm_status, llm_detail = check_llm_configuration()
+    print(f"[{llm_status}] Modèle LLM — {llm_detail}")
+
     print("=" * 40)
     if all_errors:
         print(f"ÉCHEC — {len(all_errors)} problème(s)")
         return 1
-    print("PRÊT — TESS factory ready")
+    if llm_status == "UNAVAILABLE":
+        print("SOCLE PRÊT — exécution cognitive indisponible tant que le modèle n'est pas configuré")
+    elif llm_status == "DEGRADED":
+        print("SOCLE PRÊT — mode heuristique, sans modèle LLM")
+    else:
+        print("SOCLE PRÊT — modèle configuré, appel réel non vérifié")
     return 0
 
 

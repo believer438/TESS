@@ -25,6 +25,12 @@ Le runtime ne doit pas essayer automatiquement un second fournisseur ou modèle 
 le premier échoue. Un échec reste observable et peut produire une réponse hors ligne
 limitée; il ne doit pas être présenté comme une action réalisée par l'agent.
 
+`tools/tess_ready_check.py` vérifie le socle séparément du modèle : il signale
+`UNAVAILABLE` quand le provider choisi n'a pas ses identifiants, et
+`CONFIGURED_NOT_PROBED` quand les paramètres existent mais qu'aucun appel réel
+n'a encore été vérifié. Le test réseau/facturé reste explicite via
+`tools/check_llm.py --call`.
+
 Le bootstrap partage maintenant une seule instance du provider configuré entre le
 classifieur, le planificateur et le dialogue final. Le choix du provider/modèle et sa
 clé restent à configurer dans l'environnement privé avant le test de fumée réel.
