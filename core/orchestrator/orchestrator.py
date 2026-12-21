@@ -627,6 +627,16 @@ class TessOrchestrator:
             context=merged_context,
         )
 
+        if (
+            intent_result.suggested_workflow
+            and self.workflow_engine.get_workflow(intent_result.suggested_workflow) is None
+        ):
+            # Seul un workflow déclaré dans le registre peut remplacer le
+            # plan cognitif. Rejeter la suggestion inconnue avant le contrôle
+            # d'indisponibilité évite qu'elle ne fasse passer une mission vide.
+            intent_result = intent_result.model_copy(update={"suggested_workflow": None})
+            intent.entities["suggested_workflow"] = None
+
         # Le planificateur de secours ne fabrique plus de scénario métier.
         # Sans plan cognitif validé, arrêter ici est préférable à l’exécution
         # d’une étape devinée depuis le type de mission ou le texte brut.
@@ -666,14 +676,6 @@ class TessOrchestrator:
         await self.mission_system.update_status(mission.mission_id, MissionStatus.RUNNING)
 
         workflow_execution: WorkflowExecution | None = None
-        if intent_result.suggested_workflow:
-            if self.workflow_engine.get_workflow(intent_result.suggested_workflow) is None:
-                # The LLM may only select workflows registered by TESS. An
-                # unknown identifier is rejected; it must never be executed as
-                # an implicit scenario or passed to a dynamic function.
-                intent_result = intent_result.model_copy(update={"suggested_workflow": None})
-                intent.entities["suggested_workflow"] = None
-
         if intent_result.suggested_workflow:
             workflow_execution = await self._execute_workflow(
                 intent_result,

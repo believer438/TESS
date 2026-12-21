@@ -517,6 +517,44 @@ class TestOrchestrator:
         assert fire_events == []
 
     @pytest.mark.asyncio
+    async def test_unknown_workflow_cannot_bypass_unavailable_plan(
+        self, registry: AgentRegistry, trace: TraceContext
+    ) -> None:
+        orchestrator = create_tess_core(registry, bootstrap_integrations=False)
+
+        async def classify_unknown_workflow(text: str, **kwargs) -> IntentResult:
+            return IntentResult(
+                intent_id="intent-unknown-workflow",
+                raw_text=text,
+                intent_type="report_emergency",
+                classified_domain="emergency",
+                confidence=0.95,
+                risk_level=RiskLevel.HIGH,
+                severity=IntentSeverity.ELEVATED,
+                required_agents=["emergency-agent"],
+                suggested_workflow="not-registered",
+                action_requested=True,
+            )
+
+        orchestrator._classify_intent = classify_unknown_workflow
+        result = await orchestrator.process_message(
+            ProcessMessageInput(
+                text="Déclenche une action d'urgence",
+                session_id="sess_unknown_workflow",
+                user_id="user_1",
+                trace=trace,
+                context={"roles": ["emergency_operator"]},
+            )
+        )
+
+        assert result.report["status"] == "UNAVAILABLE"
+        assert result.report["tasks_executed"] == 0
+        mission = orchestrator.mission_system.get(result.mission_id)
+        assert mission is not None
+        assert mission.status == MissionStatus.FAILED
+        assert mission.tasks == []
+
+    @pytest.mark.asyncio
     async def test_policy_blocks_bypass(self, registry: AgentRegistry, trace: TraceContext) -> None:
         orchestrator = create_tess_core(registry)
         result = await orchestrator.process_message(
