@@ -1,4 +1,4 @@
-"""Connecteur bancaire — MOCK Phase 0, structure prête pour SANDBOX."""
+"""Connecteur bancaire — opérations indisponibles sans provider réel."""
 
 from __future__ import annotations
 
@@ -13,30 +13,16 @@ from connectors.base import (
     ResilientConnector,
 )
 
-_MOCK_SCENARIOS: dict[str, dict[str, Any]] = {
-    "read_balance": {
-        "account_id": "acct_mock_001",
-        "amount_minor": 12345,
-        "currency": "USD",
-        "external_status": "SUCCESS",
-    },
-    "read_transactions": {
-        "transactions": [
-            {"id": "txn_001", "amount_minor": -500, "label": "Retrait MOCK"},
-            {"id": "txn_002", "amount_minor": 15000, "label": "Dépôt MOCK"},
-        ],
-        "external_status": "SUCCESS",
-    },
-    "payment_status": {
-        "payment_reference": "pay_mock_001",
-        "status": "WAITING_APPROVAL",
-        "external_status": "WAITING_APPROVAL",
-    },
+_SUPPORTED_OPERATIONS = {
+    "read_balance",
+    "read_transactions",
+    "payment_status",
+    "create_payment_request",
 }
 
 
 class MockBankingProvider(Provider):
-    """Fournisseur MOCK — scénarios déterministes (mocks/banking/scenarios.json)."""
+    """Provider de développement qui ne simule aucune donnée financière."""
 
     @property
     def provider_id(self) -> str:
@@ -47,8 +33,7 @@ class MockBankingProvider(Provider):
         return ProviderRole.PRIMARY
 
     def execute(self, operation: str, params: dict[str, Any]) -> ConnectorResult:
-        scenario = _MOCK_SCENARIOS.get(operation)
-        if scenario is None:
+        if operation not in _SUPPORTED_OPERATIONS:
             return ConnectorResult(
                 connector_id="banking",
                 provider_id=self.provider_id,
@@ -64,11 +49,12 @@ class MockBankingProvider(Provider):
             provider_id=self.provider_id,
             provider_role=self.role,
             mode=IntegrationMode.MOCK,
-            status=ConnectorStatus.SUCCESS,
-            verified=True,
+            status=ConnectorStatus.UNAVAILABLE,
+            verified=False,
             operation=operation,
-            data=dict(scenario),
-            warning="synthetic fixture; no bank action has been executed",
+            data={"status": "NOT_EXECUTED"},
+            error_code="BANKING_PROVIDER_NOT_CONFIGURED",
+            warning="Aucun provider bancaire réel ou sandbox n'est configuré.",
         )
 
 
@@ -102,7 +88,7 @@ class SandboxBankingProvider(Provider):
 
 
 class BankingConnector(ResilientConnector):
-    """Banque : MOCK (primary) → SANDBOX (secondary, structure prête)."""
+    """Banque : refus fermé en MOCK, SANDBOX désactivé jusqu'à configuration."""
 
     @property
     def connector_id(self) -> str:

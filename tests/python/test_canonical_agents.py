@@ -7,6 +7,7 @@ from agents.canonical import CANONICAL_AGENTS
 from agents.base.agent import AgentDefinition, AgentHandleInput
 from agents.canonical.agents import CanonicalAgent
 from core.types.common import ToolDefinition
+from core.integrations.connect import get_connect_service
 from core.intelligence.capabilities import build_capability_catalog, compact_capability_catalog
 from core.intelligence.agents.dialogue import DialogueLLMAgent
 from core.intelligence.providers.heuristic import HeuristicLLMProvider
@@ -86,15 +87,36 @@ def test_bootstrap_shares_one_configured_llm_instance_across_runtime(monkeypatch
     asyncio.run(build_and_check())
 
 
-def test_canonical_agent_never_claims_external_success():
-    result = asyncio.run(
-        CANONICAL_AGENTS[3].handle(
-            AgentHandleInput(
-                intent="Quel est mon solde ?", context={}, mission_id="m-test"
+def test_bank_agent_never_claims_mock_balance_as_verified():
+    async def run():
+        platform = await bootstrap_platform(connect_db=False)
+        connect = get_connect_service()
+        connect.connect("bank-user-test", "banking", auth_token_ref="test-token-ref")
+        bank = platform.agent_registry.get("bank-agent")
+        assert bank is not None
+        bank.bind_tool_registry(platform.tool_registry)
+        try:
+            return await bank.handle(
+                AgentHandleInput(
+                    intent="Quel est mon solde ?",
+                    mission_id="m-test",
+                    context={
+                        "capability": "get_balance",
+                        "tool_arguments": {},
+                        "user_id": "bank-user-test",
+                        "user_permissions": ["banking:read"],
+                    },
+                )
             )
-        )
-    )
+        finally:
+            await platform.followups.close()
+
+    result = asyncio.run(run())
+
     assert result.output["executed"] is False
+    assert result.output.get("provider_state") == "UNAVAILABLE", result.output
+    assert result.output["result"]["status"] == "UNAVAILABLE"
+    assert "amount_minor" not in result.output["result"]["data"]
     assert result.status == "REJECTED"
 
 

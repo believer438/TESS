@@ -25,11 +25,16 @@ def test_maps_connector_fallback_chain():
     assert result.provider_id == "tess_local_map"
 
 
-def test_banking_mock_balance():
+def test_banking_mock_never_returns_synthetic_financial_data():
     registry = get_connector_registry()
-    result = registry.execute("banking", "read_balance", {})
-    assert result.verified is True
-    assert result.data["amount_minor"] == 12345
+    for operation in (
+        "read_balance", "read_transactions", "payment_status", "create_payment_request"
+    ):
+        result = registry.execute("banking", operation, {})
+        assert result.status.value == "UNAVAILABLE"
+        assert result.verified is False
+        assert result.data == {"status": "NOT_EXECUTED"}
+        assert result.error_code == "BANKING_PROVIDER_NOT_CONFIGURED"
 
 
 def test_connect_service_user_services():
@@ -99,7 +104,9 @@ def test_tool_execute_get_balance_alias():
         connect_service=connect,
         permissions=["banking:read"],
     )
-    assert result["verified"] is True
+    assert result["status"] == "UNAVAILABLE"
+    assert result["verified"] is False
+    assert result["mode"] == "MOCK"
     assert result["operation"] == "read_balance"
 
 

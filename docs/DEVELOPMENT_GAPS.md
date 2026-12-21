@@ -107,9 +107,12 @@ clés actives dupliquées : la migration s'arrête explicitement dans ce cas,
 sans fusionner ni supprimer de dossier.
 
 `MarketAgent` a `search_product` lié à `ecommerce.search_products` et
-`BankAgent` expose `get_balance` et `payment_status`; la vérification finale
-d'un résultat reste une responsabilité du Core. La couverture agent/tool est
-visible dans le résumé du bootstrap.
+`BankAgent` expose `get_balance` et `payment_status`. Le provider bancaire MOCK
+renvoie maintenant `UNAVAILABLE` pour les opérations financières et ne publie
+plus de solde, transaction ou paiement synthétique comme vérifié. La connexion
+à un provider bancaire réel autorisé reste à configurer avant tout usage métier.
+La vérification finale d'un résultat reste une responsabilité du Core. La
+couverture agent/tool est visible dans le résumé du bootstrap.
 
 ## Contrats et validation
 
