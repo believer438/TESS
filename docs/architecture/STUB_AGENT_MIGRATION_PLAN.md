@@ -62,7 +62,7 @@ Le chiffre de 45 du document était donc une estimation architecturale. Le code 
 - Urgence : `fire-agent`, `emergency-agent`, `communication-agent`, `crisis-communication-agent`, `medical-agent`, `location-agent` ; plusieurs réponses utilisent encore des fixtures locales.
 - Surveillance : health, mission, security, system et watchdog ; la disponibilité réelle des bases/providers doit encore remplacer les indicateurs mock.
 - Orchestration : `TessOrchestrator`, `PlanningAgent`, `WorkflowEngine`, `ActionGate`, `PolicyEngine`, `SupervisorAgent`.
-- Commerce : `product-search-agent` est le premier agent métier migré ; son connecteur est encore en mode `MOCK` tant qu'aucun provider réel n'est configuré.
+- Commerce : `product-search-agent` est le premier agent métier migré. Sans URL B-Market configurée, le connecteur ne fournit aucun produit synthétique et l'agent rapporte `UNAVAILABLE`. L'adaptateur HTTP existe, mais la connexion B-Market réelle reste à configurer et à vérifier.
 - Ville : `local-knowledge-agent` et `mapping-agent` sont désormais des agents lecture seule branchés sur `CityKnowledgeService` et le graphe local Goma. Ils exposent la provenance, la confiance et le mode `PHASE0_SEED` ; aucune donnée externe n'est inventée.
 
 ## Services stub-like à traiter en parallèle

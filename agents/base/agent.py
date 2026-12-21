@@ -11,7 +11,9 @@ from core.events.bus import AsyncEventBus
 RiskLevel = Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
 AgentStatus = Literal["PLANNED", "ENABLED", "DISABLED", "MAINTENANCE"]
 
-HandleStatus = Literal["ACCEPTED", "REJECTED", "DELEGATED", "COMPLETED", "WAITING_USER"]
+HandleStatus = Literal[
+    "ACCEPTED", "REJECTED", "DELEGATED", "COMPLETED", "WAITING_USER", "UNAVAILABLE"
+]
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,7 @@
 """Tests smoke de la couche Python TESS — connecteurs et intégrations."""
 
 from connectors.registry import get_connector_registry
+from connectors.ecommerce.connector import EcommerceConnector, EcommerceMockProvider
 from core.integrations.connect import ServiceConnectionStatus, get_connect_service
 from core.knowledge.local_graph import get_local_graph
 from core.registry.platform import bootstrap_platform
@@ -35,6 +36,30 @@ def test_banking_mock_never_returns_synthetic_financial_data():
         assert result.verified is False
         assert result.data == {"status": "NOT_EXECUTED"}
         assert result.error_code == "BANKING_PROVIDER_NOT_CONFIGURED"
+
+
+def test_ecommerce_mock_never_returns_synthetic_catalog_or_order_data(monkeypatch):
+    monkeypatch.delenv("TESS_CONNECTOR_ECOMMERCE_API_URL", raising=False)
+    provider = EcommerceMockProvider()
+    connector = EcommerceConnector()
+
+    assert connector.mode.value == "MOCK"
+    assert provider.available is True
+    for operation in connector.supported_operations():
+        result = provider.execute(operation, {})
+        assert result.status.value == "UNAVAILABLE"
+        assert result.verified is False
+        assert result.data == {"status": "NOT_EXECUTED"}
+        assert result.error_code == "BMARKET_PROVIDER_NOT_CONFIGURED"
+
+
+def test_ecommerce_real_provider_configuration_is_not_masked_by_mock(monkeypatch):
+    monkeypatch.setenv("TESS_CONNECTOR_ECOMMERCE_API_URL", "https://bmarket.example")
+    connector = EcommerceConnector()
+    mock = EcommerceMockProvider()
+
+    assert connector.mode.value == "PRODUCTION"
+    assert mock.available is False
 
 
 def test_connect_service_user_services():

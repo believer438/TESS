@@ -111,6 +111,10 @@ sans fusionner ni supprimer de dossier.
 renvoie maintenant `UNAVAILABLE` pour les opérations financières et ne publie
 plus de solde, transaction ou paiement synthétique comme vérifié. La connexion
 à un provider bancaire réel autorisé reste à configurer avant tout usage métier.
+Le connecteur e-commerce adopte aussi un refus fermé : sans URL B-Market
+configurée, il ne retourne aucun produit, prix, panier ou commande synthétique,
+et `ProductSearchAgent` rapporte `UNAVAILABLE`. Le contrat HTTP B-Market existe,
+mais sa configuration et sa réponse réelle restent à vérifier.
 La vérification finale d'un résultat reste une responsabilité du Core. La
 couverture agent/tool est visible dans le résumé du bootstrap.
 

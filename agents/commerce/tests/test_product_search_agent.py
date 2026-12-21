@@ -6,7 +6,9 @@ from core.integrations.connect import get_connect_service
 from core.registry.platform import bootstrap_platform
 
 
-def test_product_search_agent_executes_read_tool_with_explicit_permission():
+def test_product_search_agent_reports_missing_catalog_without_fake_results(monkeypatch):
+    monkeypatch.delenv("TESS_CONNECTOR_ECOMMERCE_API_URL", raising=False)
+
     async def run():
         registry = bootstrap_platform().tool_registry
         get_connect_service().connect("user-commerce-test", "ecommerce", auth_token_ref="test-ref")
@@ -23,9 +25,11 @@ def test_product_search_agent_executes_read_tool_with_explicit_permission():
                 mission_id="mission-commerce-test",
             )
         )
-        assert result.status == "COMPLETED"
+        assert result.status == "UNAVAILABLE"
         assert result.output["mode"] == "MOCK"
-        assert result.output["results"]
+        assert result.output["results"] == []
+        assert result.output["verified"] is False
+        assert result.output["status"] == "UNAVAILABLE"
 
     asyncio.run(run())
 

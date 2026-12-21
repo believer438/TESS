@@ -1,12 +1,12 @@
-"""Connecteur e-commerce — B-Market réel optionnel, mock explicite en fallback."""
+"""Connecteur e-commerce — B-Market optionnel, sans catalogue mock présenté comme réel."""
 
 from __future__ import annotations
 
-from typing import Any
 import json
 import os
-from urllib.request import Request, urlopen
+from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from connectors.base import (
     ConnectorResult,
@@ -17,10 +17,13 @@ from connectors.base import (
     ResilientConnector,
 )
 
-_MOCK_PRODUCTS = [
-    {"product_id": "prod_mock_001", "name": "Chaussures synthétiques", "price_minor": 499, "currency": "USD"},
-    {"product_id": "prod_mock_002", "name": "Sac Goma artisanal", "price_minor": 2500, "currency": "USD"},
-]
+_SUPPORTED_OPERATIONS = {
+    "search_products", "analyze_query", "get_recommendations", "get_product",
+    "get_product_offers", "get_buy_box", "list_categories", "list_brands",
+    "get_cart", "preview_price", "validate_coupon", "get_product_rating",
+    "get_product_reviews", "manual_payment_options", "get_manual_payment",
+    "add_to_cart", "prepare_order",
+}
 
 
 class EcommerceMockProvider(Provider):
@@ -30,99 +33,37 @@ class EcommerceMockProvider(Provider):
 
     @property
     def role(self) -> ProviderRole:
-        return ProviderRole.PRIMARY
+        return ProviderRole.FALLBACK
+
+    @property
+    def available(self) -> bool:
+        # Preserve the real provider's failure reason when it is configured;
+        # mock data must never hide an API timeout or rejection.
+        return not bool(os.getenv("TESS_CONNECTOR_ECOMMERCE_API_URL"))
 
     def execute(self, operation: str, params: dict[str, Any]) -> ConnectorResult:
-        if operation == "search_products":
-            query = (params.get("query") or "").lower()
-            products = [
-                p for p in _MOCK_PRODUCTS
-                if not query or query in p["name"].lower()
-            ] or _MOCK_PRODUCTS
+        if operation not in _SUPPORTED_OPERATIONS:
             return ConnectorResult(
                 connector_id="ecommerce",
                 provider_id=self.provider_id,
                 provider_role=self.role,
                 mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.SUCCESS,
-                verified=True,
+                status=ConnectorStatus.FAILED,
+                verified=False,
                 operation=operation,
-                data={"products": products},
-                warning="synthetic fixture; no order or payment has been executed",
-            )
-        if operation == "get_product":
-            return self._read_result(operation, {"product": _MOCK_PRODUCTS[0]})
-        if operation == "get_product_offers":
-            return self._read_result(operation, {"offers": [{"offer_id": "offer_mock_001", "product_id": params.get("product_id"), "price": 499, "currency": "USD", "status": "ACTIVE"}]})
-        if operation == "get_buy_box":
-            return self._read_result(operation, {"offer": {"offer_id": "offer_mock_001", "price": 499, "currency": "USD", "available": True}})
-        if operation == "list_categories":
-            return self._read_result(operation, {"categories": [{"id": "cat_mock_001", "name": "Mode"}, {"id": "cat_mock_002", "name": "Électronique"}]})
-        if operation == "list_brands":
-            return self._read_result(operation, {"brands": [{"id": "brand_mock_001", "name": "B-Market"}]})
-        if operation == "get_cart":
-            return self._read_result(operation, {"cart": {"items": [], "subtotal": 0, "currency": "USD"}})
-        if operation == "preview_price":
-            quantity = max(1, int(params.get("quantity", 1)))
-            return self._read_result(operation, {"effective_price": 499 * quantity, "subtotal": 499 * quantity, "currency": params.get("currency", "USD"), "breakdown": []})
-        if operation == "validate_coupon":
-            return self._read_result(operation, {"valid": False, "reason_code": "MOCK_COUPON_NOT_CONFIGURED"})
-        if operation == "get_product_rating":
-            return self._read_result(operation, {"subject_type": "PRODUCT", "subject_id": params.get("product_id"), "review_count": 0, "average_rating": 0, "bayesian_score": 3.0, "wilson_score": 0, "ranking_score": 0, "confidence_minimum": 10, "distribution": {str(star): 0 for star in range(1, 6)}, "algorithm_version": "rating-v1"})
-        if operation == "get_product_reviews":
-            return self._read_result(operation, {"reviews": []})
-        if operation == "manual_payment_options":
-            return self._read_result(operation, {"options": []})
-        if operation == "get_manual_payment":
-            return self._read_result(operation, {"error": "MANUAL_PAYMENT_NOT_CONFIGURED"})
-        if operation == "add_to_cart":
-            return ConnectorResult(
-                connector_id="ecommerce",
-                provider_id=self.provider_id,
-                provider_role=self.role,
-                mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.SUCCESS,
-                verified=True,
-                operation=operation,
-                data={
-                    "cart_reference": "cart_mock_001",
-                    "product_id": params.get("product_id"),
-                    "purchase_confirmed": False,
-                },
-            )
-        if operation == "prepare_order":
-            return ConnectorResult(
-                connector_id="ecommerce",
-                provider_id=self.provider_id,
-                provider_role=self.role,
-                mode=IntegrationMode.MOCK,
-                status=ConnectorStatus.SUCCESS,
-                verified=True,
-                operation=operation,
-                data={
-                    "order_reference": "order_mock_001",
-                    "status": "WAITING_APPROVAL",
-                    "purchase_confirmed": False,
-                },
+                error_code="UNSUPPORTED_OPERATION",
             )
         return ConnectorResult(
             connector_id="ecommerce",
             provider_id=self.provider_id,
             provider_role=self.role,
             mode=IntegrationMode.MOCK,
-            status=ConnectorStatus.FAILED,
+            status=ConnectorStatus.UNAVAILABLE,
             verified=False,
             operation=operation,
-            error_code="UNSUPPORTED_OPERATION",
-        )
-
-    @staticmethod
-    def _read_result(operation: str, data: dict[str, Any]) -> ConnectorResult:
-        return ConnectorResult(
-            connector_id="ecommerce", provider_id="ecommerce_mock", provider_role=ProviderRole.PRIMARY,
-            mode=IntegrationMode.MOCK, status=ConnectorStatus.SUCCESS, verified=True,
-            operation=operation, data=data,
-            warning="synthetic fixture; no B-Market state was changed",
+            data={"status": "NOT_EXECUTED"},
+            error_code="BMARKET_PROVIDER_NOT_CONFIGURED",
+            warning="Aucune donnée produit ni opération de commande n'a été simulée.",
         )
 
 
@@ -211,11 +152,16 @@ class EcommerceConnector(ResilientConnector):
 
     @property
     def mode(self) -> IntegrationMode:
-        return IntegrationMode.MOCK
+        return (
+            IntegrationMode.PRODUCTION
+            if BMarketProvider().available
+            else IntegrationMode.MOCK
+        )
 
     @property
     def description(self) -> str:
-        return "Commerce en ligne — recherche produits et préparation commande (MOCK)"
+        mode = self.mode.value
+        return f"Commerce B-Market — connecteur en mode {mode}"
 
     def get_providers(self) -> list[Provider]:
         return [BMarketProvider(), EcommerceMockProvider()]

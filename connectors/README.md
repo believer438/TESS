@@ -2,7 +2,7 @@
 
 Adaptateurs vers systèmes externes. Chaque connector declare un mode explicite :
 
-- **MOCK** — réponses locales déterministes (Phase 0)
+- **MOCK** — fixture locale de développement; elle ne prouve pas qu'une donnée métier externe est réelle
 - **SANDBOX** — fournisseur de test
 - **PRODUCTION** — accès réel (interdit Phase 0)
 
@@ -15,7 +15,7 @@ connectors/
 ├── base.py              # Interface Provider + ResilientConnector (primary/secondary/fallback)
 ├── registry.py          # Registre central
 ├── maps/                # TESS Local Map + OpenStreetMap fallback
-├── banking/             # MOCK → structure SANDBOX
+├── banking/             # UNAVAILABLE sans provider bancaire réel/sandbox
 ├── hospital/
 ├── university/
 ├── ecommerce/
@@ -25,6 +25,10 @@ connectors/
 ├── emergency/
 └── government/
 ```
+
+Les providers MOCK de la banque et du commerce ne renvoient plus de soldes,
+prix, produits ou commandes synthétiques avec un statut de succès. Sans
+connexion réelle, les outils renvoient `UNAVAILABLE` et `NOT_EXECUTED`.
 
 ## Services Core associés
 

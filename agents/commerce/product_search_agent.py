@@ -91,24 +91,38 @@ class ProductSearchAgent(BaseAgent):
                 output={"error_type": type(exc).__name__},
             )
 
-        results = raw.get("data", {}).get("products", [])
+        provider_status = str(raw.get("status", "")).upper()
+        provider_mode = str(raw.get("mode", "UNKNOWN")).upper()
+        verified = (
+            provider_status == "SUCCESS"
+            and raw.get("verified") is True
+            and provider_mode in {"PRODUCTION", "SANDBOX"}
+        )
+        data = raw.get("data", {})
+        results = data.get("products", []) if verified and isinstance(data, dict) else []
         output: dict[str, Any] = {
             "query": query,
             "results": results,
             "source": raw.get("provider_id", "unknown"),
-            "verified": bool(raw.get("verified", False)),
-            "mode": raw.get("mode", "UNKNOWN"),
+            "verified": verified,
+            "status": provider_status or "UNAVAILABLE",
+            "mode": provider_mode,
+            "error_code": raw.get("error_code"),
             "warning": raw.get("warning"),
         }
         await self.emit(
-            "agent.commerce.product_search.completed",
+            "agent.commerce.product_search.completed" if verified else "agent.commerce.product_search.unavailable",
             input.correlation_id,
             {"mission_id": input.mission_id, "query": query, "result_count": len(results)},
         )
         return AgentHandleResult(
             agent_id=self.definition.id,
-            status="COMPLETED",
-            message=f"{len(results)} produit(s) trouvé(s).",
+            status="COMPLETED" if verified else "UNAVAILABLE",
+            message=(
+                f"{len(results)} produit(s) trouvé(s)."
+                if verified
+                else "Le catalogue B-Market n'est pas disponible; aucun résultat n'a été simulé."
+            ),
             output=output,
         )
 
