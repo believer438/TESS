@@ -55,6 +55,24 @@ def check_llm_configuration() -> tuple[str, str]:
     )
 
 
+def check_bid_configuration(identity_settings=None) -> tuple[str, str]:
+    """Report B-ID client readiness without contacting the issuer or printing secrets."""
+    from core.config.settings import IdentitySettings
+    from core.identity.oidc import BIDTokenIntrospector
+
+    settings = identity_settings or IdentitySettings()
+    try:
+        introspector = BIDTokenIntrospector.from_settings(settings)
+    except ValueError:
+        return "INVALID", "configuration OIDC partielle; compléter issuer, endpoint, audience et client privé"
+    if introspector is None:
+        return "DISABLED", "client confidentiel absent; validation B-ID désactivée"
+    return (
+        "CONFIGURED_NOT_PROBED",
+        "client confidentiel configuré; introspection réelle à vérifier avec un token de test",
+    )
+
+
 def check_structure() -> list[str]:
     errors: list[str] = []
     for rel in REQUIRED_PATHS:
@@ -133,6 +151,10 @@ async def main() -> int:
 
     llm_status, llm_detail = check_llm_configuration()
     print(f"[{llm_status}] Modèle LLM — {llm_detail}")
+    from core.config import get_settings
+
+    bid_status, bid_detail = check_bid_configuration(get_settings().identity)
+    print(f"[{bid_status}] B-ID — {bid_detail}")
 
     print("=" * 40)
     if all_errors:

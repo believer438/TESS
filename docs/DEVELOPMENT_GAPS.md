@@ -31,6 +31,12 @@ limitée; il ne doit pas être présenté comme une action réalisée par l'agen
 n'a encore été vérifié. Le test réseau/facturé reste explicite via
 `tools/check_llm.py --call`.
 
+Le même contrôle affiche maintenant l'état B-ID sans faire d'appel réseau :
+`DISABLED` sans client confidentiel, `INVALID` pour une configuration partielle,
+ou `CONFIGURED_NOT_PROBED` lorsque les paramètres privés existent. Ce dernier
+état ne prouve ni qu'un access token est accepté ni que des scopes métier sont
+émis par le client B-ID.
+
 Le bootstrap partage maintenant une seule instance du provider configuré entre le
 classifieur, le planificateur et le dialogue final. Le choix du provider/modèle et sa
 clé restent à configurer dans l'environnement privé avant le test de fumée réel.
