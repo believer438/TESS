@@ -69,7 +69,7 @@ async def test_bid_access_token_is_introspected_and_maps_only_returned_scopes() 
     assert user is not None
     assert user.user_id == "user-123"
     assert user.session_id == "session-123"
-    assert user.permissions == ["openid", "profile", "city.report:create"]
+    assert user.permissions == ["city.report:create"]
     assert captured["form"] == {
         "token": ["opaque-bid-access-token"],
         "token_type_hint": ["access_token"],
@@ -88,7 +88,19 @@ async def test_bid_opaque_token_uses_introspection_when_tess_database_is_availab
 
     assert user is not None
     assert user.user_id == "user-123"
-    assert user.permissions == ["openid", "profile", "city.report:create"]
+    assert user.permissions == ["city.report:create"]
+
+
+@pytest.mark.asyncio
+async def test_bid_identity_scopes_never_become_application_permissions() -> None:
+    validator = _introspector(_payload(scope="openid profile email"))
+    try:
+        user = await validator.validate("opaque-bid-access-token")
+    finally:
+        await validator._client.aclose()
+
+    assert user is not None
+    assert user.permissions == []
 
 
 @pytest.mark.asyncio

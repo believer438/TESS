@@ -15,6 +15,8 @@ from core.config.settings import IdentitySettings
 
 logger = logging.getLogger(__name__)
 
+_IDENTITY_ONLY_SCOPES = frozenset({"openid", "profile", "email"})
+
 
 class BIDTokenIntrospector:
     """Valide un access token opaque auprès de B-ID.
@@ -126,6 +128,10 @@ class BIDTokenIntrospector:
             return None
 
         scopes = self._scope_values(payload.get("scope", payload.get("scp")))
+        # Standard OIDC scopes describe identity claims; they are not
+        # application permissions. Only application-specific scopes may flow
+        # into the permission checks used by TESS tools and APIs.
+        permissions = [scope for scope in scopes if scope not in _IDENTITY_ONLY_SCOPES]
         roles = self._scope_values(payload.get("roles")) or ["user"]
         session_id = payload.get("sid") or payload.get("jti")
         if not isinstance(session_id, str) or not session_id.strip():
@@ -141,7 +147,7 @@ class BIDTokenIntrospector:
             locale=str(payload.get("locale") or "fr-FR"),
             timezone=str(payload.get("zoneinfo") or "Africa/Lubumbashi"),
             roles=roles,
-            permissions=scopes,
+            permissions=permissions,
         )
 
     @staticmethod

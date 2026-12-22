@@ -57,9 +57,10 @@ de politique de suppression.
   `TESS_IDENTITY_OIDC_CLIENT_SECRET` dans l'environnement serveur.
 - [ ] Vérifier une introspection réelle avec un access token de test et confirmer
   l'issuer, l'audience, le sujet, l'expiration et les scopes renvoyés par B-ID.
-- [ ] Configurer et vérifier les scopes applicatifs T.E.S.S. dans B-ID. Le document
-  de découverte consulté le 2026-12-20 annonçait `openid`, `profile` et `email`;
-  ces scopes d'identité seuls ne donnent aucun droit métier aux agents.
+- [ ] Configurer et vérifier les scopes applicatifs T.E.S.S. dans B-ID. La
+  découverte publique annonce `openid`, `profile` et `email`; ils sont filtrés
+  des permissions applicatives. Aucun scope métier T.E.S.S. n'est annoncé dans
+  la découverte et il reste à les configurer/tester côté client B-ID.
 - [ ] Créer et activer le client B-ID correspondant, avec les callbacks exacts et le
   type de client adapté au backend ou au frontend.
 - [ ] Vérifier que les permissions transmises aux agents proviennent de claims B-ID
@@ -73,6 +74,12 @@ TESS n'est pas remplacée. Le contrat B-ID réellement émis et son fonctionneme
 depuis l'environnement de déploiement restent à vérifier. Le login B-ID côté
 client, la révocation/fin de session B-ID et le mapping des `sub` B-ID vers les
 identifiants locaux UUID des fonctionnalités d'identité TESS restent à intégrer.
+
+La découverte publique interrogée le 2026-12-21 confirme l'issuer
+`https://b-id-login.onrender.com`, l'introspection `/oauth/introspect`, la
+révocation `/oauth/revoke`, le logout `/oauth/logout`, PKCE S256 et uniquement
+les scopes OIDC `openid profile email`. Cette preuve publique ne vérifie pas
+un access token ni les scopes métiers du client T.E.S.S.
 
 Le WebSocket `/ws/chat` distingue désormais trois cas : un token validé reprend
 les permissions validées par l'identité, une connexion anonyme sans
