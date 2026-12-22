@@ -53,6 +53,74 @@ async def test_catalog_pagination_and_invalid_requests():
     assert (await rag.document_view(tenant_id="u", request={"catalog": True, "offset": -1}))["status"] == "needs_scope"
 
 
+@pytest.mark.asyncio
+async def test_model_can_select_only_the_requested_document_sections_and_excerpt():
+    store = InMemoryVectorStore()
+    store._embedder = HeuristicEmbeddingProvider(32)
+    rag = RAGService(store=store)
+    await rag.ingest_document(
+        tenant_id="tenant-a",
+        document_id="course-book",
+        content=(
+            "# Chapitre 1\n" + "Introduction sans rapport. " * 12
+            + "\n# Chapitre 2\n" + "Détail précis sur les réseaux locaux. " * 14
+            + "\n# Chapitre 3\n" + "Annexe distante. " * 12
+        ),
+        source_type="course",
+        citation="Plan du cours",
+        metadata={"title": "Architecture réseau"},
+        max_chars=320,
+        overlap_chars=16,
+    )
+
+    # Passage 1: le modèle demande le catalogue, qui ne contient aucun texte.
+    catalog = await resolve_internal_requests(
+        knowledge_request={"catalog": True},
+        retrieve_documents=lambda *, request: rag.document_view(
+            tenant_id="tenant-a", request=request
+        ),
+    )
+    catalog_for_model = compact_internal_resolution(catalog)
+    document = catalog_for_model["requests"]["documents"]["catalog"][0]
+    assert document["document_id"] == "course-book"
+    assert "content" not in str(catalog_for_model)
+
+    # Passage 2: après lecture du sommaire, le modèle choisit un seul extrait.
+    sections = await resolve_internal_requests(
+        knowledge_request={"document_id": document["document_id"], "sections": True},
+        retrieve_documents=lambda *, request: rag.document_view(
+            tenant_id="tenant-a", request=request
+        ),
+    )
+    sections_for_model = compact_internal_resolution(sections)
+    section_list = sections_for_model["requests"]["documents"]["sections"]
+    selected = next(section for section in section_list if section["title"] == "Chapitre 2")
+    assert len(section_list) >= 3
+    assert "réseaux locaux" not in str(sections_for_model)
+
+    # Passage 3: un seul chunk lié au chapitre choisi est transmis.
+    excerpt = await resolve_internal_requests(
+        knowledge_request={
+            "document_id": document["document_id"],
+            "chunk_index": selected["chunk_index"],
+        },
+        retrieve_documents=lambda *, request: rag.document_view(
+            tenant_id="tenant-a", request=request
+        ),
+    )
+    excerpt_for_model = compact_internal_resolution(excerpt)
+    excerpt_text = excerpt_for_model["requests"]["documents"]["excerpt"]["content"]
+    assert "réseaux locaux" in excerpt_text
+    assert "Annexe distante" not in excerpt_text
+
+    # A document identifier selected from one tenant cannot read another one's data.
+    denied = await rag.document_view(
+        tenant_id="tenant-b",
+        request={"document_id": "course-book", "chunk_index": selected["chunk_index"]},
+    )
+    assert denied["status"] == "unavailable"
+
+
 def test_markdown_section_index_maps_headings_to_small_chunks():
     text = "# Chapitre un\n" + "Texte utile. " * 8 + "\n## Suite\n" + "Détail. " * 8
     from core.knowledge.rag import chunk_document_text
