@@ -13,7 +13,7 @@ from core.autonomy.models import (
     AutonomyStep,
     GatekeeperState,
 )
-from core.autonomy.runtime import AutonomousRuntime, RuntimeResult
+from core.autonomy.runtime import AutonomousRuntime, RetryableStepError, RuntimeResult
 from core.autonomy.secure_bus import SecureAgentBus, SignedAgentMessage
 
 __all__ = [
@@ -26,6 +26,7 @@ __all__ = [
     "AutonomousRuntime",
     "GatekeeperState",
     "HumanApprovalStore",
+    "RetryableStepError",
     "RuntimeResult",
     "SecureAgentBus",
     "SignedAgentMessage",

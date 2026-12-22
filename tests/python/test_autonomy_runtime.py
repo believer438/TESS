@@ -7,6 +7,7 @@ from core.autonomy import (
     AutonomyPlan,
     AutonomyStep,
     AutonomousRuntime,
+    RetryableStepError,
     SecureAgentBus,
     SignedAgentMessage,
 )
@@ -90,5 +91,100 @@ def test_gatekeeper_lockdown_revokes_tokens_and_opens_circuit_after_failures():
         allowed, reason = gatekeeper.can_execute(RiskLevel.LOW, agent_id="research-agent")
         assert not allowed
         assert "DEFAULT DENY" in reason
+
+    asyncio.run(run())
+
+
+def test_runtime_checks_every_parallel_agent_circuit_before_execution():
+    async def run():
+        gatekeeper = AutonomyGatekeeper()
+        for _ in range(3):
+            gatekeeper.record_failure("blocked-agent")
+        runtime = AutonomousRuntime(gatekeeper=gatekeeper)
+        called = []
+
+        async def handler(step, payload):
+            called.append(step.agent_id)
+            return {"ok": True}
+
+        runtime.register("healthy-agent", handler)
+        runtime.register("blocked-agent", handler)
+        result = await runtime.execute(AutonomyPlan(
+            mission_id="mission-circuit",
+            steps=[
+                AutonomyStep(step_id="first", agent_id="healthy-agent", action="read"),
+                AutonomyStep(step_id="second", agent_id="blocked-agent", action="read"),
+            ],
+        ))
+
+        assert result.status == "FAILED"
+        assert "Circuit ouvert" in result.errors["second"]
+        assert "blocked-agent" not in called
+
+    asyncio.run(run())
+
+
+def test_runtime_rejects_invalid_graph_and_external_call_budget_before_execution():
+    async def run():
+        runtime = AutonomousRuntime(gatekeeper=AutonomyGatekeeper())
+        called = []
+
+        async def handler(step, payload):
+            called.append(step.step_id)
+            return {"status": "SUCCESS", "verified": True}
+
+        runtime.register("agent", handler)
+        invalid_graph = await runtime.execute(AutonomyPlan(
+            mission_id="mission-invalid-graph",
+            steps=[AutonomyStep(
+                step_id="step-1", agent_id="agent", action="read", depends_on=["missing"]
+            )],
+        ))
+        over_budget = await runtime.execute(AutonomyPlan(
+            mission_id="mission-external-budget",
+            budget={"max_external_calls": 0},
+            steps=[AutonomyStep(step_id="send", agent_id="agent", action="send_email")],
+        ))
+
+        assert invalid_graph.status == "REJECTED"
+        assert "Dépendance inconnue" in invalid_graph.errors["plan"]
+        assert over_budget.status == "REJECTED"
+        assert "max_external_calls" in over_budget.errors["plan"]
+        assert called == []
+
+    asyncio.run(run())
+
+
+def test_runtime_retries_only_explicit_internal_transient_failures():
+    async def run():
+        runtime = AutonomousRuntime(gatekeeper=AutonomyGatekeeper())
+        calls = {"read": 0, "send": 0}
+
+        async def handler(step, payload):
+            calls[step.step_id] += 1
+            if calls[step.step_id] == 1:
+                raise RetryableStepError("service temporairement indisponible")
+            return {"status": "SUCCESS", "verified": True}
+
+        runtime.register("agent", handler)
+        plan = AutonomyPlan(
+            mission_id="mission-retry",
+            budget={"max_retries_per_step": 1},
+            steps=[AutonomyStep(step_id="read", agent_id="agent", action="read")],
+        )
+        completed = await runtime.execute(plan)
+
+        external_plan = AutonomyPlan(
+            mission_id="mission-external-retry",
+            budget={"max_retries_per_step": 3},
+            steps=[AutonomyStep(step_id="send", agent_id="agent", action="send_message")],
+        )
+        uncertain = await runtime.execute(external_plan)
+
+        assert completed.status == "COMPLETED"
+        assert calls["read"] == 2
+        assert uncertain.status == "FAILED"
+        assert "EXTERNAL_RETRY_REFUSED" in uncertain.errors["send"]
+        assert calls["send"] == 1
 
     asyncio.run(run())

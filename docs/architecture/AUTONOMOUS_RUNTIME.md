@@ -6,7 +6,7 @@ Le texte de conception fourni décrit une autonomie opérationnelle multi-agents
 
 - `core/autonomy/secure_bus.py` : bus agent-à-agent local avec identités, ACL de topics, HMAC, anti-rejeu et taille maximale des messages. L’interface est remplaçable par Redis Streams/RabbitMQ avec TLS et ACL natives.
 - `core/autonomy/gatekeeper.py` : arrêt indépendant de la boucle agentique, reprise attribuée à un opérateur, approbations humaines et refus fail-closed.
-- `core/autonomy/runtime.py` : exécution de plans DAG avec dépendances, fan-out borné, budget d’étapes, budget temporel, handlers spécialisés et reprise après approbation.
+- `core/autonomy/runtime.py` : exécution de plans DAG avec validation des dépendances avant exécution, fan-out borné, budgets d’étapes/appels externes/temps, gatekeeper vérifié pour chaque agent et reprise après approbation.
 - `core/autonomy/models.py` : contrats de mission, étapes, budgets, approbations, niveaux d’autonomie et états du gatekeeper.
 
 Le gatekeeper gère également `EMERGENCY_LOCKDOWN` (DEFAULT DENY), l'émission et la révocation de tokens éphémères ainsi qu'un circuit-breaker individuel après erreurs répétées.
@@ -14,6 +14,7 @@ Le gatekeeper gère également `EMERGENCY_LOCKDOWN` (DEFAULT DENY), l'émission 
 ## Garanties
 
 Un agent ne peut pas publier sur un topic non autorisé, rejouer un message, dépasser le budget d’une mission, exécuter une action critique sans approbation, ni contourner le kill switch. L’exécution est toujours rattachée à une mission et à un identifiant de corrélation.
+Les handlers peuvent signaler un échec transitoire interne avec `RetryableStepError`; le budget borne alors les reprises. Les actions externes ne sont jamais rejouées automatiquement, car un timeout peut laisser leur résultat de livraison incertain.
 
 ## Déploiement progressif
 
