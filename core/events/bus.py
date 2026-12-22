@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from enum import StrEnum
 from itertools import count
-from typing import Any, Awaitable, TypeVar
+from typing import Any, Awaitable, Literal, TypeVar
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -67,11 +67,11 @@ class EventType(StrEnum):
 
 
 class EventEnvelope(BaseModel):
-    """Contrat d'événement versionné."""
+    """Contrat d'événement versionné; seule la version explicitement supportée est acceptée."""
 
     event_id: str
     event_type: str
-    version: int = 1
+    version: Literal[1] = 1
     timestamp: str
     producer: str
     correlation_id: str

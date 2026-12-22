@@ -3,9 +3,24 @@
 import asyncio
 
 import pytest
+from pydantic import ValidationError
 
-from core.events.bus import AsyncEventBus, EventDeliveryError, create_event_envelope
+from core.events.bus import AsyncEventBus, EventDeliveryError, EventEnvelope, create_event_envelope
 from core.events.outbox_worker import InMemoryOutboxStore, OutboxWorker
+
+
+def test_event_envelope_rejects_unknown_versions_and_tolerates_extra_fields():
+    event = create_event_envelope("TASK_CREATED", "test", "corr")
+    payload = event.model_dump()
+    payload["future_optional_field"] = "ignored by v1 consumer"
+
+    parsed = EventEnvelope.model_validate(payload)
+    assert parsed.version == 1
+    assert "future_optional_field" not in parsed.model_dump()
+
+    payload["version"] = 2
+    with pytest.raises(ValidationError):
+        EventEnvelope.model_validate(payload)
 
 
 @pytest.mark.asyncio
