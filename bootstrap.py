@@ -387,7 +387,11 @@ async def bootstrap_platform(
             await city.hydrate_from_database(db_manager)
         except Exception:
             logger.warning("Chargement du modèle geo Supabase échoué", exc_info=True)
-    register_city_tools(tess.tool_registry, city=city)
+    register_city_tools(
+        tess.tool_registry,
+        city=city,
+        case_service=orchestrator.case_service,
+    )
     channel_store = PostgresChannelMessageStore(db_manager) if db_available else None
     channel_ingress = ChannelIngressService(orchestrator, tess.event_bus, store=channel_store)
     iot_store = PostgresIoTReadingStore(db_manager) if db_available else None

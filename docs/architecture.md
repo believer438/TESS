@@ -262,6 +262,12 @@ identité immuable, un historique d'événements et un brouillon factuel
 `draft_document`. Le brouillon est sauvegardé mais n'est jamais envoyé à une
 autorité sans demande explicite et confirmation.
 
+`CityAgent` peut aussi appeler `city.report_draft` pour enregistrer un brouillon
+urbain structuré (type, description, localisation et priorité). L'outil utilise
+la session, l'utilisateur et la clé d'idempotence fournis par le Core. Le
+résultat porte `submission_status=NOT_SENT`; il ne remplace pas le connecteur
+d'urgence et n'annonce aucune transmission externe.
+
 Les dossiers sont isolés par `user_id` et consultables via
 `GET /api/v1/cases` et `GET /api/v1/cases/{case_id}`. Une action externe ou un
 envoi administratif ne peut être déclaré réussi que lorsqu'un connecteur réel

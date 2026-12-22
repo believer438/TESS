@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.cases import CaseService
+from core.cases import CaseService, CaseStatus
 from core.city.service import CityKnowledgeService
 from core.knowledge.rag import RAGService
 from core.registry.tool_registry import InMemoryToolRegistry
@@ -268,6 +268,7 @@ def register_city_tools(
     registry: InMemoryToolRegistry,
     *,
     city: CityKnowledgeService,
+    case_service: CaseService | None = None,
 ) -> int:
     """Branche la recherche de lieux sur le graphe territorial chargé.
 
@@ -341,14 +342,94 @@ def register_city_tools(
         effects=["geo:read"],
         verification_required=True,
     )
+    registered = 0
     existing = registry.get("search_place")
     if existing is not None:
         local = any(item.definition.tool_id == "search_place" for item in registry.list_local_tools())
-        if local:
-            return 0
-        registry.unregister("search_place")
-    registry.register(definition, handler=search_place)
-    return 1
+        if not local:
+            registry.unregister("search_place")
+            existing = None
+    if existing is None:
+        registry.register(definition, handler=search_place)
+        registered += 1
+
+    if case_service is not None:
+        async def create_incident_draft(
+            user_id: str, params: dict[str, Any], context: dict[str, Any]
+        ) -> dict[str, Any]:
+            session_id = str(context.get("session_id") or "").strip()
+            idempotency_key = str(context.get("idempotency_key") or "").strip()
+            if not session_id:
+                raise ValueError("Session serveur requise pour préparer un signalement")
+            if not idempotency_key:
+                raise ValueError("Clé d'idempotence requise pour préparer un signalement")
+            existing_case = await case_service.find_by_dedupe(
+                user_id=user_id,
+                dedupe_key=idempotency_key,
+                session_id=session_id,
+            )
+            if existing_case is not None:
+                return _result({
+                    "case": existing_case.model_dump(mode="json"),
+                    "submission_status": "NOT_SENT",
+                })
+            case = await case_service.create_or_update(
+                user_id=user_id,
+                session_id=session_id,
+                values={
+                    "type": "incident",
+                    "domain": "city",
+                    "category": params["incident_type"],
+                    "priority": params.get("priority", "P2"),
+                    "title": params["title"],
+                    "description": params["description"],
+                    "location": params["location"],
+                    "danger_immediate": params.get("danger_immediate"),
+                    "status": CaseStatus.DRAFT,
+                    "submission_status": "NOT_SENT",
+                    "dedupe_key": idempotency_key,
+                },
+                event={"type": "CITY_INCIDENT_DRAFT_CREATED", "source": "city-agent"},
+            )
+            return _result({
+                "case": case.model_dump(mode="json"),
+                "submission_status": "NOT_SENT",
+            })
+
+        draft_definition = ToolDefinition(
+            tool_id="city.report_draft",
+            name="Préparer un brouillon de signalement urbain",
+            description=(
+                "Enregistre un brouillon privé et appartenant à l'utilisateur. "
+                "Ne transmet rien à un service externe."
+            ),
+            agent_ids=["city-agent"],
+            permissions=["case:create", "incident:create"],
+            risk_level=RiskLevel.MEDIUM,
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "incident_type": {"type": "string", "minLength": 1, "maxLength": 80},
+                    "title": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "description": {"type": "string", "minLength": 1, "maxLength": 4000},
+                    "location": {"type": "string", "minLength": 1, "maxLength": 300},
+                    "priority": {"type": "string", "enum": ["P1", "P2", "P3", "P4"]},
+                    "danger_immediate": {"type": "boolean"},
+                },
+                "required": ["incident_type", "title", "description", "location"],
+                "additionalProperties": False,
+            },
+            output_schema={"type": "object", "additionalProperties": True},
+            required_inputs=["incident_type", "title", "description", "location"],
+            effects=["case:create"],
+            idempotency_supported=True,
+            verification_required=True,
+        )
+        if registry.get(draft_definition.tool_id) is None:
+            registry.register(draft_definition, handler=create_incident_draft)
+            registered += 1
+
+    return registered
 
 
 __all__ = ["register_city_tools", "register_support_tools"]

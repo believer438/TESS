@@ -4,7 +4,7 @@ import asyncio
 import pytest
 
 from agents.base.agent import AgentHandleInput
-from agents.canonical.agents import SUPPORT_AGENT, CanonicalAgent
+from agents.canonical.agents import CITY_AGENT, SUPPORT_AGENT, CanonicalAgent
 from core.cases import CaseService
 from core.city.service import CityKnowledgeService
 from core.events.bus import AsyncEventBus
@@ -45,6 +45,62 @@ def test_city_tool_uses_local_graph_provenance_and_does_not_invent_places():
         assert missing["status"] == "UNAVAILABLE"
         assert missing["verified"] is False
         assert missing["error_code"] == "NOT_FOUND_IN_LOCAL_KNOWLEDGE"
+
+    asyncio.run(run())
+
+
+def test_city_agent_creates_private_idempotent_draft_without_claiming_submission(tmp_path):
+    async def run():
+        registry = InMemoryToolRegistry()
+        case_service = CaseService(path=tmp_path / "city-cases.json")
+        city = CityKnowledgeService(GomaLocalGraph(seed=True))
+        register_city_tools(registry, city=city, case_service=case_service)
+        agent = CanonicalAgent(_definition=CITY_AGENT.definition, _tool_registry=registry)
+        args = {
+            "incident_type": "route_dangerous",
+            "title": "Route endommagée",
+            "description": "Un nid-de-poule important près de Katindo.",
+            "location": "Katindo, Goma",
+            "priority": "P2",
+        }
+        context = {
+            "capability": "city.report_draft",
+            "tool_arguments": args,
+            "user_id": "citizen-1",
+            "user_permissions": ["case:create", "incident:create"],
+            "session_id": "session-city-1",
+            "idempotency_key": "mission-city-1:report-draft",
+        }
+        result = await agent.handle(
+            AgentHandleInput(
+                intent="Préparer le signalement de la route",
+                mission_id="mission-city-1",
+                context=context,
+            )
+        )
+
+        assert result.status == "COMPLETED"
+        assert "n'a pas été transmis" in result.message
+        case = result.output["result"]["data"]["case"]
+        assert case["domain"] == "city"
+        assert case["status"] == "DRAFT"
+        assert case["submission_status"] == "NOT_SENT"
+        assert case["user_id"] == "citizen-1"
+        assert await case_service.get(case["case_id"], "another-citizen") is None
+
+        replay = await registry.execute_async(
+            "city.report_draft",
+            "citizen-1",
+            args,
+            agent_id="city-agent",
+            permissions=["case:create", "incident:create"],
+            execution_context={
+                "session_id": "session-city-1",
+                "idempotency_key": "mission-city-1:report-draft",
+            },
+        )
+        assert replay["data"]["case"]["case_id"] == case["case_id"]
+        assert len(await case_service.list_for_user("citizen-1")) == 1
 
     asyncio.run(run())
 

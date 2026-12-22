@@ -136,11 +136,20 @@ class CanonicalAgent(BaseAgent):
             and result.get("verified") is True
             and str(result.get("mode", "")).upper() not in {"MOCK", "SIMULATED"}
         )
+        result_data = result.get("data")
+        submission_status = (
+            result_data.get("submission_status") if isinstance(result_data, dict) else None
+        )
         return AgentHandleResult(
             agent_id=self.definition.id,
             status="COMPLETED" if verified else "REJECTED",
             message=(
-                f"{definition.name} exécuté et vérifié."
+                (
+                    "Le brouillon de signalement est enregistré dans TESS; "
+                    "il n'a pas été transmis."
+                    if submission_status == "NOT_SENT"
+                    else f"{definition.name} exécuté et vérifié."
+                )
                 if verified
                 else f"{definition.name} n'a pas renvoyé de résultat réel vérifié."
             ),
@@ -185,8 +194,8 @@ SUPPORT_AGENT = _agent(
 CITY_AGENT = _agent(
     id="city-agent", name="CityAgent", domain="city",
     description="Ville, risques urbains, signalements et urgences.",
-    permissions=["geo:read", "incident:create", "emergency:report"],
-    tools=["search_place", "send_emergency_alert"],
+    permissions=["geo:read", "incident:create", "emergency:report", "case:create"],
+    tools=["search_place", "city.report_draft", "send_emergency_alert"],
     scope=["city", "risks", "emergency", "infrastructure"],
     can=["qualifier un signalement", "collecter les informations d'urgence", "suivre une intervention"],
     cannot=["confirmer un fait non vérifié", "déclarer un secours contacté sans preuve"],
