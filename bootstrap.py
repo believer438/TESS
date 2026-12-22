@@ -238,7 +238,8 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
     # Keep one model/provider instance across Core classification/planning and
     # final dialogue generation; the configured provider remains the only one.
     llm_provider = create_llm_provider()
-    tess = bootstrap_tess(llm_provider=llm_provider)
+    gatekeeper = AutonomyGatekeeper()
+    tess = bootstrap_tess(llm_provider=llm_provider, gatekeeper=gatekeeper)
     if db_available:
         from core.events.outbox import PostgresOutboxStore
 
@@ -357,7 +358,6 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
         followups=followups,
         rag=rag,
     )
-    gatekeeper = AutonomyGatekeeper()
     from core.knowledge.local_graph import GomaLocalGraph
 
     # Une base disponible est l'autorité du modèle territorial. Le seed local

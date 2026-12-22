@@ -20,6 +20,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from core.action_gate import ActionGate
+from core.autonomy.gatekeeper import AutonomyGatekeeper
 from core.audit.logger import AuditLogger, AuditResult
 from core.context.engine import ContextEngine
 from core.events.bus import AsyncEventBus, EventType, create_event_envelope
@@ -142,6 +143,7 @@ class TessOrchestrator:
         permission_engine: PermissionEngine | None = None,
         supervisor: SupervisorAgent | None = None,
         supervisor_bridge: SupervisorEventBridge | None = None,
+        gatekeeper: AutonomyGatekeeper | None = None,
         tool_registry: InMemoryToolRegistry | None = None,
         llm_planner: PlanningLLMAgent | None = None,
     ) -> None:
@@ -176,6 +178,7 @@ class TessOrchestrator:
             self.audit_logger,
         )
         self.supervisor = supervisor or SupervisorAgent()
+        self.gatekeeper = gatekeeper
         self.supervisor_bridge = supervisor_bridge or SupervisorEventBridge(
             event_bus,
             self.supervisor,
@@ -1287,6 +1290,11 @@ class TessOrchestrator:
         user_roles: frozenset[str],
     ) -> dict[str, Any]:
         """Exécute une tâche via l'Agent Communication Bus et le plugin agent."""
+        stop_reason = self.operator_stop_reason()
+        if stop_reason:
+            return await self._reject_for_operator_stop(
+                task, mission_id, input_data, correlation_id, events_emitted, stop_reason
+            )
         # ── Permission + Policy avant délégation ──
         user = build_user_principal(
             user_id=input_data.user_id,
@@ -1369,6 +1377,12 @@ class TessOrchestrator:
             )
             return {"task_id": task.task_id, "capability": task.capability, "success": False, "error": error}
 
+        stop_reason = self.operator_stop_reason()
+        if stop_reason:
+            return await self._reject_for_operator_stop(
+                task, mission_id, input_data, correlation_id, events_emitted, stop_reason
+            )
+
         task_event = create_event_envelope(
             EventType.AGENT_TASK,
             "tess-orchestrator",
@@ -1382,6 +1396,12 @@ class TessOrchestrator:
         )
         await self.event_bus.publish(task_event)
         events_emitted.append(task_event.event_id)
+
+        stop_reason = self.operator_stop_reason()
+        if stop_reason:
+            return await self._reject_for_operator_stop(
+                task, mission_id, input_data, correlation_id, events_emitted, stop_reason
+            )
 
         await self.agent_bus.send_task(
             from_agent="tess-orchestrator",
@@ -1561,6 +1581,54 @@ class TessOrchestrator:
                 metadata={"error": str(exc)},
             )
             return {"task_id": task.task_id, "capability": task.capability, "success": False, "error": str(exc)}
+
+    def operator_stop_reason(self) -> str | None:
+        """Return the shared operator stop state used by the production executor."""
+        if self.gatekeeper is None:
+            return None
+        if self.gatekeeper.lockdown:
+            return self.gatekeeper.reason or "EMERGENCY_LOCKDOWN"
+        if self.gatekeeper.state.value == "STOPPED":
+            return self.gatekeeper.reason or "Arrêt opérateur actif"
+        return None
+
+    async def _reject_for_operator_stop(
+        self,
+        task: MissionTask,
+        mission_id: str,
+        input_data: ProcessMessageInput,
+        correlation_id: str,
+        events_emitted: list[str],
+        reason: str,
+    ) -> dict[str, Any]:
+        error = f"Délégation bloquée par le contrôle opérateur: {reason}"
+        await self.audit_logger.log_action(
+            who=f"user:{input_data.user_id}",
+            what=task.capability,
+            where="core/orchestrator/operator_gate",
+            why=error,
+            which_agent=task.assigned_agent,
+            which_tool=task.capability,
+            result=AuditResult.DENIED,
+            request_id=input_data.trace.request_id,
+            correlation_id=correlation_id,
+            mission_id=mission_id,
+        )
+        await self._emit_agent_result(
+            task,
+            mission_id,
+            correlation_id,
+            events_emitted,
+            success=False,
+            error=error,
+            capability=task.capability,
+        )
+        return {
+            "task_id": task.task_id,
+            "capability": task.capability,
+            "success": False,
+            "error": error,
+        }
 
     async def _emit_agent_result(
         self,
@@ -2552,6 +2620,7 @@ def create_tess_core(
     workflow_agent_registry: InMemoryAgentRegistry | None = None,
     event_bus: AsyncEventBus | None = None,
     llm_provider: LLMProvider | None = None,
+    gatekeeper: AutonomyGatekeeper | None = None,
 ) -> TessOrchestrator:
     """Factory — assemble le Core TESS avec dépendances par défaut."""
     from agents.base.registry import InMemoryAgentRegistry
@@ -2622,6 +2691,7 @@ def create_tess_core(
         permission_engine=permission_engine,
         supervisor=supervisor,
         supervisor_bridge=supervisor_bridge,
+        gatekeeper=gatekeeper,
         memory=memory,
         context_engine=ContextEngine(memory),
         intent_engine=intent_engine,
