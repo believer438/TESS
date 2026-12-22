@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from core.database.connection import DatabaseManager, db_manager
 from core.database.models.runtime import OutboxEvent
@@ -31,8 +32,9 @@ class PostgresOutboxStore:
 
     async def append(self, event: EventEnvelope) -> None:
         async with self._db.session() as session:
-            session.add(
-                OutboxEvent(
+            statement = (
+                insert(OutboxEvent)
+                .values(
                     tenant_id=_tenant_id(event.payload),
                     event_type=event.event_type,
                     aggregate_type=event.producer,
@@ -40,7 +42,9 @@ class PostgresOutboxStore:
                     payload=event.model_dump(mode="json"),
                     status="PENDING",
                 )
+                .on_conflict_do_nothing(constraint="uq_core_outbox_event_id")
             )
+            await session.execute(statement)
 
     async def pending(self, limit: int = 100) -> list[OutboxEvent]:
         async with self._db.session() as session:

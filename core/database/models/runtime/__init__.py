@@ -152,7 +152,10 @@ class UserPreferenceRecord(Base):
 
 class OutboxEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "outbox_events"
-    __table_args__ = {"schema": SCHEMA_CORE}
+    __table_args__ = (
+        UniqueConstraint("aggregate_id", name="uq_core_outbox_event_id"),
+        {"schema": SCHEMA_CORE},
+    )
     tenant_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
     event_type: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     aggregate_type: Mapped[str] = mapped_column(String(128), nullable=False)
