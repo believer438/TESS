@@ -236,6 +236,17 @@ class CaseService:
                 return None
             return self._parse(value)
 
+    async def get_for_operator(self, case_id: str) -> CaseRecord | None:
+        """Load a case by ID after the API has authorized an operator."""
+        async with self._lock:
+            if self.store is not None:
+                method = getattr(self.store, "get_for_operator", None)
+                if callable(method):
+                    return await method(case_id)
+                return None
+            value = self._records.get(case_id)
+            return self._parse(value) if value else None
+
     async def list_for_user(self, user_id: str) -> list[CaseRecord]:
         """Retourne les dossiers de l'utilisateur, sans exposer ceux d'autrui."""
         async with self._lock:
@@ -286,6 +297,7 @@ class CaseService:
         event_type: str,
         details: dict[str, Any] | None = None,
         idempotency_key: str | None = None,
+        actor_id: str | None = None,
     ) -> CaseRecord | None:
         """Append one auditable event without duplicating retried requests."""
         case = await self.get(case_id, user_id)
@@ -298,6 +310,7 @@ class CaseService:
         event = {
             "event_id": f"evt_{uuid4().hex[:12]}",
             "type": event_type,
+            "actor_id": actor_id or user_id,
             "details": details or {},
         }
         if idempotency_key:
@@ -313,15 +326,22 @@ class CaseService:
         assignee: str,
         service: str | None = None,
         idempotency_key: str | None = None,
+        actor_id: str | None = None,
     ) -> CaseRecord | None:
         case = await self.get(case_id, user_id)
         if case is None:
             return None
+        if self._has_idempotency_key(case, idempotency_key):
+            return case
         case.assigned_to = assignee
         case.assigned_service = service
         case.status = CaseStatus.ASSIGNED
         return await self._save_lifecycle_event(
-            case, "ASSIGNED", {"assignee": assignee, "service": service}, idempotency_key
+            case,
+            "ASSIGNED",
+            {"assignee": assignee, "service": service},
+            idempotency_key,
+            actor_id or user_id,
         )
 
     async def escalate(
@@ -331,13 +351,18 @@ class CaseService:
         user_id: str,
         reason: str,
         idempotency_key: str | None = None,
+        actor_id: str | None = None,
     ) -> CaseRecord | None:
         case = await self.get(case_id, user_id)
         if case is None:
             return None
+        if self._has_idempotency_key(case, idempotency_key):
+            return case
         case.status = CaseStatus.ESCALATED
         case.escalations.append({"reason": reason, "at": datetime.now(UTC).isoformat()})
-        return await self._save_lifecycle_event(case, "ESCALATED", {"reason": reason}, idempotency_key)
+        return await self._save_lifecycle_event(
+            case, "ESCALATED", {"reason": reason}, idempotency_key, actor_id or user_id
+        )
 
     async def acknowledge(
         self,
@@ -346,16 +371,21 @@ class CaseService:
         user_id: str,
         channel: str,
         idempotency_key: str | None = None,
+        actor_id: str | None = None,
     ) -> CaseRecord | None:
         case = await self.get(case_id, user_id)
         if case is None:
             return None
+        if self._has_idempotency_key(case, idempotency_key):
+            return case
         case.communications.append({
             "channel": channel,
             "status": "RECEIVED",
             "at": datetime.now(UTC).isoformat(),
         })
-        return await self._save_lifecycle_event(case, "ACKNOWLEDGED", {"channel": channel}, idempotency_key)
+        return await self._save_lifecycle_event(
+            case, "ACKNOWLEDGED", {"channel": channel}, idempotency_key, actor_id or user_id
+        )
 
     async def resolve(
         self,
@@ -365,16 +395,21 @@ class CaseService:
         summary: str,
         verified: bool = False,
         idempotency_key: str | None = None,
+        actor_id: str | None = None,
     ) -> CaseRecord | None:
         case = await self.get(case_id, user_id)
         if case is None:
             return None
+        if self._has_idempotency_key(case, idempotency_key):
+            return case
         if case.resolution_conditions and not verified:
             raise ValueError("Les conditions de résolution doivent être vérifiées")
         case.status = CaseStatus.RESOLVED
         case.resolution_summary = summary
         case.resolution_verified = verified or not case.resolution_conditions
-        return await self._save_lifecycle_event(case, "RESOLVED", {"summary": summary}, idempotency_key)
+        return await self._save_lifecycle_event(
+            case, "RESOLVED", {"summary": summary}, idempotency_key, actor_id or user_id
+        )
 
     async def reopen(
         self,
@@ -383,13 +418,25 @@ class CaseService:
         user_id: str,
         reason: str,
         idempotency_key: str | None = None,
+        actor_id: str | None = None,
     ) -> CaseRecord | None:
         case = await self.get(case_id, user_id)
         if case is None:
             return None
+        if self._has_idempotency_key(case, idempotency_key):
+            return case
         case.status = CaseStatus.REOPENED
         case.resolution_summary = None
-        return await self._save_lifecycle_event(case, "REOPENED", {"reason": reason}, idempotency_key)
+        return await self._save_lifecycle_event(
+            case, "REOPENED", {"reason": reason}, idempotency_key, actor_id or user_id
+        )
+
+    @staticmethod
+    def _has_idempotency_key(case: CaseRecord, idempotency_key: str | None) -> bool:
+        return bool(
+            idempotency_key
+            and any(event.get("idempotency_key") == idempotency_key for event in case.events)
+        )
 
     async def _save_lifecycle_event(
         self,
@@ -397,12 +444,16 @@ class CaseService:
         event_type: str,
         details: dict[str, Any],
         idempotency_key: str | None,
+        actor_id: str,
     ) -> CaseRecord:
-        if idempotency_key and any(
-            event.get("idempotency_key") == idempotency_key for event in case.events
-        ):
+        if self._has_idempotency_key(case, idempotency_key):
             return case
-        event = {"event_id": f"evt_{uuid4().hex[:12]}", "type": event_type, "details": details}
+        event = {
+            "event_id": f"evt_{uuid4().hex[:12]}",
+            "type": event_type,
+            "actor_id": actor_id,
+            "details": details,
+        }
         if idempotency_key:
             event["idempotency_key"] = idempotency_key
         case.events.append({"at": datetime.now(UTC).isoformat(), **event})

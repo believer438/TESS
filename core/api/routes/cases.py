@@ -64,7 +64,22 @@ async def _mutate(request: Request, case_id: str, user_id: str, operation):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if case is None:
         raise HTTPException(status_code=404, detail="Dossier introuvable")
-    return case
+    return case.model_dump(mode="json")
+
+
+async def _operator_mutate(request: Request, case_id: str, user, operation):
+    _require_operator(user)
+    service = _case_service(request)
+    case = await service.get_for_operator(case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="Dossier introuvable")
+    try:
+        updated = await operation(service, case, user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Dossier introuvable")
+    return updated.model_dump(mode="json")
 
 
 @router.get("")
@@ -110,29 +125,30 @@ async def append_case_event(case_id: str, body: CaseEventRequest, request: Reque
         request, case_id, user.user_id,
         lambda service, cid, uid: service.append_event(
             case_id=cid, user_id=uid, event_type="USER_UPDATE",
-            details=body.details, idempotency_key=body.idempotency_key,
+            details=body.details, idempotency_key=body.idempotency_key, actor_id=uid,
         ),
     )
 
 
 @router.post("/{case_id}/assign")
 async def assign_case(case_id: str, body: CaseAssignRequest, request: Request, user: UserDep) -> dict:
-    return await _mutate(
-        request, case_id, user.user_id,
-        lambda service, cid, uid: service.assign(
-            case_id=cid, user_id=uid, assignee=body.assignee,
-            service=body.service, idempotency_key=body.idempotency_key,
+    return await _operator_mutate(
+        request, case_id, user,
+        lambda service, case, actor_id: service.assign(
+            case_id=case.case_id, user_id=case.user_id, actor_id=actor_id,
+            assignee=body.assignee, service=body.service,
+            idempotency_key=body.idempotency_key,
         ),
     )
 
 
 @router.post("/{case_id}/escalate")
 async def escalate_case(case_id: str, body: CaseReasonRequest, request: Request, user: UserDep) -> dict:
-    return await _mutate(
-        request, case_id, user.user_id,
-        lambda service, cid, uid: service.escalate(
-            case_id=cid, user_id=uid, reason=body.reason,
-            idempotency_key=body.idempotency_key,
+    return await _operator_mutate(
+        request, case_id, user,
+        lambda service, case, actor_id: service.escalate(
+            case_id=case.case_id, user_id=case.user_id, actor_id=actor_id,
+            reason=body.reason, idempotency_key=body.idempotency_key,
         ),
     )
 
@@ -140,21 +156,22 @@ async def escalate_case(case_id: str, body: CaseReasonRequest, request: Request,
 @router.post("/{case_id}/acknowledge")
 async def acknowledge_case(case_id: str, body: CaseEventRequest, request: Request, user: UserDep) -> dict:
     channel = str(body.details.get("channel") or "in_app")
-    return await _mutate(
-        request, case_id, user.user_id,
-        lambda service, cid, uid: service.acknowledge(
-            case_id=cid, user_id=uid, channel=channel,
-            idempotency_key=body.idempotency_key,
+    return await _operator_mutate(
+        request, case_id, user,
+        lambda service, case, actor_id: service.acknowledge(
+            case_id=case.case_id, user_id=case.user_id, actor_id=actor_id,
+            channel=channel, idempotency_key=body.idempotency_key,
         ),
     )
 
 
 @router.post("/{case_id}/resolve")
 async def resolve_case(case_id: str, body: CaseResolveRequest, request: Request, user: UserDep) -> dict:
-    return await _mutate(
-        request, case_id, user.user_id,
-        lambda service, cid, uid: service.resolve(
-            case_id=cid, user_id=uid, summary=body.summary, verified=body.verified,
+    return await _operator_mutate(
+        request, case_id, user,
+        lambda service, case, actor_id: service.resolve(
+            case_id=case.case_id, user_id=case.user_id, actor_id=actor_id,
+            summary=body.summary, verified=body.verified,
             idempotency_key=body.idempotency_key,
         ),
     )
@@ -162,10 +179,10 @@ async def resolve_case(case_id: str, body: CaseResolveRequest, request: Request,
 
 @router.post("/{case_id}/reopen")
 async def reopen_case(case_id: str, body: CaseReasonRequest, request: Request, user: UserDep) -> dict:
-    return await _mutate(
-        request, case_id, user.user_id,
-        lambda service, cid, uid: service.reopen(
-            case_id=cid, user_id=uid, reason=body.reason,
-            idempotency_key=body.idempotency_key,
+    return await _operator_mutate(
+        request, case_id, user,
+        lambda service, case, actor_id: service.reopen(
+            case_id=case.case_id, user_id=case.user_id, actor_id=actor_id,
+            reason=body.reason, idempotency_key=body.idempotency_key,
         ),
     )

@@ -111,6 +111,18 @@ class PostgresCaseStore:
             payload = result.scalar_one_or_none()
         return CaseRecord.model_validate(payload) if payload else None
 
+    async def get_for_operator(self, case_id: str):
+        """Load a case for an API caller already authorized as an operator."""
+        from core.cases.service import CaseRecord
+
+        async with self._db.session() as session:
+            result = await session.execute(
+                text("SELECT payload FROM core.case_records WHERE case_id = :case_id"),
+                {"case_id": case_id},
+            )
+            payload = result.scalar_one_or_none()
+        return CaseRecord.model_validate(payload) if payload else None
+
     async def list_for_user(self, user_id: str):
         from core.cases.service import CaseRecord
 

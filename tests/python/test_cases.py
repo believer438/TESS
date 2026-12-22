@@ -73,6 +73,7 @@ async def test_case_lifecycle_is_persistent_and_idempotent(tmp_path):
         idempotency_key="escalate-1",
     )
     assert repeated is not None
+    assert repeated.escalations[-1]["reason"] == "aucun accusé reçu"
     assert len([event for event in repeated.events if event.get("idempotency_key") == "escalate-1"]) == 1
     resolved = await service.resolve(
         case_id=case.case_id, user_id="user-1", summary="traitement documenté",
@@ -85,6 +86,33 @@ async def test_case_lifecycle_is_persistent_and_idempotent(tmp_path):
     assert reopened is not None
     assert reopened.status == CaseStatus.REOPENED
     assert (await CaseService(path=tmp_path / "cases.json").get(case.case_id, "user-1")).status == CaseStatus.REOPENED
+
+
+async def test_replayed_assignment_does_not_change_assignee_or_audit_actor(tmp_path):
+    service = CaseService(path=tmp_path / "cases.json")
+    case = await service.create_or_update(
+        user_id="citizen-1", session_id="session-1", values={"status": CaseStatus.NEEDS_INFORMATION}
+    )
+    assigned = await service.assign(
+        case_id=case.case_id,
+        user_id=case.user_id,
+        actor_id="operator-1",
+        assignee="operator-1",
+        idempotency_key="assign-once",
+    )
+    replay = await service.assign(
+        case_id=case.case_id,
+        user_id=case.user_id,
+        actor_id="operator-2",
+        assignee="operator-2",
+        idempotency_key="assign-once",
+    )
+
+    assert assigned is not None and replay is not None
+    assert replay.assigned_to == "operator-1"
+    assignment_events = [event for event in replay.events if event.get("idempotency_key") == "assign-once"]
+    assert len(assignment_events) == 1
+    assert assignment_events[0]["actor_id"] == "operator-1"
 
 
 async def test_case_dedupe_key_reuses_only_same_open_incident(tmp_path):
