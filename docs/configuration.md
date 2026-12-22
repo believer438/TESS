@@ -102,15 +102,19 @@ Préfixe : `TESS_IDENTITY_`
 | `TESS_IDENTITY_BCRYPT_ROUNDS` | `12` | Coût bcrypt pour mots de passe |
 | `TESS_IDENTITY_OIDC_ISSUER` | vide | Issuer B-ID exact; laisse l'introspection désactivée sans client configuré |
 | `TESS_IDENTITY_OIDC_INTROSPECTION_URL` | vide | Endpoint serveur d'introspection des access tokens B-ID |
-| `TESS_IDENTITY_OIDC_AUDIENCE` | vide | Audience API attendue dans la réponse d'introspection |
+| `TESS_IDENTITY_OIDC_AUDIENCE` | vide | Audience access token attendue (`b-id` pour B-ID); l'endpoint d'introspection la valide avant de répondre |
 | `TESS_IDENTITY_OIDC_CLIENT_ID` | vide | Client confidentiel T.E.S.S. créé et activé dans B-ID |
 | `TESS_IDENTITY_OIDC_CLIENT_SECRET` | vide | Secret confidentiel, uniquement dans l'environnement serveur/secret manager |
 | `TESS_IDENTITY_OIDC_TIMEOUT_SECONDS` | `5` | Timeout de l'appel d'introspection |
 
-La validation B-ID utilise l'introspection côté serveur et refuse les réponses
-inactives, expirées, d'un issuer différent ou sans audience API attendue. Elle
-n'accorde que les scopes renvoyés par B-ID. L'intégration reste désactivée tant
-que l'audience et les identifiants du client confidentiel ne sont pas fournis.
+La validation B-ID utilise l'introspection côté serveur. B-ID valide la
+signature, l'audience `b-id`, l'issuer et la session active avant de répondre;
+sa réponse RFC 7662 ne contient pas de claim `aud`, mais contient `client_id`.
+TESS vérifie donc l'issuer, le `client_id` exact configuré, l'activité et
+l'expiration. Si un fournisseur inclut `aud` dans sa réponse, TESS le compare
+aussi à la valeur configurée. Seuls les scopes renvoyés par B-ID sont transmis.
+L'intégration reste désactivée tant que l'audience et les identifiants du client
+confidentiel ne sont pas fournis.
 Le login et le renouvellement B-ID doivent rester dans le flux OAuth/OIDC de
 l'application cliente; T.E.S.S. n'accepte pas un ID token à la place d'un
 access token.

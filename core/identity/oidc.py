@@ -115,7 +115,15 @@ class BIDTokenIntrospector:
             return None
         if payload.get("iss") != self.issuer:
             return None
-        if self.audience not in self._string_values(payload.get("aud")):
+        # B-ID validates the JWT audience ("b-id") before returning an active
+        # introspection response, but its RFC 7662 response omits `aud`. Bind
+        # the response to this confidential client instead. Other providers
+        # may include `aud`; when present, it must match our configured value.
+        client_id = payload.get("client_id")
+        if client_id != self.client_id:
+            return None
+        response_audience = payload.get("aud")
+        if response_audience is not None and self.audience not in self._string_values(response_audience):
             return None
 
         user_id = payload.get("sub")

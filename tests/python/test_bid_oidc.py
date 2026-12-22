@@ -21,9 +21,8 @@ def _payload(**overrides: object) -> dict[str, object]:
     return {
         "active": True,
         "iss": "https://b-id-login.onrender.com",
-        "aud": "tess-api",
+        "client_id": "tess-server",
         "sub": "user-123",
-        "sid": "session-123",
         "scope": "openid profile city.report:create",
         "exp": int(time.time()) + 120,
         **overrides,
@@ -69,7 +68,8 @@ async def test_bid_access_token_is_introspected_and_maps_only_returned_scopes() 
     expected_basic = base64.b64encode(b"tess-server:server-secret-test-only").decode()
     assert user is not None
     assert user.user_id == "user-123"
-    assert user.session_id == "session-123"
+    assert user.session_id.startswith("bid_")
+    assert "opaque-bid-access-token" not in user.session_id
     assert user.permissions == ["city.report:create"]
     assert captured["form"] == {
         "token": ["opaque-bid-access-token"],
@@ -146,6 +146,7 @@ async def test_bid_identity_scopes_never_become_application_permissions() -> Non
         {"active": False},
         {"iss": "https://attacker.invalid"},
         {"aud": "another-api"},
+        {"client_id": "another-client"},
         {"sub": ""},
         {"exp": int(time.time()) - 1},
         {"exp": "not-a-number"},

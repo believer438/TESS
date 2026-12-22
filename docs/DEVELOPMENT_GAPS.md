@@ -74,13 +74,17 @@ de politique de suppression.
 
 Le validateur RFC 7662 est présent dans `core/identity/oidc.py` et utilise le
 client confidentiel uniquement côté serveur. Il refuse les tokens inactifs,
-expirés ou dont l'issuer/audience ne correspondent pas. Tant que les variables
+expirés, d'un issuer différent ou associés à un autre `client_id`. B-ID vérifie
+l'audience `b-id` du JWT avant de répondre, mais omet `aud` de sa réponse
+d'introspection; TESS ne requiert donc ce claim que lorsqu'un fournisseur le
+retourne. Tant que les variables
 ci-dessus sont vides, l'authentification B-ID reste désactivée; l'auth locale
 TESS reste disponible. Dès qu'un client B-ID confidentiel est configuré,
 `IdentityService` délègue exclusivement la validation à B-ID et refuse ses
 opérations locales de login, refresh et logout; il ne revient pas aux JWT TESS
-ou au stub si l'introspection échoue. Le contrat B-ID réellement émis et son
-fonctionnement depuis l'environnement de déploiement restent à vérifier. Le
+ou au stub si l'introspection échoue. Le contrat de réponse a été comparé au
+code B-ID local; son fonctionnement depuis l'environnement de déploiement reste
+à vérifier avec un jeton réel. Le
 login B-ID côté client, la révocation/fin de session B-ID et le mapping des
 `sub` B-ID vers les identifiants locaux UUID des fonctionnalités d'identité
 TESS restent à intégrer.
