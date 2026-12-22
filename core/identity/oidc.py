@@ -90,6 +90,29 @@ class BIDTokenIntrospector:
             return None
         return self._user_context(payload, token=token) if payload is not None else None
 
+    async def userinfo(self, token: str) -> dict[str, Any] | None:
+        """Read optional profile claims from the provider using the same token."""
+        if not token.strip():
+            return None
+        request = self._client or httpx.AsyncClient(timeout=self.timeout_seconds)
+        close_client = self._client is None
+        try:
+            response = await request.get(
+                f"{self.issuer.rstrip('/')}/oauth/userinfo",
+                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                timeout=self.timeout_seconds,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            # Never log the bearer token or profile claims.
+            logger.warning("B-ID UserInfo indisponible (%s)", type(exc).__name__)
+            return None
+        finally:
+            if close_client:
+                await request.aclose()
+        return payload if isinstance(payload, dict) else None
+
     async def _introspect(self, token: str) -> dict[str, Any] | None:
         request = self._client or httpx.AsyncClient(timeout=self.timeout_seconds)
         close_client = self._client is None

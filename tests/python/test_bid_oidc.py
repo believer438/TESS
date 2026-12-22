@@ -128,6 +128,53 @@ async def test_bid_configuration_disables_local_login_refresh_and_logout() -> No
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("profile_sub", ["user-123", "different-user"])
+async def test_bid_profile_comes_from_matching_userinfo_subject(profile_sub: str) -> None:
+    captured: dict[str, str] = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["authorization"] = request.headers["authorization"]
+        return httpx.Response(
+            200,
+            json={
+                "sub": profile_sub,
+                "name": "Amina Test",
+                "email": "amina@example.test",
+                "email_verified": True,
+            },
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    validator = BIDTokenIntrospector(
+        issuer="https://b-id-login.onrender.com",
+        introspection_url="https://b-id-login.onrender.com/oauth/introspect",
+        audience="b-id",
+        client_id="tess-server",
+        client_secret="server-secret-test-only",
+        client=client,
+    )
+    try:
+        profile = await IdentityService(oidc_introspector=validator).get_user(
+            "user-123",
+            access_token="opaque-bid-access-token",
+        )
+    finally:
+        await client.aclose()
+
+    assert captured["url"] == "https://b-id-login.onrender.com/oauth/userinfo"
+    assert captured["authorization"] == "Bearer opaque-bid-access-token"
+    if profile_sub == "user-123":
+        assert profile["display_name"] == "Amina Test"
+        assert profile["email"] == "amina@example.test"
+        assert profile["email_verified"] is True
+    else:
+        assert profile["display_name"] is None
+        assert profile["email"] == ""
+        assert profile["email_verified"] is None
+
+
+@pytest.mark.asyncio
 async def test_bid_identity_scopes_never_become_application_permissions() -> None:
     validator = _introspector(_payload(scope="openid profile email"))
     try:

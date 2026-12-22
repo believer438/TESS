@@ -199,7 +199,36 @@ class IdentityService:
             detail="L'authentification est centralisée par B-ID; utiliser le flux OIDC.",
         )
 
-    async def get_user(self, user_id: str) -> dict:
+    async def get_user(self, user_id: str, *, access_token: str | None = None) -> dict:
+        if self._oidc_introspector is not None:
+            profile = (
+                await self._oidc_introspector.userinfo(access_token)
+                if access_token
+                else None
+            )
+            # Do not attach claims for another subject or fall back to the
+            # local stub, which fabricates a tess.local email address.
+            if profile is None or profile.get("sub") != user_id:
+                return {
+                    "user_id": user_id,
+                    "display_name": None,
+                    "email": "",
+                    "email_verified": None,
+                }
+            display_name = profile.get("name") or profile.get("preferred_username")
+            return {
+                "user_id": user_id,
+                "email": profile.get("email") if isinstance(profile.get("email"), str) else "",
+                "display_name": display_name if isinstance(display_name, str) else None,
+                "created_at": None,
+                "mfa_enabled": None,
+                "email_verified": (
+                    profile["email_verified"]
+                    if isinstance(profile.get("email_verified"), bool)
+                    else None
+                ),
+            }
+
         if not self._db_available:
             return await self._stub.get_user(user_id)
 

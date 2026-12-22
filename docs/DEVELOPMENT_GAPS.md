@@ -89,6 +89,12 @@ login B-ID côté client, la révocation/fin de session B-ID et le mapping des
 `sub` B-ID vers les identifiants locaux UUID des fonctionnalités d'identité
 TESS restent à intégrer.
 
+Le profil mobile `/identity/me` utilise l'endpoint B-ID UserInfo avec le bearer
+déjà authentifié et refuse les claims dont `sub` ne correspond pas à l'utilisateur
+courant. Si UserInfo est indisponible ou n'a pas reçu le scope `profile`/`email`,
+TESS renvoie les champs absents comme inconnus/vides au lieu de fabriquer un
+email local. Ce chemin n'a pas encore été vérifié contre un compte B-ID réel.
+
 La découverte publique interrogée le 2026-12-21 confirme l'issuer
 `https://b-id-login.onrender.com`, l'introspection `/oauth/introspect`, la
 révocation `/oauth/revoke`, le logout `/oauth/logout`, PKCE S256 et uniquement

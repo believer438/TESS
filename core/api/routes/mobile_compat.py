@@ -48,7 +48,16 @@ async def integrations_alias(user: UserDep, request: Request) -> dict:
 @router.get("/identity/me")
 async def identity_me_alias(user: UserDep, request: Request) -> dict:
     """Alias legacy `/identity/me` → profil utilisateur."""
-    profile = await request.app.state.tess.identity.get_user(user.user_id)
+    authorization = request.headers.get("Authorization", "")
+    access_token = (
+        authorization[7:].strip()
+        if authorization.startswith("Bearer ")
+        else None
+    )
+    profile = await request.app.state.tess.identity.get_user(
+        user.user_id,
+        access_token=access_token,
+    )
     return {
         "id": user.user_id,
         "displayName": profile.get("display_name") or profile.get("email", "").split("@")[0],
