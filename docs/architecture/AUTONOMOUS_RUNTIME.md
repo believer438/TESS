@@ -8,6 +8,7 @@ Le texte de conception fourni décrit une autonomie opérationnelle multi-agents
 - `core/autonomy/gatekeeper.py` : arrêt indépendant de la boucle agentique, reprise attribuée à un opérateur, approbations humaines et refus fail-closed. Le même gatekeeper est injecté au bootstrap de production et contrôlé avant chaque délégation d'agent.
 - `core/autonomy/runtime.py` : exécution de plans DAG avec validation des dépendances avant exécution, fan-out borné, budgets d’étapes/appels externes/temps, gatekeeper vérifié pour chaque agent et reprise après approbation.
 - `core/autonomy/models.py` : contrats de mission, étapes, budgets, approbations, niveaux d’autonomie et états du gatekeeper.
+- La boucle DAG de production `TessOrchestrator._execute_plan` applique elle aussi `AutonomyBudget` : nombre d'étapes, appels aux tools du registre, parallélisme et durée totale. Les appels aux tools enregistrés sont comptés de façon conservatrice dans `max_external_calls`.
 
 Le gatekeeper gère également `EMERGENCY_LOCKDOWN` (DEFAULT DENY), l'émission et la révocation de tokens éphémères ainsi qu'un circuit-breaker individuel après erreurs répétées.
 

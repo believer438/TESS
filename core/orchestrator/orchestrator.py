@@ -15,12 +15,14 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import time
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from core.action_gate import ActionGate
 from core.autonomy.gatekeeper import AutonomyGatekeeper
+from core.autonomy.models import AutonomyBudget
 from core.audit.logger import AuditLogger, AuditResult
 from core.context.engine import ContextEngine
 from core.events.bus import AsyncEventBus, EventType, create_event_envelope
@@ -144,6 +146,7 @@ class TessOrchestrator:
         supervisor: SupervisorAgent | None = None,
         supervisor_bridge: SupervisorEventBridge | None = None,
         gatekeeper: AutonomyGatekeeper | None = None,
+        autonomy_budget: AutonomyBudget | None = None,
         tool_registry: InMemoryToolRegistry | None = None,
         llm_planner: PlanningLLMAgent | None = None,
     ) -> None:
@@ -179,6 +182,7 @@ class TessOrchestrator:
         )
         self.supervisor = supervisor or SupervisorAgent()
         self.gatekeeper = gatekeeper
+        self.autonomy_budget = autonomy_budget or AutonomyBudget()
         self.supervisor_bridge = supervisor_bridge or SupervisorEventBridge(
             event_bus,
             self.supervisor,
@@ -1186,13 +1190,49 @@ class TessOrchestrator:
     ) -> list[dict[str, Any]]:
         """Exécute le graphe de tâches par vagues parallèles."""
         results: list[dict[str, Any]] = []
+        budget = getattr(self, "autonomy_budget", None) or AutonomyBudget()
         # Le MissionSystem conserve les mêmes objets Pydantic et peut mettre
         # à jour leur statut pendant l'observabilité. Le graphe d'exécution
         # travaille sur un snapshot indépendant pour ne jamais considérer une
         # tâche comme déjà terminée avant sa délégation réelle.
         graph = TaskGraph([task.model_copy(deep=True) for task in plan.tasks])
 
+        async def fail_pending(error: str) -> None:
+            for task in graph.tasks:
+                if task.status != ExecutionStatus.PENDING:
+                    continue
+                graph.mark_failed(task.task_id, error)
+                await self.mission_system.update_task(
+                    mission_id,
+                    task.task_id,
+                    status=ExecutionStatus.FAILED,
+                    error=error,
+                )
+                results.append({"success": False, "error": error, "task_id": task.task_id})
+            await self.mission_system.update_status(mission_id, MissionStatus.FAILED)
+
+        if len(plan.tasks) > budget.max_steps:
+            await fail_pending("MISSION_STEP_BUDGET_EXCEEDED: budget max_steps dépassé")
+            return results
+
+        registry = getattr(self, "tool_registry", None)
+        registered_tool_calls = (
+            sum(registry.get(task.capability) is not None for task in plan.tasks)
+            if registry is not None
+            else 0
+        )
+        if registered_tool_calls > budget.max_external_calls:
+            await fail_pending(
+                "MISSION_TOOL_BUDGET_EXCEEDED: budget d'appels aux tools dépassé"
+            )
+            return results
+
+        deadline = time.monotonic() + budget.max_runtime_seconds
+
         while not graph.all_completed():
+            if time.monotonic() >= deadline:
+                await fail_pending("MISSION_RUNTIME_BUDGET_EXCEEDED: durée maximale dépassée")
+                break
             ready_tasks = graph.get_ready_tasks()
             if not ready_tasks:
                 error = "DEADLOCKED_PLAN: dépendance inconnue ou cycle détecté"
@@ -1216,6 +1256,8 @@ class TessOrchestrator:
                 await self.mission_system.update_status(mission_id, MissionStatus.FAILED)
                 break
 
+            ready_tasks = ready_tasks[:budget.max_parallel_steps]
+
             for task in ready_tasks:
                 await self.mission_system.update_task(mission_id, task.task_id, status=ExecutionStatus.RUNNING)
             async def execute_ready(task: MissionTask) -> dict[str, Any]:
@@ -1225,7 +1267,7 @@ class TessOrchestrator:
                     return {"success": False, "task_id": task.task_id, "error": str(exc)}
                 return await self._execute_task(
                     resolved, mission_id, input_data, correlation_id, events_emitted,
-                    domain=domain, user_roles=user_roles,
+                    domain=domain, user_roles=user_roles, deadline=deadline,
                 )
 
             wave_results = await asyncio.gather(*(execute_ready(task) for task in ready_tasks))
@@ -1288,8 +1330,16 @@ class TessOrchestrator:
         *,
         domain: str,
         user_roles: frozenset[str],
+        deadline: float | None = None,
     ) -> dict[str, Any]:
         """Exécute une tâche via l'Agent Communication Bus et le plugin agent."""
+        if deadline is not None and time.monotonic() >= deadline:
+            return {
+                "task_id": task.task_id,
+                "capability": task.capability,
+                "success": False,
+                "error": "MISSION_RUNTIME_BUDGET_EXCEEDED: durée maximale dépassée",
+            }
         stop_reason = self.operator_stop_reason()
         if stop_reason:
             return await self._reject_for_operator_stop(
@@ -1460,8 +1510,20 @@ class TessOrchestrator:
                 mission_id=mission_id,
                 task_id=task.task_id,
             )
+            timeout_seconds = float(max(1, task.timeout_seconds))
+            if deadline is not None:
+                remaining_seconds = deadline - time.monotonic()
+                if remaining_seconds <= 0:
+                    return {
+                        "task_id": task.task_id,
+                        "capability": task.capability,
+                        "success": False,
+                        "outcome_unknown": True,
+                        "error": "MISSION_RUNTIME_BUDGET_EXCEEDED: résultat de délégation incertain",
+                    }
+                timeout_seconds = min(timeout_seconds, remaining_seconds)
             agent_result = await execute_with_timeout(
-                agent.handle(handle_input), timeout_seconds=max(1, task.timeout_seconds)
+                agent.handle(handle_input), timeout_seconds=timeout_seconds
             )
             nested_result = (agent_result.output or {}).get("sub_result", {})
             nested_status = nested_result.get("status") if isinstance(nested_result, dict) else None
@@ -2621,6 +2683,7 @@ def create_tess_core(
     event_bus: AsyncEventBus | None = None,
     llm_provider: LLMProvider | None = None,
     gatekeeper: AutonomyGatekeeper | None = None,
+    autonomy_budget: AutonomyBudget | None = None,
 ) -> TessOrchestrator:
     """Factory — assemble le Core TESS avec dépendances par défaut."""
     from agents.base.registry import InMemoryAgentRegistry
@@ -2692,6 +2755,7 @@ def create_tess_core(
         supervisor=supervisor,
         supervisor_bridge=supervisor_bridge,
         gatekeeper=gatekeeper,
+        autonomy_budget=autonomy_budget,
         memory=memory,
         context_engine=ContextEngine(memory),
         intent_engine=intent_engine,

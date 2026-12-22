@@ -44,6 +44,7 @@ from core.notifications.service import NotificationService
 from core.learning.service import LearningService
 from core.knowledge.rag import RAGService
 from core.autonomy.gatekeeper import AutonomyGatekeeper
+from core.autonomy.models import AutonomyBudget
 from core.city.service import CityKnowledgeService
 from core.communication.channels import ChannelIngressService
 from core.iot.service import IoTIngestionService
@@ -223,7 +224,11 @@ def _wire_audit(db_available: bool, orchestrator: TessOrchestrator) -> AuditLogg
     return audit_logger
 
 
-async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstrap:
+async def bootstrap_platform(
+    *,
+    connect_db: bool = True,
+    autonomy_budget: AutonomyBudget | None = None,
+) -> TessPlatformBootstrap:
     """
     Bootstrap complet TESS — un seul point d'entrée.
 
@@ -239,7 +244,11 @@ async def bootstrap_platform(*, connect_db: bool = True) -> TessPlatformBootstra
     # final dialogue generation; the configured provider remains the only one.
     llm_provider = create_llm_provider()
     gatekeeper = AutonomyGatekeeper()
-    tess = bootstrap_tess(llm_provider=llm_provider, gatekeeper=gatekeeper)
+    tess = bootstrap_tess(
+        llm_provider=llm_provider,
+        gatekeeper=gatekeeper,
+        autonomy_budget=autonomy_budget,
+    )
     if db_available:
         from core.events.outbox import PostgresOutboxStore
 
