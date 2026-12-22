@@ -20,6 +20,8 @@ représentés comme texte ; un parseur PDF absent provoque une erreur explicite.
 - Les mutations d'affectation, d'escalade, d'accusé de réception, de résolution
   et de réouverture exigent un rôle opérateur; l'audit conserve l'identité de
   l'opérateur séparément du propriétaire citoyen du dossier.
+- Les notifications dérivées d'événements sont uniques par utilisateur et
+  événement source; le rejeu ne réinitialise pas leur état lu.
 - Les connecteurs `MOCK` restent indisponibles pour toute affirmation d'action
   réelle.
 - La file opérateur est protégée par le contrôle de rôle du backend.

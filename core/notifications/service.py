@@ -87,13 +87,40 @@ class NotificationService:
             source_event_id=event.event_id,
             metadata={"correlation_id": event.correlation_id, "event_type": event.event_type},
         )
+        created = True
         async with self._lock:
-            if self.store is None:
-                self._items[notification.notification_id] = notification
-                await self._persist()
+            if self.store is not None:
+                create_if_absent = getattr(self.store, "create_if_absent", None)
+                if callable(create_if_absent):
+                    notification, created = await create_if_absent(notification)
+                else:
+                    await self.store.save(notification)
             else:
-                await self.store.save(notification)
-        await self.event_bus.publish(create_event_envelope(EventType.NOTIFICATION_CREATED, "tess-notification-service", user_id, notification.model_dump(mode="json"), causation_id=event.event_id))
+                existing = next(
+                    (
+                        item
+                        for item in self._items.values()
+                        if item.user_id == user_id and item.source_event_id == event.event_id
+                    ),
+                    None,
+                )
+                if existing is not None:
+                    notification = existing
+                    created = False
+                else:
+                    self._items[notification.notification_id] = notification
+                    await self._persist()
+        if not created:
+            return
+        await self.event_bus.publish(
+            create_event_envelope(
+                EventType.NOTIFICATION_CREATED,
+                "tess-notification-service",
+                user_id,
+                notification.model_dump(mode="json"),
+                causation_id=event.event_id,
+            )
+        )
 
     async def list_for_user(self, user_id: str, *, include_archived: bool = False) -> list[Notification]:
         async with self._lock:

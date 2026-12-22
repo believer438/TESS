@@ -291,6 +291,41 @@ class PostgresNotificationStore:
     def __init__(self, database: DatabaseManager) -> None:
         self._database = database
 
+    async def create_if_absent(self, item: Notification) -> tuple[Notification, bool]:
+        """Persist one notification per source event without overwriting its read state."""
+        values = {
+            "id": item.notification_id,
+            "user_id": item.user_id,
+            "title": item.title,
+            "body": item.body,
+            "kind": item.kind,
+            "source_event_id": item.source_event_id,
+            "status": item.status.value,
+            "read_at": item.read_at,
+            "metadata": _json(item.metadata),
+            "created_at": item.created_at,
+        }
+        async with self._database.session() as session:
+            result = await session.execute(text("""
+                INSERT INTO core.notifications
+                  (notification_id, user_id, title, body, kind, source_event_id, status, read_at, metadata, created_at)
+                VALUES (:id, :user_id, :title, :body, :kind, :source_event_id, :status, :read_at, CAST(:metadata AS jsonb), :created_at)
+                ON CONFLICT (user_id, source_event_id) DO NOTHING
+                RETURNING notification_id, user_id, title, body, kind, source_event_id, status, read_at, metadata, created_at
+            """), values)
+            row = result.first()
+            if row:
+                return self._row(row), True
+            result = await session.execute(text("""
+                SELECT notification_id, user_id, title, body, kind, source_event_id, status, read_at, metadata, created_at
+                FROM core.notifications
+                WHERE user_id=:user_id AND source_event_id=:source_event_id
+            """), {"user_id": item.user_id, "source_event_id": item.source_event_id})
+            row = result.first()
+        if row is None:
+            raise RuntimeError("Notification conflict sans enregistrement durable")
+        return self._row(row), False
+
     async def save(self, item: Notification) -> None:
         async with self._database.session() as session:
             await session.execute(text("""
