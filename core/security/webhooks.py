@@ -19,14 +19,48 @@ class WebhookReplayGuard:
         self.ttl_seconds = ttl_seconds
         self.max_entries = max_entries
         self._seen: dict[str, float] = {}
+        self._processing: set[str] = set()
         self._lock = threading.Lock()
+
+    def claim(self, event_id: str, now: float | None = None) -> str:
+        """Atomically reserve delivery, distinguishing replays and active work."""
+        current = now if now is not None else time.time()
+        with self._lock:
+            self._expire_seen(current)
+            if event_id in self._seen:
+                return "seen"
+            if event_id in self._processing:
+                return "processing"
+            if len(self._processing) >= self.max_entries:
+                return "full"
+            self._processing.add(event_id)
+            return "claimed"
+
+    def complete(self, event_id: str, now: float | None = None) -> None:
+        """Commit a successful delivery to the replay window."""
+        current = now if now is not None else time.time()
+        with self._lock:
+            self._processing.discard(event_id)
+            self._expire_seen(current)
+            if len(self._seen) >= self.max_entries:
+                oldest = min(self._seen, key=self._seen.get)
+                self._seen.pop(oldest, None)
+            self._seen[event_id] = current + self.ttl_seconds
+
+    def release(self, event_id: str) -> None:
+        """Release a failed delivery so the outbox can retry it."""
+        with self._lock:
+            self._processing.discard(event_id)
+
+    def _expire_seen(self, current: float) -> None:
+        expired = [key for key, expires_at in self._seen.items() if expires_at <= current]
+        for key in expired:
+            self._seen.pop(key, None)
 
     def seen_or_mark(self, event_id: str, now: float | None = None) -> bool:
         current = now if now is not None else time.time()
         with self._lock:
-            expired = [key for key, expires_at in self._seen.items() if expires_at <= current]
-            for key in expired:
-                self._seen.pop(key, None)
+            self._expire_seen(current)
             if event_id in self._seen:
                 return True
             if len(self._seen) >= self.max_entries:
@@ -39,9 +73,7 @@ class WebhookReplayGuard:
         """Check completed replays without reserving an event before delivery."""
         current = now if now is not None else time.time()
         with self._lock:
-            expired = [key for key, expires_at in self._seen.items() if expires_at <= current]
-            for key in expired:
-                self._seen.pop(key, None)
+            self._expire_seen(current)
             return event_id in self._seen
 
 

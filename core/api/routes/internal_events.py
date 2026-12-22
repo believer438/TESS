@@ -30,18 +30,32 @@ async def dispatch_event(event: EventEnvelope, request: Request) -> dict[str, st
     except WebhookVerificationError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 
-    # Mark only after strict subscriber delivery succeeds. If publication
-    # fails, the outbox worker must be able to retry the same signed event.
-    if _replay_guard.is_seen(event_id):
+    # Reserve atomically so concurrent duplicate requests cannot fan out twice.
+    # In-flight/failed requests return 503, allowing the outbox to retry safely.
+    claim = _replay_guard.claim(event_id)
+    if claim == "seen":
         return {"accepted": True, "duplicate": True, "event_id": event_id}
+    if claim in {"processing", "full"}:
+        raise HTTPException(
+            status_code=503,
+            detail="Livraison événementielle déjà en cours ou saturée",
+        )
 
     platform = getattr(request.app.state, "platform", None)
     event_bus = getattr(platform, "event_bus", None)
     if event_bus is None:
+        _replay_guard.release(event_id)
         raise HTTPException(status_code=503, detail="Event Bus indisponible")
+    delivered = False
     try:
         await event_bus.publish(event, persist=False, strict=True)
     except EventDeliveryError as exc:
         raise HTTPException(status_code=503, detail="Livraison événementielle incomplète") from exc
-    _replay_guard.seen_or_mark(event_id)
+    else:
+        delivered = True
+    finally:
+        if delivered:
+            _replay_guard.complete(event_id)
+        else:
+            _replay_guard.release(event_id)
     return {"accepted": True, "duplicate": False, "event_id": event_id}

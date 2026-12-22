@@ -9,3 +9,11 @@ DLQ. Aucun worker ne doit bloquer une requête utilisateur longue.
 variables, le runtime reste en `ARCHITECTURE_ONLY` et n'effectue aucun appel
 réseau. Les événements envoyés au dispatcher portent une signature HMAC
 `X-TESS-Event-Signature`.
+
+Le dispatcher interne réserve atomiquement un événement pendant sa livraison,
+refuse les doublons simultanés avec `503` (le worker peut alors retenter), puis
+enregistre le replay après succès. Ce garde-fou est en mémoire et ne couvre que
+le processus courant avec une fenêtre TTL : un redémarrage ou plusieurs
+réplicas peuvent redélivrer un événement. Les effets des abonnés doivent donc
+rester idempotents; une inbox durable partagée est nécessaire avant d'activer
+plusieurs réplicas avec garantie d'idempotence distribuée.

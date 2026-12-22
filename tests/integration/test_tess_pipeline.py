@@ -139,6 +139,37 @@ def test_internal_event_failed_delivery_can_be_retried(
         unsubscribe()
 
 
+def test_internal_event_in_progress_duplicate_returns_retryable_503(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from core.api.routes.internal_events import _replay_guard
+
+    monkeypatch.setenv("TESS_OUTBOX_DISPATCH_SECRET", "dispatch-secret")
+    event_id = "evt_dispatch_in_progress_1"
+    payload = {
+        "event_id": event_id,
+        "event_type": "OUTBOX_IN_PROGRESS_TEST",
+        "version": 1,
+        "timestamp": "2026-09-30T00:00:00+00:00",
+        "producer": "outbox-worker",
+        "correlation_id": "corr_dispatch_in_progress_1",
+        "payload": {},
+    }
+    raw = json.dumps(payload, separators=(",", ":")).encode()
+    timestamp = str(int(time.time()))
+    headers = {
+        "X-TESS-Event-Id": event_id,
+        "X-TESS-Event-Timestamp": timestamp,
+        "X-TESS-Event-Signature": event_signature(raw, "dispatch-secret", timestamp),
+    }
+    assert _replay_guard.claim(event_id) == "claimed"
+    try:
+        response = client.post("/internal/v1/events/dispatch", content=raw, headers=headers)
+        assert response.status_code == 503
+    finally:
+        _replay_guard.release(event_id)
+
+
 def test_trace_headers_are_preserved_when_safe(client: TestClient) -> None:
     response = client.get(
         "/api/v1/health",

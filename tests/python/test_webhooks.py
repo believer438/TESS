@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -28,6 +29,19 @@ def test_webhook_signature_and_replay_guard() -> None:
     assert guard.seen_or_mark("evt_1", now=100) is False
     assert guard.seen_or_mark("evt_1", now=101) is True
     assert guard.seen_or_mark("evt_1", now=111) is False
+
+
+def test_webhook_replay_guard_claim_is_atomic_for_concurrent_dispatches() -> None:
+    guard = WebhookReplayGuard(max_entries=10)
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        claims = list(executor.map(lambda _: guard.claim("evt_race"), range(32)))
+
+    assert claims.count("claimed") == 1
+    assert claims.count("processing") == 31
+    guard.release("evt_race")
+    assert guard.claim("evt_race") == "claimed"
+    guard.complete("evt_race")
+    assert guard.claim("evt_race") == "seen"
 
 
 @pytest.mark.parametrize(
