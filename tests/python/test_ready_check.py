@@ -86,7 +86,7 @@ def test_ready_check_labels_bid_configured_client_as_not_probed():
         IdentitySettings(
             oidc_issuer="https://b-id-login.onrender.com",
             oidc_introspection_url="https://b-id-login.onrender.com/oauth/introspect",
-            oidc_audience="tess-api",
+            oidc_audience="b-id",
             oidc_client_id="tess-private-client",
             oidc_client_secret="server-secret-test-only",
         )

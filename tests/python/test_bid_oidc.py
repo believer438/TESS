@@ -43,7 +43,7 @@ def _introspector(
     return BIDTokenIntrospector(
         issuer="https://b-id-login.onrender.com",
         introspection_url="https://b-id-login.onrender.com/oauth/introspect",
-        audience="tess-api",
+        audience="b-id",
         client_id="tess-server",
         client_secret="server-secret-test-only",
         client=client,
@@ -235,6 +235,17 @@ def test_bid_oidc_configuration_rejects_partial_confidential_client() -> None:
         BIDTokenIntrospector.from_settings(settings)
 
 
+def test_bid_oidc_configuration_requires_b_id_token_audience() -> None:
+    with pytest.raises(ValueError, match="audience.*`b-id`"):
+        BIDTokenIntrospector(
+            issuer="https://b-id-login.onrender.com",
+            introspection_url="https://b-id-login.onrender.com/oauth/introspect",
+            audience="tess-api",
+            client_id="tess-server",
+            client_secret="server-secret-test-only",
+        )
+
+
 @pytest.mark.parametrize(
     "issuer,introspection_url",
     [
@@ -249,7 +260,7 @@ def test_bid_oidc_rejects_unsafe_or_invalid_urls(issuer: str, introspection_url:
         BIDTokenIntrospector(
             issuer=issuer,
             introspection_url=introspection_url,
-            audience="tess-api",
+            audience="b-id",
             client_id="tess-server",
             client_secret="server-secret-test-only",
         )

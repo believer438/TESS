@@ -111,8 +111,9 @@ La validation B-ID utilise l'introspection côté serveur. B-ID valide la
 signature, l'audience `b-id`, l'issuer et la session active avant de répondre;
 sa réponse RFC 7662 ne contient pas de claim `aud`, mais contient `client_id`.
 TESS vérifie donc l'issuer, le `client_id` exact configuré, l'activité et
-l'expiration. Si un fournisseur inclut `aud` dans sa réponse, TESS le compare
-aussi à la valeur configurée. Seuls les scopes renvoyés par B-ID sont transmis.
+l'expiration. La configuration refuse au démarrage toute audience autre que
+`b-id`. Si B-ID inclut `aud` dans sa réponse, TESS le compare à cette valeur.
+Seuls les scopes renvoyés par B-ID sont transmis.
 L'intégration reste désactivée tant que l'audience et les identifiants du client
 confidentiel ne sont pas fournis.
 Le login et le renouvellement B-ID doivent rester dans le flux OAuth/OIDC de

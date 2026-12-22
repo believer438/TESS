@@ -38,6 +38,8 @@ class BIDTokenIntrospector:
         timeout_seconds: float = 5.0,
         client: httpx.AsyncClient | None = None,
     ) -> None:
+        if audience != "b-id":
+            raise ValueError("L'audience des access tokens B-ID doit être `b-id`.")
         for name, url in (("issuer", issuer), ("introspection", introspection_url)):
             parsed = urlsplit(url)
             if parsed.scheme != "https" or not parsed.hostname:
