@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from fastapi import HTTPException, status
 from sqlalchemy import select
 
 from core.config import get_settings
@@ -42,6 +43,8 @@ class IdentityService:
         return self._db_available
 
     async def login(self, email: str, password: str) -> TokenResponse:
+        if self._oidc_introspector is not None:
+            raise self._bid_managed_error()
         if not self._db_available:
             return await self._stub.login(email, password)
 
@@ -61,6 +64,8 @@ class IdentityService:
             return await self._stub.login(email, password)
 
     async def logout(self, token: str) -> None:
+        if self._oidc_introspector is not None:
+            raise self._bid_managed_error()
         if not self._db_available:
             await self._stub.logout(token)
             return
@@ -82,6 +87,8 @@ class IdentityService:
             await self._stub.logout(token)
 
     async def refresh(self, token: str) -> TokenResponse:
+        if self._oidc_introspector is not None:
+            raise self._bid_managed_error()
         if not self._db_available:
             return await self._stub.refresh(token)
 
@@ -125,6 +132,12 @@ class IdentityService:
     async def validate_token(self, token: str | None) -> UserContext | None:
         if not token:
             return None
+
+        # Once B-ID is configured, it is the sole authority. In particular,
+        # local JWTs and previously issued in-memory stub tokens must not be
+        # accepted as a fallback when introspection rejects or cannot reach B-ID.
+        if self._oidc_introspector is not None:
+            return await self._oidc_introspector.validate(token)
 
         if not self._db_available:
             return await self._validate_degraded_token(token)
@@ -171,13 +184,20 @@ class IdentityService:
             return await self._validate_degraded_token(token)
 
     async def _validate_degraded_token(self, token: str) -> UserContext | None:
-        """Validate a known local stub token, then optionally an external B-ID token."""
+        """Validate through B-ID when configured; otherwise use the local stub."""
+        if self._oidc_introspector is not None:
+            return await self._oidc_introspector.validate(token)
         local_user = await self._stub.validate_token(token)
         if local_user is not None:
             return local_user
-        if self._oidc_introspector is not None:
-            return await self._oidc_introspector.validate(token)
         return None
+
+    @staticmethod
+    def _bid_managed_error() -> HTTPException:
+        return HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="L'authentification est centralisée par B-ID; utiliser le flux OIDC.",
+        )
 
     async def get_user(self, user_id: str) -> dict:
         if not self._db_available:

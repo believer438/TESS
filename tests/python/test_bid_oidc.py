@@ -12,6 +12,7 @@ from fastapi import HTTPException
 
 from core.config.settings import IdentitySettings
 from core.api.services.identity import IdentityService
+from core.api.stubs.identity import IdentityStub
 from core.identity.oidc import BIDTokenIntrospector
 from core.identity import routes as identity_routes
 
@@ -89,6 +90,41 @@ async def test_bid_opaque_token_uses_introspection_when_tess_database_is_availab
     assert user is not None
     assert user.user_id == "user-123"
     assert user.permissions == ["city.report:create"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("db_available", [False, True])
+async def test_bid_configuration_rejects_local_stub_tokens_even_on_provider_failure(
+    db_available: bool,
+) -> None:
+    local_stub = IdentityStub()
+    local_token = (await local_stub.login("local@example.test", "password")).access_token
+    validator = _introspector(_payload(active=False))
+    identity = IdentityService(db_available=db_available, oidc_introspector=validator)
+    # Simulate a token issued before the deployment switched to B-ID or during
+    # a previous local fallback. The same validator boundary must reject it.
+    identity._stub = local_stub
+    try:
+        assert await identity.validate_token(local_token) is None
+    finally:
+        await validator._client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_bid_configuration_disables_local_login_refresh_and_logout() -> None:
+    validator = _introspector(_payload())
+    identity = IdentityService(oidc_introspector=validator)
+    try:
+        for operation in (
+            lambda: identity.login("user@example.test", "password"),
+            lambda: identity.refresh("local-token"),
+            lambda: identity.logout("local-token"),
+        ):
+            with pytest.raises(HTTPException) as error:
+                await operation()
+            assert error.value.status_code == 501
+    finally:
+        await validator._client.aclose()
 
 
 @pytest.mark.asyncio

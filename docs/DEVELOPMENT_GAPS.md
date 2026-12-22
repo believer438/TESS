@@ -76,10 +76,14 @@ Le validateur RFC 7662 est présent dans `core/identity/oidc.py` et utilise le
 client confidentiel uniquement côté serveur. Il refuse les tokens inactifs,
 expirés ou dont l'issuer/audience ne correspondent pas. Tant que les variables
 ci-dessus sont vides, l'authentification B-ID reste désactivée; l'auth locale
-TESS n'est pas remplacée. Le contrat B-ID réellement émis et son fonctionnement
-depuis l'environnement de déploiement restent à vérifier. Le login B-ID côté
-client, la révocation/fin de session B-ID et le mapping des `sub` B-ID vers les
-identifiants locaux UUID des fonctionnalités d'identité TESS restent à intégrer.
+TESS reste disponible. Dès qu'un client B-ID confidentiel est configuré,
+`IdentityService` délègue exclusivement la validation à B-ID et refuse ses
+opérations locales de login, refresh et logout; il ne revient pas aux JWT TESS
+ou au stub si l'introspection échoue. Le contrat B-ID réellement émis et son
+fonctionnement depuis l'environnement de déploiement restent à vérifier. Le
+login B-ID côté client, la révocation/fin de session B-ID et le mapping des
+`sub` B-ID vers les identifiants locaux UUID des fonctionnalités d'identité
+TESS restent à intégrer.
 
 La découverte publique interrogée le 2026-12-21 confirme l'issuer
 `https://b-id-login.onrender.com`, l'introspection `/oauth/introspect`, la
