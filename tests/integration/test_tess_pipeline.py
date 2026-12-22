@@ -92,6 +92,53 @@ def test_internal_event_dispatch_requires_signature_and_is_idempotent(
     assert invalid.status_code == 401
 
 
+def test_internal_event_failed_delivery_can_be_retried(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TESS_OUTBOX_DISPATCH_SECRET", "dispatch-secret")
+    event_id = "evt_retry_delivery_1"
+    payload = {
+        "event_id": event_id,
+        "event_type": "OUTBOX_RETRY_TEST",
+        "version": 1,
+        "timestamp": "2026-09-30T00:00:00+00:00",
+        "producer": "outbox-worker",
+        "correlation_id": "corr_retry_delivery_1",
+        "payload": {},
+    }
+    import json
+
+    raw = json.dumps(payload, separators=(",", ":")).encode()
+    timestamp = str(int(time.time()))
+    headers = {
+        "X-TESS-Event-Id": event_id,
+        "X-TESS-Event-Timestamp": timestamp,
+        "X-TESS-Event-Signature": event_signature(raw, "dispatch-secret", timestamp),
+    }
+    bus = client.app.state.platform.event_bus
+    attempts = 0
+
+    async def fail_once(_event):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("temporary subscriber failure")
+
+    unsubscribe = bus.subscribe("OUTBOX_RETRY_TEST", fail_once)
+    try:
+        failed = client.post("/internal/v1/events/dispatch", content=raw, headers=headers)
+        assert failed.status_code >= 500
+        retried = client.post("/internal/v1/events/dispatch", content=raw, headers=headers)
+        assert retried.status_code == 202, retried.text
+        assert retried.json()["duplicate"] is False
+        duplicate = client.post("/internal/v1/events/dispatch", content=raw, headers=headers)
+        assert duplicate.status_code == 202
+        assert duplicate.json()["duplicate"] is True
+        assert attempts == 2
+    finally:
+        unsubscribe()
+
+
 def test_trace_headers_are_preserved_when_safe(client: TestClient) -> None:
     response = client.get(
         "/api/v1/health",

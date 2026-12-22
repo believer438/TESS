@@ -35,6 +35,15 @@ class WebhookReplayGuard:
             self._seen[event_id] = current + self.ttl_seconds
             return False
 
+    def is_seen(self, event_id: str, now: float | None = None) -> bool:
+        """Check completed replays without reserving an event before delivery."""
+        current = now if now is not None else time.time()
+        with self._lock:
+            expired = [key for key, expires_at in self._seen.items() if expires_at <= current]
+            for key in expired:
+                self._seen.pop(key, None)
+            return event_id in self._seen
+
 
 def verify_webhook_signature(
     *,
