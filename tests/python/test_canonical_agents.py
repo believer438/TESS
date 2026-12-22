@@ -21,6 +21,35 @@ def test_canonical_registry_has_exactly_four_business_agents():
     ]
 
 
+def test_platform_bootstrap_applies_configured_autonomy_budget(monkeypatch):
+    from core.config import get_settings
+    from bootstrap import shutdown_platform
+
+    monkeypatch.setenv("TESS_AUTONOMY_MAX_STEPS", "9")
+    monkeypatch.setenv("TESS_AUTONOMY_MAX_PARALLEL_STEPS", "2")
+    monkeypatch.setenv("TESS_AUTONOMY_MAX_RUNTIME_SECONDS", "75")
+    monkeypatch.setenv("TESS_AUTONOMY_MAX_EXTERNAL_CALLS", "5")
+    monkeypatch.setenv("TESS_AUTONOMY_MAX_RETRIES_PER_STEP", "1")
+    get_settings.cache_clear()
+
+    async def run():
+        platform = await bootstrap_platform(connect_db=False)
+        try:
+            budget = platform.core_orchestrator.autonomy_budget
+            assert budget.max_steps == 9
+            assert budget.max_parallel_steps == 2
+            assert budget.max_runtime_seconds == 75
+            assert budget.max_external_calls == 5
+            assert budget.max_retries_per_step == 1
+        finally:
+            await shutdown_platform(platform)
+
+    try:
+        asyncio.run(run())
+    finally:
+        get_settings.cache_clear()
+
+
 def test_production_bootstrap_does_not_activate_legacy_agents():
     platform = asyncio.run(bootstrap_platform(connect_db=False))
     assert platform.agent_count() == 4

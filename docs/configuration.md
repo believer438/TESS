@@ -55,6 +55,11 @@ Tous les modules sont chargés automatiquement via `core/config/env.py` → `env
 | `TESS_AUTH_REQUIRED` | `true` | Exiger authentification sur les routes protégées |
 | `TESS_AUTH_DEV_BYPASS` | `false` | Bypass auth de développement (à activer explicitement et uniquement localement) |
 | `TESS_AGENT_PLUGIN_MODULES` | `[]` | Modules Python de plugins agents de confiance, au format tableau JSON |
+| `TESS_AUTONOMY_MAX_STEPS` | `32` | Nombre maximum de tâches dans un plan de mission |
+| `TESS_AUTONOMY_MAX_PARALLEL_STEPS` | `8` | Nombre maximum de délégations exécutées en parallèle |
+| `TESS_AUTONOMY_MAX_RUNTIME_SECONDS` | `300` | Durée totale maximale d'un plan de mission |
+| `TESS_AUTONOMY_MAX_EXTERNAL_CALLS` | `16` | Nombre maximum d'appels aux tools enregistrés dans un plan |
+| `TESS_AUTONOMY_MAX_RETRIES_PER_STEP` | `2` | Reprises maximales d'un échec explicitement temporaire dans `AutonomousRuntime`; les délégations métier ne sont pas rejouées automatiquement |
 | `TESS_API_KEYS` | `[]` | Clés API au format `key_id=secret|scope1,scope2` (préférer un secret manager) |
 | `TESS_ORCHESTRATOR_URL` | `http://localhost:8001` | URL service orchestrateur |
 | `TESS_IDENTITY_URL` | `http://localhost:8002` | URL service identité |

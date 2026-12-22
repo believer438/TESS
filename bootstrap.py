@@ -43,6 +43,7 @@ from core.memory.service import UserMemoryService
 from core.notifications.service import NotificationService
 from core.learning.service import LearningService
 from core.knowledge.rag import RAGService
+from core.config import get_settings as get_tess_settings
 from core.autonomy.gatekeeper import AutonomyGatekeeper
 from core.autonomy.models import AutonomyBudget
 from core.city.service import CityKnowledgeService
@@ -239,6 +240,15 @@ async def bootstrap_platform(
     5. Audit + Policy + Monitoring
     """
     db_available = await connect_database() if connect_db else False
+    platform_settings = get_tess_settings().platform
+    if autonomy_budget is None:
+        autonomy_budget = AutonomyBudget(
+            max_steps=platform_settings.autonomy_max_steps,
+            max_parallel_steps=platform_settings.autonomy_max_parallel_steps,
+            max_runtime_seconds=platform_settings.autonomy_max_runtime_seconds,
+            max_external_calls=platform_settings.autonomy_max_external_calls,
+            max_retries_per_step=platform_settings.autonomy_max_retries_per_step,
+        )
 
     # Keep one model/provider instance across Core classification/planning and
     # final dialogue generation; the configured provider remains the only one.
@@ -286,8 +296,7 @@ async def bootstrap_platform(
     )
 
     skill_registry: SkillRegistry = get_skill_registry()
-    from core.config import get_settings as get_tess_settings
-    connect: ConnectService = ConnectService(platform_settings=get_tess_settings().platform)
+    connect: ConnectService = ConnectService(platform_settings=platform_settings)
     orchestrator.bind_connect_service(connect)
     ecosystem = EcosystemRegistry(
         store=PostgresEcosystemStore(db_manager) if db_available else None

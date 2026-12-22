@@ -28,6 +28,11 @@ class PlatformSettings(BaseSettings):
     external_mode: str = "PRODUCTION"
     allow_mock_connectors: bool = False
     agent_plugin_modules: list[str] = Field(default_factory=list)
+    autonomy_max_steps: int = Field(default=32, ge=1, le=1000)
+    autonomy_max_parallel_steps: int = Field(default=8, ge=1, le=64)
+    autonomy_max_runtime_seconds: float = Field(default=300, gt=0, le=86_400)
+    autonomy_max_external_calls: int = Field(default=16, ge=0, le=500)
+    autonomy_max_retries_per_step: int = Field(default=2, ge=0, le=10)
     log_level: str = "info"
     service: str = "tess-platform"
 

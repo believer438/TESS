@@ -183,6 +183,24 @@ def test_agent_module_allowlist_reads_json_from_platform_environment(monkeypatch
     assert settings.agent_plugin_modules == ["tess_custom_agents.catalog"]
 
 
+def test_autonomy_budget_reads_bounded_server_configuration(monkeypatch) -> None:
+    from core.config.settings import PlatformSettings
+
+    monkeypatch.setenv("TESS_AUTONOMY_MAX_STEPS", "18")
+    monkeypatch.setenv("TESS_AUTONOMY_MAX_PARALLEL_STEPS", "3")
+    monkeypatch.setenv("TESS_AUTONOMY_MAX_RUNTIME_SECONDS", "90")
+    monkeypatch.setenv("TESS_AUTONOMY_MAX_EXTERNAL_CALLS", "6")
+    monkeypatch.setenv("TESS_AUTONOMY_MAX_RETRIES_PER_STEP", "1")
+
+    settings = PlatformSettings(_env_file=None)
+
+    assert settings.autonomy_max_steps == 18
+    assert settings.autonomy_max_parallel_steps == 3
+    assert settings.autonomy_max_runtime_seconds == 90
+    assert settings.autonomy_max_external_calls == 6
+    assert settings.autonomy_max_retries_per_step == 1
+
+
 def test_production_bootstrap_loads_configured_agent_modules(monkeypatch) -> None:
     from types import SimpleNamespace
 
