@@ -205,7 +205,7 @@ CITY_AGENT = _agent(
 MARKET_AGENT = _agent(
     id="market-agent", name="MarketAgent", domain="commerce",
     description="Commerce B-Market, produits, commandes, livraisons et litiges.",
-    permissions=["commerce:read", "commerce:cart", "commerce:order"],
+    permissions=["commerce:read"],
     tools=["search_product", "get_product"],
     scope=["market", "commerce", "orders", "delivery", "disputes"],
     can=["consulter le catalogue réel", "suivre une commande", "préparer une action commerciale"],
@@ -216,7 +216,7 @@ MARKET_AGENT = _agent(
 BANK_AGENT = _agent(
     id="bank-agent", name="BankAgent", domain="finance",
     description="Consultations financières et opérations autorisées.",
-    permissions=["banking:read", "payment:request"],
+    permissions=["banking:read"],
     # La vérification finale d'une opération appartient à l'orchestrateur et
     # TaskReconciler; ce n'est pas un outil que le BankAgent peut s'accorder.
     tools=["get_balance", "payment_status"],

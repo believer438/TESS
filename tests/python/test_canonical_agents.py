@@ -65,9 +65,19 @@ def test_canonical_market_agent_has_its_declared_search_tool_registered():
 
     assert tool is not None
     assert "market-agent" in tool.agent_ids
+    assert tool.permissions == ["commerce:read"]
     assert binding is not None
     assert (binding.connector_id, binding.operation) == ("ecommerce", "search_products")
     assert platform.tess.summary()["agent_tool_coverage"]["market-agent"]["missing"] == []
+    registered, params = platform.tool_registry._validate_call(
+        "search_product",
+        {"query": "sac"},
+        agent_id="market-agent",
+        permissions=["commerce:read"],
+        confirmed=False,
+    )
+    assert registered.definition is tool
+    assert params == {"query": "sac"}
 
 
 def test_bank_agent_declares_only_registered_tools_and_keeps_verification_in_core():
@@ -76,7 +86,21 @@ def test_bank_agent_declares_only_registered_tools_and_keeps_verification_in_cor
 
     assert bank is not None
     assert set(bank.definition.tools) == {"get_balance", "payment_status"}
+    assert bank.definition.permissions == ["banking:read"]
     assert platform.tess.summary()["agent_tool_coverage"]["bank-agent"]["missing"] == []
+
+
+def test_canonical_agent_permissions_match_their_registered_tools():
+    platform = asyncio.run(bootstrap_platform(connect_db=False))
+
+    for definition in platform.agent_registry.list_definitions():
+        required = {
+            permission
+            for tool_id in definition.tools
+            if (tool := platform.tool_registry.get(tool_id)) is not None
+            for permission in tool.permissions
+        }
+        assert required <= set(definition.permissions), definition.id
 
 
 def test_bootstrap_registers_support_tools_against_core_services():

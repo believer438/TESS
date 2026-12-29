@@ -128,6 +128,16 @@ def _schema_error(value: Any, schema: dict[str, Any], path: str = "$") -> str | 
 
 # Permissions et risque par opération (surcharge)
 _OPERATION_META: dict[str, dict[str, Any]] = {
+    "search_products": {
+        "permissions": ["commerce:read"],
+        "risk_level": RiskLevel.LOW,
+        "confirmation_required": False,
+    },
+    "get_product": {
+        "permissions": ["commerce:read"],
+        "risk_level": RiskLevel.LOW,
+        "confirmation_required": False,
+    },
     "read_balance": {
         "permissions": ["banking:read"],
         "risk_level": RiskLevel.HIGH,

@@ -153,7 +153,8 @@ plus de solde, transaction ou paiement synthétique comme vérifié. La connexio
 à un provider bancaire réel autorisé reste à configurer avant tout usage métier.
 Le connecteur e-commerce adopte aussi un refus fermé : sans URL B-Market
 configurée, il ne retourne aucun produit, prix, panier ou commande synthétique,
-et `ProductSearchAgent` rapporte `UNAVAILABLE`. Le contrat HTTP B-Market existe,
+et `MarketAgent` rapporte `UNAVAILABLE`. Ses tools de lecture exigent
+`commerce:read`, conformément au contrat de l'agent; le contrat HTTP B-Market existe,
 mais sa configuration et sa réponse réelle restent à vérifier.
 Les providers hôpital, université, messagerie et télécom ne déclarent plus
 de contacts, horaires, conversations, appels ou messages fictifs comme succès;
