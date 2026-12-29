@@ -12,6 +12,7 @@ from core.api.schemas import TokenResponse, UserContext
 from core.api.stubs.identity import IdentityStub
 from core.database import db_manager
 from core.database.models.identity import Session
+from core.identity.config import local_password_auth_allowed
 from core.identity.mappers import as_uuid, is_session_active
 from core.identity.oidc import BIDTokenIntrospector
 from core.identity.schemas import LoginRequest as IdentityLoginRequest
@@ -37,6 +38,14 @@ class IdentityService:
             if oidc_introspector is not None
             else BIDTokenIntrospector.from_settings(get_settings().identity)
         )
+        tess_settings = get_settings()
+        self._local_auth_allowed = (
+            self._oidc_introspector is None
+            and local_password_auth_allowed(
+                environment=tess_settings.platform.env,
+                oidc_client_id=tess_settings.identity.oidc_client_id,
+            )
+        )
 
     @property
     def uses_real_backend(self) -> bool:
@@ -45,6 +54,7 @@ class IdentityService:
     async def login(self, email: str, password: str) -> TokenResponse:
         if self._oidc_introspector is not None:
             raise self._bid_managed_error()
+        self._ensure_local_auth_available()
         if not self._db_available:
             return await self._stub.login(email, password)
 
@@ -66,6 +76,7 @@ class IdentityService:
     async def logout(self, token: str) -> None:
         if self._oidc_introspector is not None:
             raise self._bid_managed_error()
+        self._ensure_local_auth_available()
         if not self._db_available:
             await self._stub.logout(token)
             return
@@ -89,6 +100,7 @@ class IdentityService:
     async def refresh(self, token: str) -> TokenResponse:
         if self._oidc_introspector is not None:
             raise self._bid_managed_error()
+        self._ensure_local_auth_available()
         if not self._db_available:
             return await self._stub.refresh(token)
 
@@ -139,6 +151,9 @@ class IdentityService:
         if self._oidc_introspector is not None:
             return await self._oidc_introspector.validate(token)
 
+        if not self._local_auth_allowed:
+            return None
+
         if not self._db_available:
             return await self._validate_degraded_token(token)
 
@@ -184,9 +199,11 @@ class IdentityService:
             return await self._validate_degraded_token(token)
 
     async def _validate_degraded_token(self, token: str) -> UserContext | None:
-        """Validate through B-ID when configured; otherwise use the local stub."""
+        """Validate through B-ID or an explicitly development-only local stub."""
         if self._oidc_introspector is not None:
             return await self._oidc_introspector.validate(token)
+        if not self._local_auth_allowed:
+            return None
         local_user = await self._stub.validate_token(token)
         if local_user is not None:
             return local_user
@@ -198,6 +215,13 @@ class IdentityService:
             status_code=status.HTTP_501_NOT_IMPLEMENTED,
             detail="L'authentification est centralisée par B-ID; utiliser le flux OIDC.",
         )
+
+    def _ensure_local_auth_available(self) -> None:
+        if not self._local_auth_allowed:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="B-ID doit être configuré avant d'activer l'authentification dans cet environnement.",
+            )
 
     async def get_user(self, user_id: str, *, access_token: str | None = None) -> dict:
         if self._oidc_introspector is not None:
@@ -229,6 +253,14 @@ class IdentityService:
                 ),
             }
 
+        if not self._local_auth_allowed:
+            return {
+                "user_id": user_id,
+                "display_name": None,
+                "email": "",
+                "email_verified": None,
+            }
+
         if not self._db_available:
             return await self._stub.get_user(user_id)
 
@@ -248,6 +280,12 @@ class IdentityService:
             return await self._stub.get_user(user_id)
 
     async def health(self) -> dict:
+        if self._oidc_introspector is None and not self._local_auth_allowed:
+            return {
+                "status": "UNAVAILABLE",
+                "backend": "bid_unconfigured",
+                "db_connected": self._db_available,
+            }
         if not self._db_available:
             stub_h = await self._stub.health()
             return {**stub_h, "backend": "stub", "db_connected": False}

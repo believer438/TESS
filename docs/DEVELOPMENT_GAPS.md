@@ -60,7 +60,8 @@ de politique de suppression.
 
 - [ ] Créer et activer le client confidentiel T.E.S.S. dans B-ID, puis configurer
   `TESS_IDENTITY_OIDC_AUDIENCE`, `TESS_IDENTITY_OIDC_CLIENT_ID` et le secret privé
-  `TESS_IDENTITY_OIDC_CLIENT_SECRET` dans l'environnement serveur.
+  `TESS_IDENTITY_OIDC_CLIENT_SECRET` dans l'environnement serveur; définir aussi
+  `TESS_ENV=production` dans le déploiement.
 - [ ] Vérifier une introspection réelle avec un access token de test et confirmer
   l'issuer, l'audience, le sujet, l'expiration et les scopes renvoyés par B-ID.
 - [ ] Configurer et vérifier les scopes applicatifs T.E.S.S. dans B-ID. La
@@ -78,10 +79,13 @@ expirés, d'un issuer différent ou associés à un autre `client_id`. B-ID vér
 l'audience `b-id` du JWT avant de répondre, mais omet `aud` de sa réponse
 d'introspection; TESS ne requiert donc ce claim que lorsqu'un fournisseur le
 retourne. Tant que les variables
-ci-dessus sont vides, l'authentification B-ID reste désactivée; l'auth locale
-TESS reste disponible. Dès qu'un client B-ID confidentiel est configuré,
-`IdentityService` délègue exclusivement la validation à B-ID et refuse ses
-opérations locales de login, refresh et logout; il ne revient pas aux JWT TESS
+ci-dessus sont vides, l'authentification B-ID reste désactivée. L'authentification
+locale TESS n'est disponible que dans les environnements `development`, `dev`,
+`test` et `testing`; un environnement de production sans B-ID refuse login,
+refresh et logout et ne valide aucun token local. Dès qu'un client B-ID
+confidentiel est configuré, `IdentityService` délègue exclusivement la
+validation à B-ID et refuse ses opérations locales de login, refresh et logout;
+il ne revient pas aux JWT TESS
 ou au stub si l'introspection échoue. Le contrat de réponse a été comparé au
 code B-ID local; son fonctionnement depuis l'environnement de déploiement reste
 à vérifier avec un jeton réel. Le

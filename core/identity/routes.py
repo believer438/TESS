@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from core.config import get_settings as get_tess_settings
+from core.identity.config import local_password_auth_allowed
 
 from .dependencies import ActiveSession, CurrentUserId, DbSession, IdentityContext
 from .mappers import to_device_response
@@ -51,11 +52,23 @@ router = APIRouter(prefix="/api/v1", tags=["identity"])
 
 
 def _ensure_local_auth_enabled() -> None:
-    """Keep the local password flow out of deployments centralised on B-ID."""
-    if get_tess_settings().identity.oidc_client_id:
+    """Permit local passwords only for isolated development/test environments."""
+    settings = get_tess_settings()
+    if not local_password_auth_allowed(
+        environment=settings.platform.env,
+        oidc_client_id=settings.identity.oidc_client_id,
+    ):
         raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail="L'authentification est centralisée par B-ID pour ce déploiement.",
+            status_code=(
+                status.HTTP_501_NOT_IMPLEMENTED
+                if settings.identity.oidc_client_id
+                else status.HTTP_503_SERVICE_UNAVAILABLE
+            ),
+            detail=(
+                "L'authentification est centralisée par B-ID pour ce déploiement."
+                if settings.identity.oidc_client_id
+                else "B-ID doit être configuré avant d'activer l'authentification dans cet environnement."
+            ),
         )
 
 

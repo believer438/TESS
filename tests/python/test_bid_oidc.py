@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import time
+from types import SimpleNamespace
 from urllib.parse import parse_qs
 
 import httpx
@@ -271,10 +272,38 @@ def test_bid_configuration_disables_local_password_authentication(monkeypatch) -
     monkeypatch.setattr(
         identity_routes,
         "get_tess_settings",
-        lambda: type("Settings", (), {"identity": settings})(),
+        lambda: SimpleNamespace(
+            identity=settings,
+            platform=SimpleNamespace(env="development"),
+        ),
     )
 
     with pytest.raises(HTTPException) as error:
         identity_routes._ensure_local_auth_enabled()
 
     assert error.value.status_code == 501
+
+
+@pytest.mark.asyncio
+async def test_production_without_bid_fails_closed_instead_of_issuing_local_tokens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from core.api.services import identity as identity_service_module
+
+    settings = SimpleNamespace(
+        identity=IdentitySettings(_env_file=None),
+        platform=SimpleNamespace(env="production"),
+    )
+    monkeypatch.setattr(identity_service_module, "get_settings", lambda: settings)
+    identity = IdentityService(db_available=False)
+
+    for operation in (
+        lambda: identity.login("citizen@example.test", "password"),
+        lambda: identity.refresh("local-token"),
+        lambda: identity.logout("local-token"),
+    ):
+        with pytest.raises(HTTPException) as error:
+            await operation()
+        assert error.value.status_code == 503
+    assert await identity.validate_token("stub-token") is None
+    assert (await identity.health())["status"] == "UNAVAILABLE"
