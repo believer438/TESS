@@ -425,14 +425,20 @@ class ToolRegistry(Protocol):
         permissions: list[str] | None = None,
         confirmed: bool = False,
         execution_context: dict[str, Any] | None = None,
+        connect_service: ConnectService | None = None,
     ) -> dict[str, Any]: ...
 
 
 class InMemoryToolRegistry:
     """Registre in-memory — définitions + exécution via ConnectService."""
 
-    def __init__(self) -> None:
+    def __init__(self, event_bus: Any | None = None) -> None:
         self._tools: dict[str, RegisteredTool] = {}
+        self.event_bus = event_bus
+
+    def set_event_bus(self, event_bus: Any | None) -> None:
+        """Branche le bus partagé utilisé pour tracer les appels de tools."""
+        self.event_bus = event_bus
 
     def register(
         self,
@@ -598,6 +604,7 @@ class InMemoryToolRegistry:
         permissions: list[str] | None = None,
         confirmed: bool = False,
         execution_context: dict[str, Any] | None = None,
+        connect_service: ConnectService | None = None,
     ) -> dict[str, Any]:
         registered, validated_params = self._validate_call(
             tool_id,
@@ -606,21 +613,78 @@ class InMemoryToolRegistry:
             permissions=permissions,
             confirmed=confirmed,
         )
-        if registered.handler is None:
-            return await asyncio.to_thread(
-                self.execute,
-                tool_id,
-                user_id,
-                validated_params,
-                agent_id=agent_id,
-                permissions=permissions,
-                confirmed=confirmed,
+        context = execution_context or {}
+        correlation_id = str(context.get("correlation_id") or "corr_unknown")
+        event_context = {
+            "tool_id": tool_id,
+            "agent_id": agent_id,
+            "mission_id": context.get("mission_id"),
+            "task_id": context.get("task_id"),
+        }
+        await self._publish_tool_event(
+            "TOOL_EXECUTION_STARTED", correlation_id, event_context
+        )
+        try:
+            if registered.handler is None:
+                payload = await asyncio.to_thread(
+                    self.execute,
+                    tool_id,
+                    user_id,
+                    validated_params,
+                    connect_service=connect_service,
+                    agent_id=agent_id,
+                    permissions=permissions,
+                    confirmed=confirmed,
+                )
+            else:
+                result = registered.handler(user_id, validated_params, context)
+                raw_payload = await result if inspect.isawaitable(result) else result
+                if not isinstance(raw_payload, dict):
+                    raise ValueError(f"Résultat invalide pour {tool_id}: objet attendu")
+                payload = self._validate_output(registered, raw_payload)
+        except Exception as exc:
+            await self._publish_tool_event(
+                "TOOL_EXECUTION_FINISHED",
+                correlation_id,
+                {
+                    **event_context,
+                    "tool_status": (
+                        "REJECTED"
+                        if isinstance(exc, (KeyError, PermissionError, ValueError))
+                        else "ERROR"
+                    ),
+                    "verified": False,
+                    "error_code": type(exc).__name__,
+                },
             )
-        result = registered.handler(user_id, validated_params, execution_context or {})
-        payload = await result if inspect.isawaitable(result) else result
-        if not isinstance(payload, dict):
-            raise ValueError(f"Résultat invalide pour {tool_id}: objet attendu")
-        return self._validate_output(registered, payload)
+            raise
+        verified = (
+            str(payload.get("status", "")).upper() == "SUCCESS"
+            and payload.get("verified") is True
+            and str(payload.get("mode", "")).upper() not in {"MOCK", "SIMULATED"}
+        )
+        await self._publish_tool_event(
+            "TOOL_EXECUTION_FINISHED",
+            correlation_id,
+            {
+                **event_context,
+                "tool_status": str(payload.get("status") or "UNKNOWN").upper()[:64],
+                "verified": verified,
+            },
+        )
+        return payload
+
+    async def _publish_tool_event(
+        self, event_type: str, correlation_id: str, payload: dict[str, Any]
+    ) -> None:
+        if self.event_bus is None:
+            return
+        from core.events.bus import create_event_envelope
+
+        await self.event_bus.publish(
+            create_event_envelope(event_type, "tool_registry", correlation_id, payload),
+            persist=False,
+        )
 
     def register_if_absent(
         self,

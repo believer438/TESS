@@ -286,7 +286,7 @@ async def test_canonical_agent_emits_redacted_tool_lifecycle_events() -> None:
     bus = AsyncEventBus()
     events = []
     bus.subscribe("*", events.append)
-    registry = InMemoryToolRegistry()
+    registry = InMemoryToolRegistry(event_bus=bus)
 
     async def handler(_user_id, _params, _context):
         return {
@@ -313,7 +313,6 @@ async def test_canonical_agent_emits_redacted_tool_lifecycle_events() -> None:
             permissions=["banking:read"], tools=["read_account"], scope=["bank"],
             can=["read account"], cannot=[],
         ),
-        _event_bus=bus,
         _tool_registry=registry,
     )
 

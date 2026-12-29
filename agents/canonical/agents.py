@@ -7,7 +7,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agents.base.agent import AgentDefinition, AgentHandleInput, AgentHandleResult, BaseAgent
-from core.events.bus import EventType
 
 
 @dataclass
@@ -92,13 +91,6 @@ class CanonicalAgent(BaseAgent):
                 output={"executed": False, "requires_confirmation": True, "tool_id": tool_id},
             )
 
-        correlation_id = str(input.context.get("correlation_id") or input.correlation_id)
-        event_context = {
-            "tool_id": tool_id,
-            "agent_id": self.definition.id,
-            "mission_id": input.mission_id,
-            "task_id": input.context.get("task_id"),
-        }
         try:
             execution_context = {
                 key: input.context[key]
@@ -108,13 +100,11 @@ class CanonicalAgent(BaseAgent):
                 )
                 if input.context.get(key) is not None
             }
-            await self.emit(
-                EventType.TOOL_EXECUTION_STARTED,
-                correlation_id,
-                event_context,
-            )
             async_execute = getattr(self._tool_registry, "execute_async", None)
             if callable(async_execute):
+                execution_context["correlation_id"] = str(
+                    input.context.get("correlation_id") or input.correlation_id
+                )
                 result = await async_execute(
                     tool_id,
                     str(input.context.get("user_id", "")),
@@ -137,16 +127,6 @@ class CanonicalAgent(BaseAgent):
                     confirmed=confirmed,
                 )
         except (KeyError, PermissionError, ValueError) as exc:
-            await self.emit(
-                EventType.TOOL_EXECUTION_FINISHED,
-                correlation_id,
-                {
-                    **event_context,
-                    "tool_status": "REJECTED",
-                    "verified": False,
-                    "error_code": type(exc).__name__,
-                },
-            )
             return AgentHandleResult(
                 agent_id=self.definition.id,
                 status="REJECTED",
@@ -154,31 +134,12 @@ class CanonicalAgent(BaseAgent):
                 output={"executed": False, "error": type(exc).__name__, "tool_id": tool_id},
             )
         except Exception as exc:
-            await self.emit(
-                EventType.TOOL_EXECUTION_FINISHED,
-                correlation_id,
-                {
-                    **event_context,
-                    "tool_status": "ERROR",
-                    "verified": False,
-                    "error_code": type(exc).__name__,
-                },
-            )
             raise
 
         verified = (
             str(result.get("status", "")).upper() == "SUCCESS"
             and result.get("verified") is True
             and str(result.get("mode", "")).upper() not in {"MOCK", "SIMULATED"}
-        )
-        await self.emit(
-            EventType.TOOL_EXECUTION_FINISHED,
-            correlation_id,
-            {
-                **event_context,
-                "tool_status": str(result.get("status") or "UNKNOWN").upper()[:64],
-                "verified": verified,
-            },
         )
         result_data = result.get("data")
         submission_status = (

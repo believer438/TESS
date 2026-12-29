@@ -162,13 +162,17 @@ class CoreEmergencyBootstrap:
     tool_registry: InMemoryToolRegistry
     event_bus: AsyncEventBus
 
+    def __post_init__(self) -> None:
+        self.tool_registry.set_event_bus(self.event_bus)
+
     @classmethod
     def create(cls) -> CoreEmergencyBootstrap:
-        return cls(
+        boot = cls(
             agent_registry=InMemoryAgentRegistry(),
             tool_registry=InMemoryToolRegistry(),
             event_bus=AsyncEventBus(),
         )
+        return boot
 
 
 def bootstrap_core_emergency(

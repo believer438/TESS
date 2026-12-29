@@ -1,5 +1,7 @@
 """Routes /tools — registre des outils (Tool Registry)."""
 
+from uuid import uuid4
+
 from fastapi import APIRouter, HTTPException, Request
 
 from core.api.dependencies import UserDep
@@ -83,15 +85,20 @@ async def invoke_tool(
     registry = getattr(request.app.state.tess, "tool_registry", None)
     if registry is None:
         raise HTTPException(status_code=503, detail="Tool Registry indisponible")
-    def execute() -> dict:
-        return registry.execute(
+    correlation_id = request.headers.get("X-Correlation-Id", "").strip()
+    if not correlation_id or len(correlation_id) > 128:
+        correlation_id = f"corr_{uuid4().hex}"
+
+    async def execute() -> dict:
+        return await registry.execute_async(
             tool_id,
             user.user_id,
             body.params,
-            connect_service=getattr(request.app.state.tess, "connect", None),
             agent_id=body.agent_id,
             permissions=user.permissions,
             confirmed=body.confirmed,
+            execution_context={"correlation_id": correlation_id},
+            connect_service=getattr(request.app.state.tess, "connect", None),
         )
 
     idempotency_key = request.headers.get("X-Idempotency-Key", "").strip()
@@ -103,7 +110,7 @@ async def invoke_tool(
             runtime = request.app.state.tool_invocation_runtime
 
             async def run_once() -> dict:
-                return execute()
+                return await execute()
 
             record = await runtime.run(
                 f"tool:{tool_id}",
@@ -114,7 +121,7 @@ async def invoke_tool(
                 raise RuntimeError(record.error or "Échec d'exécution du tool")
             result = record.result
         else:
-            result = execute()
+            result = await execute()
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PermissionError as exc:

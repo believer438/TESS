@@ -21,12 +21,15 @@ champs additionnels et refuser explicitement une version inconnue.
 
 ## Cycle d'un tool
 
-Le runtime Python publie `TOOL_EXECUTION_STARTED` puis
-`TOOL_EXECUTION_FINISHED` autour d'un appel effectué par un agent canonique.
-Les deux événements utilisent le `correlation_id` de la requête et identifient
-le tool, l'agent, la mission et, si disponible, la tâche. L'événement de fin
-contient uniquement `tool_status` et `verified`; en cas d'erreur, `error_code`
-contient le nom de la classe d'erreur.
+Le registre Python publie `TOOL_EXECUTION_STARTED` puis
+`TOOL_EXECUTION_FINISHED` autour de chaque exécution validée, qu'elle provienne
+d'un agent, d'un plugin ou de la route API. Les deux événements utilisent le
+`correlation_id` de la requête et identifient le tool, l'agent éventuel, la
+mission éventuelle et, si disponible, la tâche. L'événement de fin contient
+uniquement `tool_status` et `verified`; en cas d'erreur, `error_code` contient
+le nom de la classe d'erreur. Les rejets avant entrée dans le registre
+(permissions, schéma ou confirmation) ne sont pas présentés comme des appels
+exécutés.
 
 Les arguments et résultats métier ne sont jamais recopiés dans ces événements.
 Ces types restent internes au bus et ne font pas partie de la liste autorisée
