@@ -193,35 +193,45 @@ SUPPORT_AGENT = _agent(
 
 CITY_AGENT = _agent(
     id="city-agent", name="CityAgent", domain="city",
-    description="Ville, risques urbains, signalements et urgences.",
+    description="Recherche territoriale locale et préparation de brouillons de signalement.",
     permissions=["geo:read", "incident:create", "emergency:report", "case:create"],
     tools=["search_place", "city.report_draft", "send_emergency_alert"],
     scope=["city", "risks", "emergency", "infrastructure"],
-    can=["qualifier un signalement", "collecter les informations d'urgence", "suivre une intervention"],
+    can=[
+        "rechercher un lieu dans la connaissance territoriale locale",
+        "préparer un brouillon privé de signalement sans le transmettre",
+        "collecter les informations utiles à une demande d'urgence",
+    ],
     cannot=["confirmer un fait non vérifié", "déclarer un secours contacté sans preuve"],
     risk_level="CRITICAL", keywords=["ville", "route", "danger", "incendie", "urgence", "signalement"],
 )
 
 MARKET_AGENT = _agent(
     id="market-agent", name="MarketAgent", domain="commerce",
-    description="Commerce B-Market, produits, commandes, livraisons et litiges.",
+    description="Recherche de produits et consultation de fiches dans B-Market.",
     permissions=["commerce:read"],
     tools=["search_product", "get_product"],
-    scope=["market", "commerce", "orders", "delivery", "disputes"],
-    can=["consulter le catalogue réel", "suivre une commande", "préparer une action commerciale"],
+    scope=["market", "commerce", "products", "catalog"],
+    can=[
+        "rechercher des produits dans le catalogue B-Market",
+        "consulter le détail d'un produit retourné par B-Market",
+    ],
     cannot=["inventer un prix ou une disponibilité", "confirmer un achat sans résultat vérifié"],
     keywords=["produit", "commande", "livraison", "vendeur", "prix", "réclamation"],
 )
 
 BANK_AGENT = _agent(
     id="bank-agent", name="BankAgent", domain="finance",
-    description="Consultations financières et opérations autorisées.",
+    description="Consultation de solde et vérification du statut d'un paiement.",
     permissions=["banking:read"],
     # La vérification finale d'une opération appartient à l'orchestrateur et
     # TaskReconciler; ce n'est pas un outil que le BankAgent peut s'accorder.
     tools=["get_balance", "payment_status"],
     scope=["bank", "banking", "finance", "payments"],
-    can=["consulter une donnée financière autorisée", "vérifier un paiement", "préparer une opération soumise à policy"],
+    can=[
+        "consulter un solde fourni par une intégration autorisée",
+        "vérifier le statut d'un paiement fourni par une intégration autorisée",
+    ],
     cannot=["inventer un solde ou une transaction", "confirmer un paiement sans preuve"],
     risk_level="CRITICAL", keywords=["banque", "solde", "paiement", "transaction", "compte"],
 )

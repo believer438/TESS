@@ -160,6 +160,9 @@ configurée, il ne retourne aucun produit, prix, panier ou commande synthétique
 et `MarketAgent` rapporte `UNAVAILABLE`. Ses tools de lecture exigent
 `commerce:read`, conformément au contrat de l'agent; le contrat HTTP B-Market existe,
 mais sa configuration et sa réponse réelle restent à vérifier.
+Les descriptions des agents canoniques sont limitées aux opérations réellement
+déclarées : MarketAgent ne suit pas encore les commandes, CityAgent ne suit pas
+les statuts d'intervention et BankAgent n'initie pas de paiement.
 Les providers hôpital, université, messagerie et télécom ne déclarent plus
 de contacts, horaires, conversations, appels ou messages fictifs comme succès;
 ils rapportent `UNAVAILABLE` sans intégration vérifiée.

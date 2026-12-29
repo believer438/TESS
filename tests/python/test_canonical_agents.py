@@ -110,6 +110,16 @@ def test_canonical_market_agent_has_its_declared_search_tool_registered():
     assert params == {"query": "sac"}
 
 
+def test_canonical_agent_capabilities_do_not_claim_unregistered_operations():
+    platform = asyncio.run(bootstrap_platform(connect_db=False))
+    definitions = {item.id: item for item in platform.agent_registry.list_definitions()}
+
+    assert "suivre une commande" not in definitions["market-agent"].can
+    assert "orders" not in definitions["market-agent"].scope
+    assert "suivre une intervention" not in definitions["city-agent"].can
+    assert not any("préparer une opération" in item for item in definitions["bank-agent"].can)
+
+
 def test_bank_agent_declares_only_registered_tools_and_keeps_verification_in_core():
     platform = asyncio.run(bootstrap_platform(connect_db=False))
     bank = platform.agent_registry.get("bank-agent")
