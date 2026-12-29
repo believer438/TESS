@@ -170,3 +170,12 @@ couverture agent/tool est visible dans le résumé du bootstrap.
   par `AGENTS.md` avant commit.
 - [ ] Vérifier séparément le déploiement Render/Vercel après un éventuel push. Un push
   seul ne prouve pas que le service est opérationnel.
+
+## Redis
+
+Le client `core/cache/redis.py` utilise maintenant `redis.asyncio` pour ouvrir et
+vérifier la connexion, sérialiser les valeurs JSON, appliquer le préfixe de clé,
+gérer un TTL et fermer proprement le client. Les tests couvrent ces contrats avec
+un faux client Redis, sans serveur local. Aucun consommateur applicatif n'est
+encore relié à ce cache; l'adresse et la disponibilité Redis de chaque
+environnement restent à configurer et vérifier avant usage en déploiement.
