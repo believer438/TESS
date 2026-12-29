@@ -58,6 +58,18 @@ def _validate_plugin(plugin: object, tool_registry: InMemoryToolRegistry) -> Age
     return plugin  # type: ignore[return-value]
 
 
+def validate_registered_agent_contracts(
+    agent_registry: InMemoryAgentRegistry,
+    tool_registry: InMemoryToolRegistry,
+) -> None:
+    """Fail startup if any active agent/tool/permission contract is incomplete."""
+    for definition in agent_registry.list_definitions():
+        plugin = agent_registry.get(definition.id)
+        if plugin is None:
+            raise ValueError(f"L'agent {definition.id!r} est absent de son registre.")
+        _validate_plugin(plugin, tool_registry)
+
+
 def register_agent_extensions(
     module_names: Iterable[str],
     *,
@@ -136,4 +148,8 @@ def register_task_verifier_extensions(
     return registered
 
 
-__all__ = ["register_agent_extensions", "register_task_verifier_extensions"]
+__all__ = [
+    "register_agent_extensions",
+    "register_task_verifier_extensions",
+    "validate_registered_agent_contracts",
+]

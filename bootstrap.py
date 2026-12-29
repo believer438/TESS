@@ -392,6 +392,9 @@ async def bootstrap_platform(
         city=city,
         case_service=orchestrator.case_service,
     )
+    from agents.extensions import validate_registered_agent_contracts
+
+    validate_registered_agent_contracts(tess.agent_registry, tess.tool_registry)
     channel_store = PostgresChannelMessageStore(db_manager) if db_available else None
     channel_ingress = ChannelIngressService(orchestrator, tess.event_bus, store=channel_store)
     iot_store = PostgresIoTReadingStore(db_manager) if db_available else None

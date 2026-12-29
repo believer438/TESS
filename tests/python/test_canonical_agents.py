@@ -3,10 +3,15 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from agents.canonical import CANONICAL_AGENTS
 from agents.base.agent import AgentDefinition, AgentHandleInput
 from agents.canonical.agents import CanonicalAgent
+from agents.base.registry import InMemoryAgentRegistry
+from agents.extensions import validate_registered_agent_contracts
 from core.types.common import ToolDefinition
+from core.registry.tool_registry import InMemoryToolRegistry
 from core.integrations.connect import get_connect_service
 from core.intelligence.capabilities import build_capability_catalog, compact_capability_catalog
 from core.intelligence.agents.dialogue import DialogueLLMAgent
@@ -101,6 +106,30 @@ def test_canonical_agent_permissions_match_their_registered_tools():
             for permission in tool.permissions
         }
         assert required <= set(definition.permissions), definition.id
+
+
+def test_agent_contract_validation_rejects_missing_tool_and_permission():
+    definition = AgentDefinition(
+        id="test-agent", name="Test Agent", domain="test", description="test",
+        permissions=["test:read"], tools=["test.lookup"], scope=["test"],
+        can=["read"], cannot=[],
+    )
+    plugin = CanonicalAgent(_definition=definition)
+    agent_registry = InMemoryAgentRegistry()
+    agent_registry.register(plugin)
+    tool_registry = InMemoryToolRegistry()
+
+    with pytest.raises(ValueError, match="outil absent"):
+        validate_registered_agent_contracts(agent_registry, tool_registry)
+
+    tool_registry.register(
+        ToolDefinition(
+            tool_id="test.lookup", name="Lookup", agent_ids=["test-agent"],
+            permissions=["test:admin"], input_schema={"type": "object"},
+        )
+    )
+    with pytest.raises(ValueError, match="ne déclare pas les permissions"):
+        validate_registered_agent_contracts(agent_registry, tool_registry)
 
 
 def test_bootstrap_registers_support_tools_against_core_services():
