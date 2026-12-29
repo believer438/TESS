@@ -63,11 +63,30 @@ def validate_registered_agent_contracts(
     tool_registry: InMemoryToolRegistry,
 ) -> None:
     """Fail startup if any active agent/tool/permission contract is incomplete."""
-    for definition in agent_registry.list_definitions():
+    definitions = agent_registry.list_definitions()
+    active_ids = {definition.id for definition in definitions}
+    _validate_tool_owners(tool_registry, active_ids)
+    for definition in definitions:
         plugin = agent_registry.get(definition.id)
         if plugin is None:
             raise ValueError(f"L'agent {definition.id!r} est absent de son registre.")
         _validate_plugin(plugin, tool_registry)
+
+
+def _validate_tool_owners(
+    tool_registry: InMemoryToolRegistry,
+    active_agent_ids: set[str],
+) -> None:
+    """Reject tools that can be called directly but belong to no active agent."""
+    for tool in tool_registry.list():
+        if not tool.agent_ids:
+            raise ValueError(f"L'outil {tool.tool_id!r} doit déclarer au moins un agent.")
+        unknown_agents = set(tool.agent_ids) - active_agent_ids
+        if unknown_agents:
+            unknown = ", ".join(sorted(unknown_agents))
+            raise ValueError(
+                f"L'outil {tool.tool_id!r} référence des agents absents du registre: {unknown}."
+            )
 
 
 def register_agent_extensions(
@@ -118,6 +137,7 @@ def register_agent_extensions(
             pending.append(plugin)
             pending_ids.add(agent_id)
 
+    _validate_tool_owners(tool_registry, existing_ids | pending_ids)
     for plugin in pending:
         agent_registry.register(plugin)
     return len(pending)

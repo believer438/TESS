@@ -102,6 +102,34 @@ def test_plugin_registration_rejects_an_empty_agent_collection(monkeypatch) -> N
         )
 
 
+def test_plugin_registration_rejects_tools_owned_by_unknown_agents(monkeypatch) -> None:
+    module = _plugin_module()
+    register_catalog_tool = module.register_tess_tools
+
+    def add_orphan_tool(registry: InMemoryToolRegistry) -> None:
+        register_catalog_tool(registry)
+        registry.register(
+            ToolDefinition(
+                tool_id="catalog.orphan",
+                name="Orphan tool",
+                agent_ids=["missing-agent"],
+                permissions=["catalog:read"],
+                input_schema={"type": "object"},
+            )
+        )
+
+    module.register_tess_tools = add_orphan_tool
+    monkeypatch.setitem(sys.modules, "tests_custom_catalog_plugin", module)
+
+    with pytest.raises(ValueError, match="agents absents du registre"):
+        register_agent_extensions(
+            ["tests_custom_catalog_plugin"],
+            agent_registry=InMemoryAgentRegistry(),
+            tool_registry=InMemoryToolRegistry(),
+            event_bus=AsyncEventBus(),
+        )
+
+
 def test_plugin_registration_fails_closed_when_declared_tool_is_missing(monkeypatch) -> None:
     monkeypatch.setitem(
         sys.modules,
