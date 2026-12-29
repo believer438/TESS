@@ -13,6 +13,7 @@ from agents.base.registry import InMemoryAgentRegistry
 from agents.extensions import validate_registered_agent_contracts
 from core.types.common import ToolDefinition
 from core.registry.tool_registry import InMemoryToolRegistry
+from core.events.bus import AsyncEventBus, EventType
 from core.integrations.connect import get_connect_service
 from core.intelligence.capabilities import (
     bound_capability_catalog,
@@ -278,6 +279,70 @@ def test_canonical_agent_executes_only_its_registered_verified_tool():
     assert result.status == "COMPLETED"
     assert result.output["executed"] is True
     assert registry.calls[0][2] == {"query": "Goma"}
+
+
+@pytest.mark.asyncio
+async def test_canonical_agent_emits_redacted_tool_lifecycle_events() -> None:
+    bus = AsyncEventBus()
+    events = []
+    bus.subscribe("*", events.append)
+    registry = InMemoryToolRegistry()
+
+    async def handler(_user_id, _params, _context):
+        return {
+            "status": "SUCCESS",
+            "verified": True,
+            "mode": "PRODUCTION",
+            "data": {"account_balance": "private"},
+        }
+
+    registry.register(
+        ToolDefinition(
+            tool_id="read_account",
+            name="Read account",
+            agent_ids=["bank-agent"],
+            permissions=["banking:read"],
+            input_schema={"type": "object"},
+            output_schema={"type": "object"},
+        ),
+        handler=handler,
+    )
+    agent = CanonicalAgent(
+        _definition=AgentDefinition(
+            id="bank-agent", name="BankAgent", domain="bank", description="bank",
+            permissions=["banking:read"], tools=["read_account"], scope=["bank"],
+            can=["read account"], cannot=[],
+        ),
+        _event_bus=bus,
+        _tool_registry=registry,
+    )
+
+    result = await agent.handle(
+        AgentHandleInput(
+            intent="Read my account",
+            mission_id="mission-1",
+            correlation_id="corr-1",
+            context={
+                "capability": "read_account",
+                "tool_arguments": {},
+                "user_id": "user-1",
+                "user_permissions": ["banking:read"],
+                "task_id": "task-1",
+            },
+        )
+    )
+
+    assert result.status == "COMPLETED"
+    assert [event.event_type for event in events] == [
+        EventType.TOOL_EXECUTION_STARTED.value,
+        EventType.TOOL_EXECUTION_FINISHED.value,
+    ]
+    assert all(event.correlation_id == "corr-1" for event in events)
+    assert events[0].payload["task_id"] == "task-1"
+    assert events[1].payload["tool_status"] == "SUCCESS"
+    assert events[1].payload["verified"] is True
+    assert "data" not in events[1].payload
+    assert "private" not in str(events[1].payload)
 
 
 def test_canonical_agent_requests_missing_tool_arguments_without_executing():
