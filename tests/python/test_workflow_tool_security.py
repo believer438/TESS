@@ -4,7 +4,11 @@ import pytest
 
 from agents.base.registry import InMemoryAgentRegistry
 from core.orchestrator.workflow_agent_handler import create_registry_agent_handler
-from core.registry.tool_registry import ConnectorToolBinding, InMemoryToolRegistry
+from core.registry.tool_registry import (
+    ConnectorToolBinding,
+    InMemoryToolRegistry,
+    _schema_error,
+)
 from core.types.common import RiskLevel, ToolDefinition
 
 
@@ -123,4 +127,9 @@ def test_tool_registry_rejects_values_outside_schema_enum() -> None:
             agent_id="city-agent",
             permissions=["geo:read"],
         )
+
+
+def test_json_schema_enum_does_not_treat_boolean_as_number() -> None:
+    assert _schema_error(True, {"enum": [1]}) == "$: valeur hors enum autorisé"
+    assert _schema_error(1, {"enum": [1.0]}) is None
 

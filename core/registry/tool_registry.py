@@ -105,7 +105,10 @@ def _schema_error(value: Any, schema: dict[str, Any], path: str = "$") -> str | 
             return f"{path}: valeur minimale {schema['minimum']}"
         if "maximum" in schema and value > schema["maximum"]:
             return f"{path}: valeur maximale {schema['maximum']}"
-    if "enum" in schema and value not in schema["enum"]:
+    if "enum" in schema and not any(
+        _json_schema_values_equal(value, candidate)
+        for candidate in schema["enum"]
+    ):
         return f"{path}: valeur hors enum autorisé"
     if isinstance(value, dict):
         for name in schema.get("required", []):
@@ -127,6 +130,25 @@ def _schema_error(value: Any, schema: dict[str, Any], path: str = "$") -> str | 
             if error:
                 return error
     return None
+
+
+def _json_schema_values_equal(left: Any, right: Any) -> bool:
+    """Compare les valeurs JSON sans confondre booléens et nombres Python."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is bool and type(right) is bool and left is right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return left == right
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, list):
+        return len(left) == len(right) and all(
+            _json_schema_values_equal(a, b) for a, b in zip(left, right)
+        )
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            _json_schema_values_equal(left[key], right[key]) for key in left
+        )
+    return left == right
 
 # Permissions et risque par opération (surcharge)
 _OPERATION_META: dict[str, dict[str, Any]] = {
