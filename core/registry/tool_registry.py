@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Protocol
@@ -129,6 +130,93 @@ def _schema_error(value: Any, schema: dict[str, Any], path: str = "$") -> str | 
             error = _schema_error(item, schema["items"], f"{path}[{index}]")
             if error:
                 return error
+    return None
+
+
+_SCHEMA_ANNOTATION_KEYS = frozenset(
+    {"$comment", "$id", "$schema", "default", "description", "examples", "title"}
+)
+_SCHEMA_VALIDATION_KEYS = frozenset(
+    {
+        "additionalProperties", "enum", "items", "maximum", "maxLength",
+        "minimum", "minLength", "properties", "required", "type",
+    }
+)
+_SCHEMA_TYPES = frozenset(
+    {"array", "boolean", "integer", "null", "number", "object", "string"}
+)
+
+
+def _schema_definition_error(schema: Any, path: str = "$") -> str | None:
+    """Refuse les schémas mal formés ou dont les assertions seraient ignorées."""
+    if not isinstance(schema, dict):
+        return f"{path}: le schéma doit être un objet"
+    unsupported = sorted(
+        key for key in schema
+        if key not in _SCHEMA_ANNOTATION_KEYS and key not in _SCHEMA_VALIDATION_KEYS
+    )
+    if unsupported:
+        return f"{path}: mots-clés non pris en charge: {', '.join(unsupported)}"
+
+    schema_type = schema.get("type")
+    if schema_type is not None and (
+        not isinstance(schema_type, str) or schema_type not in _SCHEMA_TYPES
+    ):
+        return f"{path}.type: type JSON non pris en charge"
+    if "enum" in schema and (
+        not isinstance(schema["enum"], list) or not schema["enum"]
+    ):
+        return f"{path}.enum: une liste non vide est requise"
+    if "required" in schema and (
+        not isinstance(schema["required"], list)
+        or any(not isinstance(name, str) for name in schema["required"])
+    ):
+        return f"{path}.required: une liste de noms est requise"
+    if "additionalProperties" in schema and not isinstance(
+        schema["additionalProperties"], bool
+    ):
+        return f"{path}.additionalProperties: seule une valeur booléenne est prise en charge"
+
+    for key in ("minLength", "maxLength"):
+        if key in schema and (
+            isinstance(schema[key], bool)
+            or not isinstance(schema[key], int)
+            or schema[key] < 0
+        ):
+            return f"{path}.{key}: un entier positif ou nul est requis"
+    for key in ("minimum", "maximum"):
+        if key in schema and (
+            isinstance(schema[key], bool)
+            or not isinstance(schema[key], (int, float))
+            or not math.isfinite(schema[key])
+        ):
+            return f"{path}.{key}: une borne numérique finie est requise"
+    if (
+        "minLength" in schema
+        and "maxLength" in schema
+        and schema["minLength"] > schema["maxLength"]
+    ):
+        return f"{path}: minLength ne peut pas dépasser maxLength"
+    if (
+        "minimum" in schema
+        and "maximum" in schema
+        and schema["minimum"] > schema["maximum"]
+    ):
+        return f"{path}: minimum ne peut pas dépasser maximum"
+
+    properties = schema.get("properties", {})
+    if not isinstance(properties, dict) or any(
+        not isinstance(name, str) for name in properties
+    ):
+        return f"{path}.properties: un objet indexé par des noms est requis"
+    for name, child in properties.items():
+        error = _schema_definition_error(child, f"{path}.properties.{name}")
+        if error:
+            return error
+    if "items" in schema:
+        error = _schema_definition_error(schema["items"], f"{path}.items")
+        if error:
+            return error
     return None
 
 
@@ -360,6 +448,15 @@ class InMemoryToolRegistry:
             raise ValueError(f"Tool already registered: {tool_id}")
         if binding is not None and handler is not None:
             raise ValueError("Un tool ne peut pas avoir simultanément un connecteur et un handler")
+        for schema_name, schema in (
+            ("input_schema", tool.input_schema),
+            ("output_schema", tool.output_schema),
+        ):
+            schema_error = _schema_definition_error(schema)
+            if schema_error:
+                raise ValueError(
+                    f"Schéma {schema_name} invalide pour {tool_id}: {schema_error}"
+                )
         self._tools[tool_id] = RegisteredTool(
             definition=tool, binding=binding, handler=handler
         )

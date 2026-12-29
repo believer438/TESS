@@ -198,6 +198,61 @@ def test_plugin_registration_rejects_undeclared_tool_permissions(monkeypatch) ->
         )
 
 
+def test_plugin_registration_rejects_unsupported_tool_schema_constraints(monkeypatch) -> None:
+    module = _plugin_module()
+
+    def add_unsupported_schema(registry: InMemoryToolRegistry) -> None:
+        registry.register(
+            ToolDefinition(
+                tool_id="catalog.lookup",
+                name="Lookup catalog",
+                agent_ids=["catalog-agent"],
+                permissions=["catalog:read"],
+                input_schema={
+                    "type": "object",
+                    "properties": {"code": {"type": "string", "pattern": "^[A-Z]+$"}},
+                },
+            )
+        )
+
+    module.register_tess_tools = add_unsupported_schema
+    monkeypatch.setitem(sys.modules, "tests_custom_catalog_plugin", module)
+
+    with pytest.raises(ValueError, match="mots-clés non pris en charge: pattern"):
+        register_agent_extensions(
+            ["tests_custom_catalog_plugin"],
+            agent_registry=InMemoryAgentRegistry(),
+            tool_registry=InMemoryToolRegistry(),
+            event_bus=AsyncEventBus(),
+        )
+
+
+def test_plugin_registration_rejects_malformed_schema_type_without_crashing(monkeypatch) -> None:
+    module = _plugin_module()
+
+    def add_malformed_schema(registry: InMemoryToolRegistry) -> None:
+        registry.register(
+            ToolDefinition(
+                tool_id="catalog.lookup",
+                name="Lookup catalog",
+                agent_ids=["catalog-agent"],
+                permissions=["catalog:read"],
+                input_schema={"type": ["string", "null"]},
+            )
+        )
+
+    module.register_tess_tools = add_malformed_schema
+    monkeypatch.setitem(sys.modules, "tests_custom_catalog_plugin", module)
+
+    with pytest.raises(ValueError, match="type JSON non pris en charge"):
+        register_agent_extensions(
+            ["tests_custom_catalog_plugin"],
+            agent_registry=InMemoryAgentRegistry(),
+            tool_registry=InMemoryToolRegistry(),
+            event_bus=AsyncEventBus(),
+        )
+
+
 @pytest.mark.parametrize("module_name", ["", ".secret", "a..b", "a/path", "a-b"])
 def test_plugin_module_allowlist_requires_python_module_names(module_name: str) -> None:
     with pytest.raises(ValueError, match="Nom de module agent invalide"):
