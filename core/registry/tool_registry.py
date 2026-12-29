@@ -105,6 +105,8 @@ def _schema_error(value: Any, schema: dict[str, Any], path: str = "$") -> str | 
             return f"{path}: valeur minimale {schema['minimum']}"
         if "maximum" in schema and value > schema["maximum"]:
             return f"{path}: valeur maximale {schema['maximum']}"
+    if "enum" in schema and value not in schema["enum"]:
+        return f"{path}: valeur hors enum autorisé"
     if isinstance(value, dict):
         for name in schema.get("required", []):
             if name not in value or value[name] is None:

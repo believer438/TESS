@@ -92,3 +92,35 @@ def test_tool_registry_rejects_arguments_that_do_not_match_schema() -> None:
             permissions=["geo:read"],
         )
 
+
+def test_tool_registry_rejects_values_outside_schema_enum() -> None:
+    registry = InMemoryToolRegistry()
+    registry.register(
+        ToolDefinition(
+            tool_id="search_place",
+            name="Search place",
+            agent_ids=["city-agent"],
+            permissions=["geo:read"],
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "node_type": {
+                        "type": "string",
+                        "enum": ["place", "quarter", "landmark"],
+                    }
+                },
+                "additionalProperties": False,
+            },
+        ),
+        ConnectorToolBinding(connector_id="maps", operation="search_places"),
+    )
+
+    with pytest.raises(ValueError, match="valeur hors enum autorisé"):
+        registry.execute(
+            "search_place",
+            "u1",
+            {"node_type": "unsupported"},
+            agent_id="city-agent",
+            permissions=["geo:read"],
+        )
+
