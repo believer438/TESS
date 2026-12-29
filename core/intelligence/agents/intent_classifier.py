@@ -15,7 +15,7 @@ from core.intelligence.factory import create_llm_provider
 from core.intelligence.types import LLMMessage, LLMRole
 from core.types.common import RiskLevel
 from core.types.context_models import IntentResult, IntentSeverity
-from core.intelligence.capabilities import compact_capability_catalog
+from core.intelligence.capabilities import bound_capability_catalog, compact_capability_catalog
 from core.intelligence.preprocessor import is_casual_conversation
 
 logger = logging.getLogger(__name__)
@@ -301,6 +301,9 @@ class IntentClassifierLLM:
                 system_suffix = (
                     "\nLe catalogue ci-dessous est la seule source des capacités réelles. "
                     "Une capacité absente ou indisponible ne doit pas être proposée comme exécutable.\n"
+                    "Si context_truncated vaut true, le catalogue est partiel: ne conclus pas qu'une "
+                    "capacité omise n'existe pas; demande une précision ou signale qu'il faut consulter "
+                    "le runtime.\n"
                     + ("Le mode Alerte est activé, mais il ne transforme pas une conversation en incident. "
                        "Classe un incident uniquement si le message contient réellement un fait, un danger "
                        "ou une demande de signalement/action. Une salutation, une question de politesse ou "
@@ -316,7 +319,10 @@ class IntentClassifierLLM:
                         ),
                     }, ensure_ascii=False)
                     + "\n"
-                    + json.dumps(capability_catalog, ensure_ascii=False)[:6000]
+                    + json.dumps(
+                        bound_capability_catalog(capability_catalog, max_chars=6000),
+                        ensure_ascii=False,
+                    )
                 )
             messages = [
                     LLMMessage(

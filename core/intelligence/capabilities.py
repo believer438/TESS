@@ -7,6 +7,9 @@ une permission ou un service qui n'existe pas dans le runtime courant.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from copy import deepcopy
+import json
 import re
 from typing import Any
 
@@ -154,6 +157,79 @@ def compact_capability_catalog(
             else {}
         ),
     }
+
+
+def bound_capability_catalog(catalog: dict[str, Any], *, max_chars: int = 6000) -> dict[str, Any]:
+    """Fit a compact capability catalogue without cutting through its JSON contract."""
+    if max_chars < 20:
+        raise ValueError("max_chars doit être au moins égal à 20.")
+    bounded = deepcopy(catalog)
+    list_sections = (
+        "workflows", "services", "registered_agents", "platform_capabilities", "tools", "agents"
+    )
+
+    def serialized() -> str:
+        return json.dumps(bounded, ensure_ascii=False, separators=(",", ":"))
+
+    while len(serialized()) > max_chars:
+        bounded["context_truncated"] = True
+        # Entries are relevance-sorted by compact_capability_catalog, so remove
+        # each section's tail first and retain its best matching capabilities.
+        candidates = [
+            (len(json.dumps(value, ensure_ascii=False)), section)
+            for section in list_sections
+            if isinstance(bounded.get(section), list) and len(bounded[section]) > 1
+            for value in [bounded[section][-1]]
+        ]
+        if candidates:
+            _, section = max(candidates)
+            bounded[section].pop()
+            continue
+
+        strings = [
+            (len(value), path)
+            for path, value in _catalog_strings(bounded)
+            if len(value) > 128
+        ]
+        if strings:
+            length, path = max(strings)
+            value = _catalog_value_at(bounded, path)
+            _set_catalog_value(bounded, path, value[: max(96, length // 2)] + "…")
+            continue
+
+        optional_sections = [
+            section for section in (*list_sections, "rules") if section in bounded
+        ]
+        if not optional_sections:
+            return {"context_truncated": True}
+        del bounded[optional_sections[0]]
+
+    return bounded
+
+
+def _catalog_strings(
+    value: Any, path: tuple[str | int, ...] = ()
+) -> Iterator[tuple[tuple[str | int, ...], str]]:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _catalog_strings(item, (*path, key))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _catalog_strings(item, (*path, index))
+    elif isinstance(value, str):
+        yield path, value
+
+
+def _catalog_value_at(value: Any, path: tuple[str | int, ...]) -> str:
+    for key in path:
+        value = value[key]
+    return value
+
+
+def _set_catalog_value(value: Any, path: tuple[str | int, ...], replacement: str) -> None:
+    for key in path[:-1]:
+        value = value[key]
+    value[path[-1]] = replacement
 
 
 def _matches_explicit_capability_reference(item: dict[str, Any], query: str) -> bool:

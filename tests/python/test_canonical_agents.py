@@ -1,6 +1,7 @@
 """Contrat du registre métier canonique."""
 
 import asyncio
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -13,7 +14,11 @@ from agents.extensions import validate_registered_agent_contracts
 from core.types.common import ToolDefinition
 from core.registry.tool_registry import InMemoryToolRegistry
 from core.integrations.connect import get_connect_service
-from core.intelligence.capabilities import build_capability_catalog, compact_capability_catalog
+from core.intelligence.capabilities import (
+    bound_capability_catalog,
+    build_capability_catalog,
+    compact_capability_catalog,
+)
 from core.intelligence.agents.dialogue import DialogueLLMAgent
 from core.intelligence.providers.heuristic import HeuristicLLMProvider
 from bootstrap import EXPECTED_AGENT_COUNT, bootstrap_platform
@@ -24,6 +29,26 @@ def test_canonical_registry_has_exactly_four_business_agents():
     assert [agent.definition.id for agent in CANONICAL_AGENTS] == [
         "support-agent", "city-agent", "market-agent", "bank-agent"
     ]
+
+
+def test_capability_context_budget_keeps_valid_json_and_best_match():
+    catalog = {
+        "agents": [
+            {"id": "best-match", "description": "x" * 6000},
+            {"id": "lower-match", "description": "secondary"},
+        ],
+        "tools": [{"id": "tool-a", "description": "tool details"}],
+        "rules": {"authorization": "Server-side permissions remain authoritative."},
+    }
+
+    bounded = bound_capability_catalog(catalog, max_chars=1600)
+    encoded = json.dumps(bounded, ensure_ascii=False, separators=(",", ":"))
+
+    assert len(encoded) <= 1600
+    assert json.loads(encoded) == bounded
+    assert bounded["context_truncated"] is True
+    assert bounded["agents"][0]["id"] == "best-match"
+    assert len(catalog["agents"][0]["description"]) == 6000
 
 
 def test_platform_bootstrap_applies_configured_autonomy_budget(monkeypatch):
