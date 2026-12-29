@@ -133,3 +133,30 @@ def test_json_schema_enum_does_not_treat_boolean_as_number() -> None:
     assert _schema_error(True, {"enum": [1]}) == "$: valeur hors enum autorisé"
     assert _schema_error(1, {"enum": [1.0]}) is None
 
+
+@pytest.mark.asyncio
+async def test_tool_registry_rejects_success_without_schema_data() -> None:
+    registry = InMemoryToolRegistry()
+
+    def handler(_user_id, _params, _context):
+        return {"status": "SUCCESS", "verified": True}
+
+    registry.register(
+        ToolDefinition(
+            tool_id="lookup",
+            name="Lookup",
+            agent_ids=["city-agent"],
+            permissions=["geo:read"],
+            output_schema={"type": "object"},
+        ),
+        handler=handler,
+    )
+
+    with pytest.raises(ValueError, match=r"\$\.data absent"):
+        await registry.execute_async(
+            "lookup",
+            "u1",
+            agent_id="city-agent",
+            permissions=["geo:read"],
+        )
+

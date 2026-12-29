@@ -546,7 +546,11 @@ class InMemoryToolRegistry:
     def _validate_output(registered: RegisteredTool, payload: dict[str, Any]) -> dict[str, Any]:
         output_schema = registered.definition.output_schema or {}
         if output_schema:
-            schema_error = _schema_error(payload.get("data", {}), output_schema, "$.data")
+            if "data" not in payload:
+                raise ValueError(
+                    f"Résultat invalide pour {registered.definition.tool_id}: $.data absent"
+                )
+            schema_error = _schema_error(payload["data"], output_schema, "$.data")
             if schema_error:
                 raise ValueError(
                     f"Résultat invalide pour {registered.definition.tool_id}: {schema_error}"
