@@ -88,6 +88,20 @@ def test_allowlisted_agent_plugin_registers_its_agent_and_authorized_tool(monkey
     assert tools.get("catalog.lookup").agent_ids == ["catalog-agent"]
 
 
+def test_plugin_registration_rejects_an_empty_agent_collection(monkeypatch) -> None:
+    module = _plugin_module()
+    module.create_tess_agents = lambda **_kwargs: []
+    monkeypatch.setitem(sys.modules, "tests_custom_catalog_plugin", module)
+
+    with pytest.raises(ValueError, match="au moins un agent"):
+        register_agent_extensions(
+            ["tests_custom_catalog_plugin"],
+            agent_registry=InMemoryAgentRegistry(),
+            tool_registry=InMemoryToolRegistry(),
+            event_bus=AsyncEventBus(),
+        )
+
+
 def test_plugin_registration_fails_closed_when_declared_tool_is_missing(monkeypatch) -> None:
     monkeypatch.setitem(
         sys.modules,

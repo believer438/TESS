@@ -106,6 +106,9 @@ def register_agent_extensions(
         plugins = factory(event_bus=event_bus, tool_registry=tool_registry)
         if not isinstance(plugins, Iterable) or isinstance(plugins, (str, bytes, dict)):
             raise TypeError(f"{name!r}: create_tess_agents doit retourner une collection d'agents.")
+        plugins = list(plugins)
+        if not plugins:
+            raise ValueError(f"{name!r}: create_tess_agents doit retourner au moins un agent.")
 
         for candidate in plugins:
             plugin = _validate_plugin(candidate, tool_registry)
