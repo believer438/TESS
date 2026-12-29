@@ -77,6 +77,21 @@ le plugin. Ces modules exécutent du code Python de confiance : leur allowlist
 est une configuration serveur, jamais une donnée envoyée par un utilisateur.
 Sans modules configurés, seuls les quatre agents métier canoniques sont activés.
 
+### Schémas JSON des tools
+
+Le registre vérifie les schémas à l'enregistrement, puis contrôle les appels et
+les résultats avec le même sous-ensemble. Les mots-clés de validation pris en
+charge sont `type`, `properties`, `required`, `additionalProperties` (booléen),
+`items`, `enum`, `minLength`, `maxLength`, `minimum` et `maximum`. Les types
+acceptés sont `object`, `array`, `string`, `integer`, `number`, `boolean` et
+`null`. Les annotations `$comment`, `$id`, `$schema`, `default`, `description`,
+`examples` et `title` sont conservées comme métadonnées, sans effet de validation.
+
+Tout autre mot-clé de schéma, notamment `pattern`, `format`, `$ref`, `oneOf`,
+`minItems` ou `maxItems`, est refusé au démarrage : TESS ne doit pas annoncer une
+contrainte qu'il ne sait pas appliquer. Les schémas d'entrée et de sortie
+utilisés par un plugin doivent rester dans ce sous-ensemble.
+
 Un plugin qui exécute des opérations asynchrones peut également exposer
 `register_tess_task_verifiers(task_reconciler)`. Il y enregistre les
 vérificateurs des capacités métier. Un adaptateur publie ensuite
