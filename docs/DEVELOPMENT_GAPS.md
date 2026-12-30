@@ -4,6 +4,49 @@ Ce document suit les dépendances externes qui empêchent de vérifier une exéc
 de bout en bout. Leur absence ne bloque pas le développement local : le runtime doit
 renvoyer un état explicite `UNAVAILABLE` et les tâches indépendantes continuent.
 
+## Parcours métier prioritaire — signalement, dossier et coordination
+
+La priorité produit de T.E.S.S. est de comprendre et orchestrer les demandes
+citoyennes : recueillir les précisions, créer et suivre un dossier, orienter
+vers le service concerné, puis appeler ou transmettre une demande par un canal
+autorisé lorsque ce canal est réellement configuré. Le Core doit conserver la
+maîtrise des permissions, confirmations, états et vérification des retours.
+
+État observé dans le dépôt :
+
+- `CaseService` et les tools `case.create`, `case.get` et `case.add_event`
+  gèrent les dossiers locaux appartenant à l'utilisateur; `case.create` exige
+  un contexte de session serveur et une clé d'idempotence.
+- `city.report_draft` crée un brouillon privé de signalement urbain et renvoie
+  explicitement `submission_status=NOT_SENT`. Ce résultat ne signifie ni
+  transmission à une autorité ni déclenchement d'une intervention.
+- `CityAgent` fait partie des quatre agents canoniques actifs et déclare
+  `send_emergency_alert`, mais la présence du tool dans le registre ne prouve
+  pas qu'un connecteur d'urgence réel est opérationnel.
+- `CallAgent` est actuellement créé comme stub dans
+  `agents/communication/call_agent.py`; il n'est pas un des quatre agents
+  canoniques actifs. Le binding `telecom.initiate_call` existe comme contrat
+  connecteur, mais aucun appel téléphonique réel n'est vérifié ici.
+
+À réaliser avant de présenter la coordination externe comme opérationnelle :
+
+- [ ] Définir les services réels qui reçoivent les signalements, alertes et
+  demandes d'appel, leurs contrats d'API, identifiants d'opération, propriétaires
+  et statuts faisant autorité.
+- [ ] Configurer les secrets et identifiants dans l'environnement privé, puis
+  vérifier les modes et réponses réelles de chaque connecteur sans envoyer de
+  demande réelle non autorisée.
+- [ ] Formaliser les règles de confirmation, consentement, escalade humaine,
+  horaires et données minimales pour les appels et transmissions sensibles.
+- [ ] Ajouter un parcours intégré couvrant clarification, dossier idempotent,
+  autorisation, action connecteur, résultat vérifié, suivi et réponse fidèle;
+  tester aussi l'indisponibilité et le résultat externe incertain.
+
+Ces dépendances n'empêchent pas de renforcer localement le routage, les
+clarifications, les contrats et le suivi des dossiers. Tant qu'un retour
+externe vérifiable manque, le statut doit rester brouillon, en attente ou
+indisponible selon le résultat réel.
+
 ## Modèle LLM
 
 - [ ] Choisir un seul fournisseur et un seul modèle pour le déploiement T.E.S.S.
