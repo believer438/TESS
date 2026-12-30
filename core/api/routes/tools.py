@@ -1,5 +1,7 @@
 """Routes /tools — registre des outils (Tool Registry)."""
 
+import hashlib
+import json
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
@@ -7,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from core.api.dependencies import UserDep
 from core.api.schemas import ToolDefinitionSchema, ToolInvokeRequest, ToolRegistrationRequest
 from core.api.services.mappers import tool_definition_to_schema
+from core.tasks.runtime import IdempotencyConflictError
 from core.types.common import ToolDefinition
 
 router = APIRouter()
@@ -88,6 +91,24 @@ async def invoke_tool(
     correlation_id = request.headers.get("X-Correlation-Id", "").strip()
     if not correlation_id or len(correlation_id) > 128:
         correlation_id = f"corr_{uuid4().hex}"
+    idempotency_key = request.headers.get("X-Idempotency-Key", "").strip()
+    if len(idempotency_key) > 255:
+        raise HTTPException(status_code=400, detail="X-Idempotency-Key trop longue")
+    definition = registry.get(tool_id)
+    retry_safe = bool(definition and definition.idempotency_supported)
+    input_hash = hashlib.sha256(
+        json.dumps(
+            {
+                "user_id": user.user_id,
+                "tool_id": tool_id,
+                "agent_id": body.agent_id,
+                "params": body.params,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()
 
     async def execute() -> dict:
         return await registry.execute_async(
@@ -97,13 +118,12 @@ async def invoke_tool(
             agent_id=body.agent_id,
             permissions=user.permissions,
             confirmed=body.confirmed,
-            execution_context={"correlation_id": correlation_id},
+            execution_context={
+                "correlation_id": correlation_id,
+                "idempotency_key": idempotency_key or None,
+            },
             connect_service=getattr(request.app.state.tess, "connect", None),
         )
-
-    idempotency_key = request.headers.get("X-Idempotency-Key", "").strip()
-    if len(idempotency_key) > 255:
-        raise HTTPException(status_code=400, detail="X-Idempotency-Key trop longue")
 
     try:
         if idempotency_key:
@@ -116,6 +136,9 @@ async def invoke_tool(
                 f"tool:{tool_id}",
                 f"{user.user_id}:{tool_id}:{idempotency_key}",
                 run_once,
+                max_attempts=3 if retry_safe else 1,
+                retry_safe=retry_safe,
+                input_hash=input_hash,
             )
             if record.result is None:
                 raise RuntimeError(record.error or "Échec d'exécution du tool")
@@ -126,6 +149,8 @@ async def invoke_tool(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except IdempotencyConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:

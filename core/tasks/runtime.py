@@ -16,6 +16,10 @@ class TaskState(StrEnum):
     CANCELLED = "CANCELLED"
 
 
+class IdempotencyConflictError(ValueError):
+    """An idempotency key was reused for a different operation payload."""
+
+
 @dataclass
 class TaskRecord:
     task_id: str
@@ -28,6 +32,8 @@ class TaskRecord:
     updated_at: float = field(default_factory=monotonic)
     priority: str = "normal"
     queue_time_ms: int = 0
+    retry_safe: bool = True
+    input_hash: str | None = None
 
 
 class TaskRuntime:
@@ -93,6 +99,8 @@ class TaskRuntime:
         handler: Callable[[], Awaitable[dict[str, Any]]],
         *,
         max_attempts: int = 3,
+        retry_safe: bool = True,
+        input_hash: str | None = None,
     ) -> TaskRecord:
         """Exécute une tâche dans l'appel courant avec retry borné.
 
@@ -103,16 +111,36 @@ class TaskRuntime:
         lock = self._locks.setdefault(idempotency_key, asyncio.Lock())
         async with lock:
             existing = self._records.get(idempotency_key)
+            if existing and existing.input_hash and input_hash and existing.input_hash != input_hash:
+                raise IdempotencyConflictError(
+                    "La clé d'idempotence est déjà liée à une autre entrée"
+                )
             if existing and existing.state in {
                 TaskState.COMPLETED,
                 TaskState.CANCELLED,
             }:
                 return existing
+            if existing and existing.state == TaskState.FAILED and not existing.retry_safe:
+                return existing
             if existing and existing.state == TaskState.PAUSED:
                 return existing
-            record = existing or TaskRecord(task_id=task_id, idempotency_key=idempotency_key)
+            record = existing or TaskRecord(
+                task_id=task_id,
+                idempotency_key=idempotency_key,
+                retry_safe=retry_safe,
+                input_hash=input_hash,
+            )
+            # A later request may tighten retry behavior, never relax a key
+            # that was originally declared unsafe to replay.
+            record.retry_safe = record.retry_safe and retry_safe
+            if record.input_hash is None:
+                record.input_hash = input_hash
             self._records[idempotency_key] = record
-            return await self._execute_locked(record, handler, max_attempts)
+            return await self._execute_locked(
+                record,
+                handler,
+                max_attempts if record.retry_safe else 1,
+            )
 
     async def submit(
         self,
@@ -122,6 +150,8 @@ class TaskRuntime:
         *,
         max_attempts: int = 3,
         priority: str = "normal",
+        retry_safe: bool = True,
+        input_hash: str | None = None,
     ) -> TaskRecord:
         """Place une tâche dans le worker local et retourne son état initial.
 
@@ -132,6 +162,10 @@ class TaskRuntime:
         async with lock:
             existing = self._records.get(idempotency_key)
             if existing is not None:
+                if existing.input_hash and input_hash and existing.input_hash != input_hash:
+                    raise IdempotencyConflictError(
+                        "La clé d'idempotence est déjà liée à une autre entrée"
+                    )
                 return existing
             async with self._queue_lock:
                 if self._pending_submitted >= self._queue_size:
@@ -139,11 +173,21 @@ class TaskRuntime:
                 self._sequence += 1
                 self._pending_submitted += 1
                 sequence = self._sequence
-            record = TaskRecord(task_id=task_id, idempotency_key=idempotency_key, priority=priority)
+            record = TaskRecord(
+                task_id=task_id,
+                idempotency_key=idempotency_key,
+                priority=priority,
+                retry_safe=retry_safe,
+                input_hash=input_hash,
+            )
             self._records[idempotency_key] = record
             try:
                 self._queue.put_nowait((
-                    self._priority_value(priority), sequence, idempotency_key, handler, max_attempts,
+                    self._priority_value(priority),
+                    sequence,
+                    idempotency_key,
+                    handler,
+                    max_attempts if retry_safe else 1,
                 ))
             except asyncio.QueueFull as exc:
                 async with self._queue_lock:
@@ -193,9 +237,12 @@ class TaskRuntime:
                 record.error = None
                 record.updated_at = monotonic()
                 return record
-            except (KeyError, PermissionError, ValueError):
+            except (KeyError, PermissionError, ValueError) as exc:
                 # Erreurs déterministes de contrat/autorisation ne sont
                 # pas transitoires et ne doivent jamais être rejouées.
+                record.error = str(exc)[:500]
+                record.state = TaskState.FAILED
+                record.updated_at = monotonic()
                 raise
             except Exception as exc:  # noqa: BLE001 - frontière worker
                 record.error = str(exc)[:500]

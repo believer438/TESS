@@ -242,6 +242,13 @@ def test_tool_invoke_uses_registry_and_authenticated_permissions(
     assert response.json()["result"]["mode"] == "MOCK"
     assert response.json()["idempotent"] is True
 
+    changed_replay = client.post(
+        "/api/v1/tools/check_balance/invoke",
+        headers={**auth_headers, "X-Idempotency-Key": "balance-check-001"},
+        json={"params": {"account_id": "acct_other"}, "agent_id": "banking-agent"},
+    )
+    assert changed_replay.status_code == 409, changed_replay.text
+
 
 def test_tool_invoke_rejects_missing_permission(client: TestClient) -> None:
     client.app.state.settings.api_keys = ["limited=secret|chat:write"]

@@ -1,7 +1,7 @@
 import asyncio
 import pytest
 
-from core.tasks.runtime import TaskRuntime, TaskState
+from core.tasks.runtime import IdempotencyConflictError, TaskRuntime, TaskState
 
 
 async def test_submit_is_idempotent_and_completes():
@@ -43,6 +43,86 @@ async def test_task_can_be_paused_resumed_and_cancelled_before_execution():
     await runtime.submit("task-3", "idem-3", handler)
     cancelled = await runtime.cancel("idem-3")
     assert cancelled is not None and cancelled.state == TaskState.CANCELLED
+
+
+async def test_non_idempotent_task_is_not_retried_after_uncertain_failure():
+    runtime = TaskRuntime()
+    calls = 0
+
+    async def external_action():
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("provider response lost after submission")
+
+    first = await runtime.run(
+        "call-1",
+        "external-action-1",
+        external_action,
+        max_attempts=4,
+        retry_safe=False,
+        input_hash="a" * 64,
+    )
+    replay = await runtime.run(
+        "call-1-retry",
+        "external-action-1",
+        external_action,
+        retry_safe=True,
+        input_hash="a" * 64,
+    )
+
+    assert first.state == TaskState.FAILED
+    assert replay is first
+    assert calls == 1
+
+
+async def test_non_idempotent_deterministic_error_is_not_replayed():
+    runtime = TaskRuntime()
+    calls = 0
+
+    async def invalid_external_action():
+        nonlocal calls
+        calls += 1
+        raise ValueError("provider rejected request")
+
+    with pytest.raises(ValueError, match="provider rejected"):
+        await runtime.run(
+            "call-invalid",
+            "external-action-invalid",
+            invalid_external_action,
+            retry_safe=False,
+            input_hash="c" * 64,
+        )
+
+    replay = await runtime.run(
+        "call-invalid-retry",
+        "external-action-invalid",
+        invalid_external_action,
+        retry_safe=True,
+        input_hash="c" * 64,
+    )
+    assert replay.state == TaskState.FAILED
+    assert calls == 1
+
+
+async def test_idempotency_key_cannot_be_reused_for_different_tool_input():
+    runtime = TaskRuntime()
+
+    async def result():
+        return {"status": "SUCCESS"}
+
+    await runtime.run(
+        "tool-1",
+        "user-tool-key-1",
+        result,
+        input_hash="a" * 64,
+    )
+    with pytest.raises(IdempotencyConflictError, match="autre entrée"):
+        await runtime.run(
+            "tool-1-retry",
+            "user-tool-key-1",
+            result,
+            input_hash="b" * 64,
+        )
 
 
 @pytest.mark.asyncio
