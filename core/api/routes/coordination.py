@@ -53,7 +53,14 @@ async def list_plans(request: Request, user: UserDep) -> list[CoordinationReques
 
 
 @router.post("/plans/{request_id}/dispatch", response_model=CoordinationRequest)
-async def dispatch_plan(request_id: str, body: CoordinationDispatchRequest, request: Request, user: UserDep) -> CoordinationRequest:
+async def dispatch_plan(
+    request_id: str,
+    body: CoordinationDispatchRequest,
+    request: Request,
+    user: UserDep,
+) -> CoordinationRequest:
+    if not {"*", "admin:*", "coordination:dispatch"}.intersection(user.permissions):
+        raise HTTPException(status_code=403, detail="Permission coordination:dispatch requise")
     plan = await _service(request).dispatch(request_id, user.user_id, confirmed=body.confirmed)
     if plan is None:
         raise HTTPException(status_code=404, detail="Plan de coordination introuvable")

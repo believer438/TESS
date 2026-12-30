@@ -30,6 +30,14 @@ maîtrise des permissions, confirmations, états et vérification des retours.
   booléen seul ou une opération modifiée ne passe pas. Le provider télécom du
   dépôt reste un mock fermé qui renvoie `UNAVAILABLE`; aucun appel téléphonique
   réel n'est vérifié ici.
+- Le dispatch de coordination réclame maintenant un plan avant transport,
+  refuse le rejeu après livraison, et garde `OUTCOME_UNKNOWN` lorsqu'un timeout
+  ne permet pas de savoir si le service a reçu la demande. La réclamation
+  PostgreSQL est conditionnelle et multi-instance. L'API exige aussi le scope
+  `coordination:dispatch`. Avant un transport réel, il reste à lier la
+  confirmation à l'action précise et à la consommer une seule fois, puis à
+  configurer une clé d'idempotence fournisseur ou réconcilier manuellement les
+  dispatchs restés `DISPATCHING`/`OUTCOME_UNKNOWN` (ADR-022).
 - Le module historique `agents/communication/call_agent.py` reste un stub de
   compatibilité et ne constitue pas le chemin de production.
 - L'invocation directe lie maintenant `X-Idempotency-Key` à l'utilisateur, à

@@ -42,6 +42,25 @@ def test_case_operator_mutations_reject_regular_users(
     assert response.status_code == 403
 
 
+def test_coordination_dispatch_requires_dedicated_permission(
+    client: TestClient,
+    auth_headers: dict[str, str],
+) -> None:
+    async def citizen_user() -> UserContext:
+        return UserContext(user_id="citizen-2", session_id="session-citizen-2", roles=["user"])
+
+    client.app.dependency_overrides[get_current_user] = citizen_user
+    response = client.post(
+        "/api/v1/coordination/plans/coord-not-owned/dispatch",
+        headers=auth_headers,
+        json={"confirmed": True},
+    )
+    client.app.dependency_overrides.pop(get_current_user, None)
+
+    assert response.status_code == 403
+    assert "coordination:dispatch" in response.json()["detail"]
+
+
 def test_case_assignment_requires_operator_and_targets_citizen_case(
     client: TestClient,
     auth_headers: dict[str, str],

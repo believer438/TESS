@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Awaitable, Callable, Protocol
@@ -19,9 +20,11 @@ logger = logging.getLogger(__name__)
 class CoordinationStatus(StrEnum):
     PLANNED = "PLANNED"
     WAITING_CONFIRMATION = "WAITING_CONFIRMATION"
+    DISPATCHING = "DISPATCHING"
     DISPATCHED = "DISPATCHED"
     WAITING_RESPONSE = "WAITING_RESPONSE"
     PARTIAL = "PARTIAL"
+    OUTCOME_UNKNOWN = "OUTCOME_UNKNOWN"
     RESOLVED = "RESOLVED"
     UNAVAILABLE = "UNAVAILABLE"
     CANCELLED = "CANCELLED"
@@ -67,6 +70,7 @@ class CoordinationRequest(BaseModel):
 
 class CoordinationStore(Protocol):
     async def save(self, request: CoordinationRequest) -> None: ...
+    async def claim_dispatch(self, request: CoordinationRequest) -> bool: ...
     async def get(self, request_id: str, user_id: str) -> CoordinationRequest | None: ...
     async def list_for_user(self, user_id: str) -> list[CoordinationRequest]: ...
     async def get_any(self, request_id: str) -> CoordinationRequest | None: ...
@@ -81,6 +85,7 @@ class CoordinationService:
         self.response_handler = response_handler
         self.followup_creator = followup_creator
         self._items: dict[str, CoordinationRequest] = {}
+        self._dispatch_locks: dict[str, asyncio.Lock] = {}
 
     def bind_response_handler(
         self,
@@ -148,57 +153,119 @@ class CoordinationService:
         await self._save(request)
         return request
 
-    async def dispatch(self, request_id: str, user_id: str, *, confirmed: bool = False) -> CoordinationRequest | None:
-        request = await self.get(request_id, user_id)
-        if request is None:
-            return None
-        if not request.participants:
-            request.status = CoordinationStatus.UNAVAILABLE
-            request.unavailable_reason = request.unavailable_reason or "Aucun participant vérifié"
-        elif not confirmed:
-            request.status = CoordinationStatus.WAITING_CONFIRMATION
-            request.audit.append({"event": "CONFIRMATION_REQUIRED"})
-        else:
-            if self.transport is None:
+    async def dispatch(
+        self,
+        request_id: str,
+        user_id: str,
+        *,
+        confirmed: bool = False,
+    ) -> CoordinationRequest | None:
+        lock = self._dispatch_locks.setdefault(request_id, asyncio.Lock())
+        async with lock:
+            request = await self.get(request_id, user_id)
+            if request is None:
+                return None
+            if request.status in {
+                CoordinationStatus.DISPATCHING,
+                CoordinationStatus.DISPATCHED,
+                CoordinationStatus.WAITING_RESPONSE,
+                CoordinationStatus.PARTIAL,
+                CoordinationStatus.OUTCOME_UNKNOWN,
+                CoordinationStatus.RESOLVED,
+                CoordinationStatus.CANCELLED,
+            }:
+                return request
+            if request.status == CoordinationStatus.UNAVAILABLE and any(
+                item.get("event") == "DISPATCH_FAILED" for item in request.audit
+            ):
+                # Legacy records used UNAVAILABLE for transport exceptions.
+                # They may have reached the recipient, so require operator
+                # reconciliation instead of silently replaying them.
+                request.status = CoordinationStatus.OUTCOME_UNKNOWN
+                request.unavailable_reason = "Résultat d'une tentative antérieure à réconcilier"
+                request.audit.append({"event": "LEGACY_DISPATCH_MARKED_UNKNOWN"})
+                request.updated_at = datetime.now(UTC)
+                await self._save(request)
+                return request
+            if not request.participants:
+                request.status = CoordinationStatus.UNAVAILABLE
+                request.unavailable_reason = request.unavailable_reason or "Aucun participant vérifié"
+            elif not confirmed:
+                if request.status != CoordinationStatus.WAITING_CONFIRMATION:
+                    request.status = CoordinationStatus.WAITING_CONFIRMATION
+                    request.audit.append({"event": "CONFIRMATION_REQUIRED"})
+            elif self.transport is None:
                 request.status = CoordinationStatus.UNAVAILABLE
                 request.unavailable_reason = "Aucun connecteur de communication réel autorisé n'est configuré"
                 request.audit.append({"event": "DISPATCH_BLOCKED", "reason": request.unavailable_reason})
             else:
+                request.status = CoordinationStatus.DISPATCHING
+                request.updated_at = datetime.now(UTC)
+                request.audit.append({"event": "DISPATCH_STARTED"})
+                if self.store is not None:
+                    claim = getattr(self.store, "claim_dispatch", None)
+                    if not callable(claim) or not await claim(request):
+                        # A different process already claimed or completed the
+                        # action. Never send again based on a stale snapshot.
+                        return await self.get(request_id, user_id)
+                else:
+                    await self._save(request)
+
                 delivered = 0
+                uncertain = 0
                 errors: list[str] = []
                 for participant in request.participants:
                     try:
-                        result = await self.transport.send(participant, message=request.message, request_id=request.request_id)
+                        result = await self.transport.send(
+                            participant,
+                            message=request.message,
+                            request_id=request.request_id,
+                        )
+                        delivery_id = str(result.get("delivery_id") or "").strip()
+                        if not delivery_id:
+                            raise ValueError("Le transport n'a pas fourni de référence de livraison")
                         participant.status = "CONTACTED"
-                        participant.contact_reference = str(result["delivery_id"])
+                        participant.contact_reference = delivery_id
                         participant.metadata["provider"] = result.get("provider")
                         delivered += 1
-                    except Exception as exc:
-                        participant.status = "UNAVAILABLE"
-                        errors.append(f"{participant.actor_id}: {exc}")
-                if delivered:
-                    request.status = CoordinationStatus.WAITING_RESPONSE
-                    request.unavailable_reason = "; ".join(errors) if errors else None
-                    request.audit.append({"event": "CONTACTS_DISPATCHED", "delivered": delivered, "failed": len(errors)})
-                    if (
-                        self.followup_creator is not None
-                        and request.case_id
-                        and not request.follow_up_ids
-                    ):
-                        follow_up = await self.followup_creator(
-                            request, datetime.now(UTC) + timedelta(hours=24)
+                    except Exception as exc:  # noqa: BLE001 - frontière transport
+                        # A timeout or malformed receipt cannot prove that the
+                        # remote service did not accept the message.
+                        participant.status = "OUTCOME_UNKNOWN"
+                        uncertain += 1
+                        errors.append(
+                            f"{participant.actor_id}: résultat externe incertain "
+                            f"({type(exc).__name__})"
                         )
-                        follow_up_id = getattr(follow_up, "follow_up_id", None)
-                        if follow_up_id:
-                            request.follow_up_ids.append(str(follow_up_id))
-                            request.audit.append({"event": "FOLLOW_UP_CREATED", "follow_up_id": str(follow_up_id)})
+
+                if uncertain and not delivered:
+                    request.status = CoordinationStatus.OUTCOME_UNKNOWN
+                elif uncertain:
+                    request.status = CoordinationStatus.PARTIAL
                 else:
-                    request.status = CoordinationStatus.UNAVAILABLE
-                    request.unavailable_reason = "; ".join(errors) or "Aucun contact n'a été accepté par le transport"
-                    request.audit.append({"event": "DISPATCH_FAILED", "reason": request.unavailable_reason})
-        request.updated_at = datetime.now(UTC)
-        await self._save(request)
-        return request
+                    request.status = CoordinationStatus.WAITING_RESPONSE
+                request.unavailable_reason = "; ".join(errors) if errors else None
+                request.audit.append({
+                    "event": "DISPATCH_RESULT",
+                    "delivered": delivered,
+                    "outcome_unknown": uncertain,
+                })
+                if (
+                    delivered
+                    and self.followup_creator is not None
+                    and request.case_id
+                    and not request.follow_up_ids
+                ):
+                    follow_up = await self.followup_creator(
+                        request, datetime.now(UTC) + timedelta(hours=24)
+                    )
+                    follow_up_id = getattr(follow_up, "follow_up_id", None)
+                    if follow_up_id:
+                        request.follow_up_ids.append(str(follow_up_id))
+                        request.audit.append({"event": "FOLLOW_UP_CREATED", "follow_up_id": str(follow_up_id)})
+            request.updated_at = datetime.now(UTC)
+            await self._save(request)
+            return request
 
     async def record_response(
         self,

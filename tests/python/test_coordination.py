@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from core.coordination.service import CoordinationService, CoordinationStatus
@@ -63,7 +65,11 @@ async def test_no_transport_remains_unavailable_even_after_confirmation():
 @pytest.mark.asyncio
 async def test_injected_transport_requires_verified_delivery_before_waiting_response():
     class Transport:
+        def __init__(self):
+            self.calls = 0
+
         async def send(self, participant, *, message, request_id):
+            self.calls += 1
             return {"delivery_id": "delivery-1", "provider": "test-transport"}
 
     registry = EcosystemRegistry()
@@ -72,12 +78,48 @@ async def test_injected_transport_requires_verified_delivery_before_waiting_resp
         identity_status=ActorStatus.ACTIVE, capabilities=["inspect"], territories=["zone-a"],
         channels=[ContactChannel(channel="tess", address="y", verified=True)],
     ))
-    service = CoordinationService(registry, transport=Transport())
+    transport = Transport()
+    service = CoordinationService(registry, transport=transport)
     plan = await service.create_plan(user_id="u1", capability="inspect", territory="zone-a", message="Vérifier")
-    result = await service.dispatch(plan.request_id, "u1", confirmed=True)
+    result, repeated = await asyncio.gather(
+        service.dispatch(plan.request_id, "u1", confirmed=True),
+        service.dispatch(plan.request_id, "u1", confirmed=True),
+    )
     assert result is not None and result.status == CoordinationStatus.WAITING_RESPONSE
+    assert repeated is not None and repeated.status == CoordinationStatus.WAITING_RESPONSE
     assert result.participants[0].status == "CONTACTED"
     assert result.participants[0].contact_reference == "delivery-1"
+    assert transport.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_uncertain_transport_result_is_terminal_and_never_replayed():
+    class TimeoutAfterAcceptance:
+        def __init__(self):
+            self.calls = 0
+
+        async def send(self, participant, *, message, request_id):
+            self.calls += 1
+            raise TimeoutError("provider response lost after acceptance")
+
+    registry = EcosystemRegistry()
+    await registry.register_actor(ActorProfile(
+        actor_id="timeout-actor", tenant_id="tenant", display_name="Responder",
+        identity_status=ActorStatus.ACTIVE, capabilities=["inspect"], territories=["zone-a"],
+        channels=[ContactChannel(channel="tess", address="actor", verified=True)],
+    ))
+    transport = TimeoutAfterAcceptance()
+    service = CoordinationService(registry, transport=transport)
+    plan = await service.create_plan(
+        user_id="tenant", capability="inspect", territory="zone-a", message="Inspecter la zone.",
+    )
+
+    result = await service.dispatch(plan.request_id, "tenant", confirmed=True)
+    assert result is not None and result.status == CoordinationStatus.OUTCOME_UNKNOWN
+    assert result.participants[0].status == "OUTCOME_UNKNOWN"
+    replay = await service.dispatch(plan.request_id, "tenant", confirmed=True)
+    assert replay is not None and replay.status == CoordinationStatus.OUTCOME_UNKNOWN
+    assert transport.calls == 1
 
 
 @pytest.mark.asyncio

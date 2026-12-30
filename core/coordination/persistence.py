@@ -23,6 +23,22 @@ class PostgresCoordinationStore:
                 "created": request.created_at, "updated": request.updated_at,
             })
 
+    async def claim_dispatch(self, request: CoordinationRequest) -> bool:
+        """Atomically reserve a coordination dispatch before external I/O."""
+        async with self.database.session() as session:
+            result = await session.execute(text("""UPDATE core.coordination_requests
+                SET status=:status, payload=CAST(:payload AS jsonb), updated_at=:updated
+                WHERE request_id=:id AND user_id=:user
+                  AND status IN ('PLANNED', 'WAITING_CONFIRMATION', 'UNAVAILABLE')
+                RETURNING request_id"""), {
+                "id": request.request_id,
+                "user": request.user_id,
+                "status": request.status.value,
+                "payload": json.dumps(request.model_dump(mode="json")),
+                "updated": request.updated_at,
+            })
+            return result.scalar_one_or_none() is not None
+
     async def get(self, request_id: str, user_id: str) -> CoordinationRequest | None:
         async with self.database.session() as session:
             result = await session.execute(text("SELECT payload FROM core.coordination_requests WHERE request_id=:id AND user_id=:user"), {"id": request_id, "user": user_id})
