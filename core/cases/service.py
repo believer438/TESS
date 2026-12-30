@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -17,6 +18,9 @@ from typing import Any
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
+from core.events.bus import AsyncEventBus, EventType, create_event_envelope
+
+logger = logging.getLogger(__name__)
 
 
 class CaseStatus(StrEnum):
@@ -98,11 +102,13 @@ class CaseService:
         path: str | Path | None = None,
         store: Any | None = None,
         situation_service: Any | None = None,
+        event_bus: AsyncEventBus | None = None,
     ) -> None:
         self.path = Path(path or os.getenv("TESS_CASES_PATH", "data/runtime/cases.json"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.store = store
         self.situation_service = situation_service
+        self.event_bus = event_bus
         self._records: dict[str, dict[str, Any]] = {}
         self._lock = asyncio.Lock()
         if self.store is None:
@@ -229,6 +235,7 @@ class CaseService:
                 user_id=user_id,
                 dedupe_key=str(values["dedupe_key"]),
             )
+        previous_status = existing.status if existing else None
         base = existing.model_dump(mode="python") if existing else {
             "case_id": f"case_{uuid4().hex[:12]}",
             "user_id": user_id,
@@ -245,9 +252,29 @@ class CaseService:
         base["user_id"] = user_id
         base["session_id"] = session_id
         base["updated_at"] = now
+        event_record = None
         if event:
-            base.setdefault("events", []).append({"at": now.isoformat(), **event})
-        return await self.upsert(CaseRecord.model_validate(base))
+            event_record = {
+                "event_id": str(event.get("event_id") or f"evt_{uuid4().hex}"),
+                "at": now.isoformat(),
+                **event,
+            }
+            base.setdefault("events", []).append(event_record)
+        case = await self.upsert(CaseRecord.model_validate(base))
+        if event_record is not None:
+            event_type = (
+                EventType.CASE_CREATED
+                if previous_status is None
+                else (
+                    EventType.CASE_STATUS_CHANGED
+                    if previous_status != case.status
+                    else EventType.CASE_UPDATED
+                )
+            )
+            await self._publish_case_event(
+                case, event_type, event_record, previous_status=previous_status
+            )
+        return case
 
     async def find_by_dedupe(
         self,
@@ -376,7 +403,9 @@ class CaseService:
         if idempotency_key:
             event["idempotency_key"] = idempotency_key
         case.events.append({"at": datetime.now(UTC).isoformat(), **event})
-        return await self.upsert(case)
+        updated = await self.upsert(case)
+        await self._publish_case_event(updated, EventType.CASE_UPDATED, event)
+        return updated
 
     async def assign(
         self,
@@ -516,8 +545,54 @@ class CaseService:
         }
         if idempotency_key:
             event["idempotency_key"] = idempotency_key
+        previous_status = case.status
         case.events.append({"at": datetime.now(UTC).isoformat(), **event})
-        return await self.upsert(case)
+        updated = await self.upsert(case)
+        await self._publish_case_event(
+            updated,
+            EventType.CASE_STATUS_CHANGED,
+            event,
+            previous_status=previous_status,
+        )
+        return updated
+
+    async def _publish_case_event(
+        self,
+        case: CaseRecord,
+        event_type: EventType,
+        source_event: dict[str, Any],
+        *,
+        previous_status: CaseStatus | None = None,
+    ) -> None:
+        """Publish safe lifecycle metadata after the case write succeeds."""
+        if self.event_bus is None:
+            return
+        envelope = create_event_envelope(
+            event_type,
+            "tess-case-service",
+            str(source_event.get("request_id") or source_event.get("correlation_id") or case.case_id),
+            {
+                "user_id": case.user_id,
+                "session_id": case.session_id,
+                "case_id": case.case_id,
+                "status": case.status.value,
+                "previous_status": previous_status.value if previous_status else None,
+                "case_event_type": str(source_event.get("type") or "UPDATED"),
+            },
+        )
+        source_event_id = source_event.get("event_id")
+        if isinstance(source_event_id, str) and source_event_id:
+            envelope = envelope.model_copy(update={"event_id": source_event_id})
+        try:
+            await self.event_bus.publish(envelope)
+        except Exception:
+            # The case write is authoritative. An outbox outage must not turn
+            # a committed dossier into an apparent failed write.
+            logger.exception(
+                "Case lifecycle event publication failed case_id=%s event_type=%s",
+                case.case_id,
+                event_type,
+            )
 
     async def _persist(self) -> None:
         temporary = self.path.with_suffix(self.path.suffix + ".tmp")

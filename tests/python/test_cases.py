@@ -4,6 +4,7 @@ import pytest
 
 from core.cases import CaseRecord, CaseService, CaseStatus
 from core.api.services.orchestrator import OrchestratorService
+from core.events.bus import AsyncEventBus, EventType
 
 
 async def test_case_service_persists_pending_case_and_enforces_owner(tmp_path):
@@ -28,6 +29,46 @@ async def test_case_service_persists_pending_case_and_enforces_owner(tmp_path):
     assert pending.case_id == case.case_id
     assert pending.status == CaseStatus.NEEDS_INFORMATION
     assert await restored.get_pending("other-user", "session-1") is None
+
+
+async def test_case_lifecycle_emits_minimal_user_scoped_events(tmp_path):
+    bus = AsyncEventBus()
+    observed = []
+    bus.subscribe("*", observed.append)
+    service = CaseService(path=tmp_path / "cases.json", event_bus=bus)
+
+    case = await service.create_or_update(
+        user_id="user-1",
+        session_id="session-1",
+        values={
+            "description": "Détail privé qui ne doit pas entrer dans le flux SSE",
+            "status": CaseStatus.NEEDS_INFORMATION,
+        },
+        event={"type": "INTAKE_CREATED", "request_id": "req-case-1"},
+    )
+    updated = await service.assign(
+        case_id=case.case_id,
+        user_id="user-1",
+        assignee="operator-1",
+        idempotency_key="assign-case-1",
+    )
+
+    assert updated is not None
+    assert [item.event_type for item in observed] == [
+        str(EventType.CASE_CREATED),
+        str(EventType.CASE_STATUS_CHANGED),
+    ]
+    created = observed[0]
+    assert created.correlation_id == "req-case-1"
+    assert created.payload == {
+        "user_id": "user-1",
+        "session_id": "session-1",
+        "case_id": case.case_id,
+        "status": "NEEDS_INFORMATION",
+        "previous_status": None,
+        "case_event_type": "INTAKE_CREATED",
+    }
+    assert "description" not in created.payload
 
 
 async def test_case_service_persists_exact_pending_action_binding(tmp_path):

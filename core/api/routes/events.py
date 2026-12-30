@@ -16,6 +16,9 @@ router = APIRouter()
 _CLIENT_EVENT_TYPES = {
     EventType.MISSION_CREATED,
     EventType.NOTIFICATION_CREATED,
+    EventType.CASE_CREATED,
+    EventType.CASE_UPDATED,
+    EventType.CASE_STATUS_CHANGED,
     EventType.REMINDER_DUE,
     EventType.FOLLOW_UP_TRIGGERED,
     EventType.MISSION_UPDATED,

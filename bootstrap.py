@@ -284,6 +284,7 @@ async def bootstrap_platform(
     case_service = CaseService(
         store=PostgresCaseStore(db_manager) if db_available else None,
         situation_service=situation_states,
+        event_bus=tess.event_bus,
     )
     tess.tool_registry.set_confirmation_consumer(case_service.consume_pending_action)
 

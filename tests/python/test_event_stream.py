@@ -38,3 +38,17 @@ def test_mission_event_visibility_requires_explicit_user_scope():
     assert event_is_visible_to_user(own, "user-1") is True
     assert event_is_visible_to_user(own, "user-2") is False
     assert event_is_visible_to_user(missing_scope, "user-1") is False
+
+
+def test_case_lifecycle_events_are_visible_only_to_the_case_owner():
+    event = create_event_envelope(
+        EventType.CASE_STATUS_CHANGED,
+        "tess-case-service",
+        "case-1",
+        {"user_id": "user-1", "case_id": "case-1", "status": "ASSIGNED"},
+    )
+    internal = event.model_copy(update={"payload": {"case_id": "case-1", "status": "ASSIGNED"}})
+
+    assert event_is_visible_to_user(event, "user-1") is True
+    assert event_is_visible_to_user(event, "user-2") is False
+    assert event_is_visible_to_user(internal, "user-1") is False

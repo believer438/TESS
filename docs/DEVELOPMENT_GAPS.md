@@ -42,6 +42,11 @@ maîtrise des permissions, confirmations, états et vérification des retours.
   les plans de coordination. Les plans liés au même besoin d'un dossier gardent
   un identifiant déterministe, ce qui permet de reprendre après interruption
   sans créer un deuxième plan.
+- Le cycle de vie des dossiers publie les événements `CASE_CREATED`,
+  `CASE_UPDATED` et `CASE_STATUS_CHANGED` sur le bus et le flux SSE du
+  propriétaire. Ces événements ne contiennent pas la description du signalement;
+  les routes de dossier restent la source de vérité si le flux temps réel est
+  interrompu.
 - Le module historique `agents/communication/call_agent.py` reste un stub de
   compatibilité et ne constitue pas le chemin de production.
 - L'invocation directe lie maintenant `X-Idempotency-Key` à l'utilisateur, à
