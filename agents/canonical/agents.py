@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from agents.base.agent import AgentDefinition, AgentHandleInput, AgentHandleResult, BaseAgent
@@ -25,6 +28,30 @@ class CanonicalAgent(BaseAgent):
 
     def bind_tool_registry(self, registry: Any) -> None:
         self._tool_registry = registry
+
+    @staticmethod
+    def _confirmation_binding(
+        *, user_id: str, session_id: str, agent_id: str, tool_id: str, arguments: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Create a short-lived server-side binding to one exact tool operation."""
+        operation = {
+            "user_id": user_id,
+            "session_id": session_id,
+            "agent_id": agent_id,
+            "tool_id": tool_id,
+            "arguments": arguments,
+        }
+        encoded = json.dumps(operation, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        now = datetime.now(UTC)
+        return {
+            "user_id": user_id,
+            "session_id": session_id,
+            "agent_id": agent_id,
+            "tool_id": tool_id,
+            "operation_hash": hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+            "issued_at": now.isoformat(),
+            "expires_at": (now + timedelta(minutes=10)).isoformat(),
+        }
 
     async def handle(self, input: AgentHandleInput) -> AgentHandleResult:
         tool_id = str(input.context.get("capability") or "")
@@ -79,17 +106,61 @@ class CanonicalAgent(BaseAgent):
             )
 
         request_context = input.context.get("request_context")
-        confirmed = (
-            isinstance(request_context, dict)
-            and request_context.get("confirmed") is True
-        )
-        if definition.confirmation_required and not confirmed:
-            return AgentHandleResult(
+        confirmed = False
+        if definition.confirmation_required:
+            request_context = request_context if isinstance(request_context, dict) else {}
+            user_id = str(input.context.get("user_id", ""))
+            session_id = str(input.context.get("session_id", ""))
+            binding = self._confirmation_binding(
+                user_id=user_id,
+                session_id=session_id,
                 agent_id=self.definition.id,
-                status="WAITING_USER",
-                message=f"Une confirmation explicite est requise avant {definition.name}.",
-                output={"executed": False, "requires_confirmation": True, "tool_id": tool_id},
+                tool_id=tool_id,
+                arguments=arguments,
             )
+            pending_case = request_context.get("pending_case")
+            collected = pending_case.get("collected", {}) if isinstance(pending_case, dict) else {}
+            pending_binding = collected.get("pending_action") if isinstance(collected, dict) else None
+            expected_hash = pending_binding.get("operation_hash") if isinstance(pending_binding, dict) else None
+            same_operation = (
+                isinstance(pending_binding, dict)
+                and expected_hash == binding["operation_hash"]
+                and pending_binding.get("user_id") == user_id
+                and pending_binding.get("session_id") == session_id
+                and pending_binding.get("agent_id") == self.definition.id
+                and pending_binding.get("tool_id") == tool_id
+            )
+            not_expired = False
+            if same_operation:
+                try:
+                    expiry = datetime.fromisoformat(str(pending_binding.get("expires_at")))
+                    not_expired = expiry > datetime.now(UTC)
+                except (TypeError, ValueError, OverflowError):
+                    not_expired = False
+            confirmed = request_context.get("confirmed") is True and same_operation and not_expired
+            if not confirmed:
+                preview = {
+                    "tool_id": tool_id,
+                    "name": definition.name,
+                    "parameters": arguments,
+                }
+                reason = (
+                    "L’action a changé ou sa confirmation a expiré; vérifiez puis confirmez à nouveau."
+                    if request_context.get("confirmed") is True and not confirmed
+                    else f"Une confirmation explicite est requise avant {definition.name}."
+                )
+                return AgentHandleResult(
+                    agent_id=self.definition.id,
+                    status="WAITING_USER",
+                    message=reason,
+                    output={
+                        "executed": False,
+                        "requires_confirmation": True,
+                        "tool_id": tool_id,
+                        "confirmation_preview": preview,
+                        "confirmation_binding": binding,
+                    },
+                )
 
         try:
             execution_context = {

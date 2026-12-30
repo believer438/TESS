@@ -588,6 +588,16 @@ class OrchestratorService:
             pending_case=pending_case,
             request_context=request_context or {},
         )
+        confirmation_binding = next(
+            (
+                output.get("confirmation_binding")
+                for execution in execution_results
+                if isinstance(execution, dict)
+                and isinstance((output := execution.get("output")), dict)
+                and isinstance(output.get("confirmation_binding"), dict)
+            ),
+            None,
+        )
 
         if status == "NEEDS_INFORMATION" and isinstance(case, dict) and not case_lookup_requested:
             previous_collected = dict(getattr(pending_case, "collected", {}) or {})
@@ -704,14 +714,29 @@ class OrchestratorService:
                     event={"type": "DRAFT_PREPARED", "document_type": draft_case.document_type},
                 )
                 case_persistence_verified = True
-        elif pending_case and status in {"WAITING_APPROVAL", "WAITING_HUMAN"}:
+        elif status in {"WAITING_APPROVAL", "WAITING_HUMAN"}:
+            collected = dict(getattr(pending_case, "collected", {}) or {})
+            if confirmation_binding is not None:
+                collected["pending_action"] = confirmation_binding
             case_values = {
                 **case_updates,
+                "domain": getattr(pending_case, "domain", None)
+                or result.intent.classified_domain
+                or "general",
+                "title": getattr(pending_case, "title", None)
+                or self._case_title(effective_text),
+                "description": getattr(pending_case, "description", None)
+                or effective_text[:4000],
+                "collected": collected,
                 "status": CaseStatus.AWAITING_CONFIRMATION,
-                "mission_id": result.mission_id or pending_case.mission_id,
-                "next_question": "Confirmez-vous explicitement cette action ?",
+                "mission_id": result.mission_id or getattr(pending_case, "mission_id", None),
+                "next_question": (
+                    "Vérifiez l’action affichée, puis confirmez-la si elle est correcte."
+                    if confirmation_binding is not None
+                    else "Une confirmation explicite est requise avant l’action."
+                ),
             }
-            if guest_mode:
+            if guest_mode and pending_case is not None:
                 # Un invité peut arriver jusqu'à un dossier complet en attente,
                 # mais ce brouillon reste en mémoire de session et ne devient
                 # jamais une action autorisée ni une communication externe.
@@ -750,7 +775,14 @@ class OrchestratorService:
                     session_id=user.session_id,
                     values=case_values,
                     existing=pending_case,
-                    event={"type": "AWAITING_CONFIRMATION", "message": text},
+                    event={
+                        "type": "AWAITING_CONFIRMATION",
+                        "message": text,
+                        "tool_id": confirmation_binding.get("tool_id")
+                        if confirmation_binding else None,
+                        "operation_hash": confirmation_binding.get("operation_hash")
+                        if confirmation_binding else None,
+                    },
                 )
         elif pending_case and status not in {
             "NEEDS_INFORMATION",
@@ -766,6 +798,10 @@ class OrchestratorService:
                     **case_updates,
                     "status": self._case_status_for_report(status),
                     "mission_id": result.mission_id or pending_case.mission_id,
+                    "collected": {
+                        **dict(getattr(pending_case, "collected", {}) or {}),
+                        "pending_action": None,
+                    },
                 },
                 existing=pending_case,
                 event={"type": status, "message": text},

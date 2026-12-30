@@ -21,6 +21,9 @@ d'initier un appel lorsqu'aucun opérateur réel n'est configuré.
   `communication:call`.
 - Exiger une destination, un motif et une confirmation serveur avant chaque
   appel de l'outil.
+- La confirmation à l'étape actuelle est liée aux paramètres exacts et au
+  dossier de session; son flux et ses limites de concurrence sont précisés par
+  ADR-020.
 - Conserver l'exécution derrière le Tool Registry et le connecteur télécom.
 - Garder l'état `UNAVAILABLE` tant qu'un opérateur réel n'a pas retourné de
   résultat vérifiable.

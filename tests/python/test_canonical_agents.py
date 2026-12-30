@@ -268,14 +268,20 @@ def test_call_agent_collects_details_confirms_and_reports_mock_provider_unavaila
                             "purpose": "transmettre le signalement de danger",
                         },
                         "user_id": "call-user",
+                        "session_id": "session-call",
                         "user_permissions": ["communication:call"],
                     },
                 )
             )
             assert confirmation.status == "WAITING_USER"
             assert confirmation.output["requires_confirmation"] is True
+            assert confirmation.output["confirmation_preview"]["parameters"] == {
+                "destination": "service local",
+                "purpose": "transmettre le signalement de danger",
+            }
+            binding = confirmation.output["confirmation_binding"]
 
-            unavailable = await agent.handle(
+            forged_confirmation = await agent.handle(
                 AgentHandleInput(
                     intent="Appelle le service local",
                     mission_id="mission-call",
@@ -288,6 +294,55 @@ def test_call_agent_collects_details_confirms_and_reports_mock_provider_unavaila
                         },
                         "request_context": {"confirmed": True},
                         "user_id": "call-user",
+                        "session_id": "session-call",
+                        "user_permissions": ["communication:call"],
+                    },
+                )
+            )
+            assert forged_confirmation.status == "WAITING_USER"
+            assert forged_confirmation.output["requires_confirmation"] is True
+
+            changed_operation = await agent.handle(
+                AgentHandleInput(
+                    intent="Appelle le service local",
+                    mission_id="mission-call",
+                    correlation_id="corr-call",
+                    context={
+                        "capability": "make_call",
+                        "tool_arguments": {
+                            "destination": "autre numéro",
+                            "purpose": "transmettre le signalement de danger",
+                        },
+                        "request_context": {
+                            "confirmed": True,
+                            "pending_case": {"collected": {"pending_action": binding}},
+                        },
+                        "user_id": "call-user",
+                        "session_id": "session-call",
+                        "user_permissions": ["communication:call"],
+                    },
+                )
+            )
+            assert changed_operation.status == "WAITING_USER"
+            assert changed_operation.output["requires_confirmation"] is True
+
+            unavailable = await agent.handle(
+                AgentHandleInput(
+                    intent="Appelle le service local",
+                    mission_id="mission-call",
+                    correlation_id="corr-call",
+                    context={
+                        "capability": "make_call",
+                        "tool_arguments": {
+                            "destination": "service local",
+                            "purpose": "transmettre le signalement de danger",
+                        },
+                        "request_context": {
+                            "confirmed": True,
+                            "pending_case": {"collected": {"pending_action": binding}},
+                        },
+                        "user_id": "call-user",
+                        "session_id": "session-call",
                         "user_permissions": ["communication:call"],
                     },
                 )

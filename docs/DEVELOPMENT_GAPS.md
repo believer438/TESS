@@ -25,8 +25,11 @@ maîtrise des permissions, confirmations, états et vérification des retours.
   pas qu'un connecteur d'urgence réel est opérationnel.
 - `CallAgent` est maintenant un agent canonique dédié avec le tool `make_call`,
   la permission `communication:call`, une destination et un motif requis, et
-  une confirmation explicite. Le provider télécom du dépôt reste un mock fermé
-  qui renvoie `UNAVAILABLE`; aucun appel téléphonique réel n'est vérifié ici.
+  une confirmation attachée au hash de l’utilisateur, de la session, du tool et
+  des paramètres, conservée sur le dossier et expirant après dix minutes. Un
+  booléen seul ou une opération modifiée ne passe pas. Le provider télécom du
+  dépôt reste un mock fermé qui renvoie `UNAVAILABLE`; aucun appel téléphonique
+  réel n'est vérifié ici.
 - Le module historique `agents/communication/call_agent.py` reste un stub de
   compatibilité et ne constitue pas le chemin de production.
 
@@ -40,6 +43,11 @@ maîtrise des permissions, confirmations, états et vérification des retours.
   demande réelle non autorisée.
 - [ ] Formaliser les règles de confirmation, consentement, escalade humaine,
   horaires et données minimales pour les appels et transmissions sensibles.
+- [ ] Remplacer la confirmation liée au dossier (ADR-020) par une consommation atomique
+  à usage unique en base partagée et exiger une idempotence de bout en bout
+  avant toute activation multi-instance ou appel externe réel. L’état actuel
+  bloque les paramètres modifiés et les expirations, mais ne ferme pas encore
+  la course entre deux confirmations simultanées.
 - [ ] Ajouter un parcours intégré couvrant clarification, dossier idempotent,
   autorisation, action connecteur, résultat vérifié, suivi et réponse fidèle;
   tester aussi l'indisponibilité et le résultat externe incertain.
