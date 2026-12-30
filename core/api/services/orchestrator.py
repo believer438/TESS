@@ -1249,13 +1249,46 @@ class OrchestratorService:
                     )
                     if second is not None:
                         decision = second
-                    next_request = getattr(decision, "knowledge_request", None) if decision else None
-                    if (lookup_round == 0 and self._rag is not None and isinstance(next_request, dict)
-                            and ("catalog" in next_request or "document_id" in next_request)):
+                    next_requests = {
+                        "knowledge_request": (
+                            getattr(decision, "knowledge_request", None) if decision else None
+                        ),
+                        "memory_request": (
+                            getattr(decision, "memory_request", None) if decision else None
+                        ),
+                        "context_request": (
+                            getattr(decision, "context_request", None) if decision else None
+                        ),
+                    }
+                    if lookup_round == 0 and any(
+                        isinstance(value, dict) and bool(value)
+                        for value in next_requests.values()
+                    ):
                         internal_resolution = await resolve_internal_requests(
-                            knowledge_request=next_request,
-                            retrieve_documents=lambda *, request: self._rag.document_view(
-                                tenant_id=user.user_id, request=request
+                            **next_requests,
+                            current_memory=relevant_memory,
+                            current_context={
+                                "pending_case": dialogue_case,
+                                "situation_state": (
+                                    situation_state.model_dump(mode="json")
+                                    if situation_state is not None else None
+                                ),
+                                "request_context": data["request_context"],
+                                "execution_state": execution_state,
+                            },
+                            retrieve_memory=(
+                                (lambda *, query, top_k=5: retrieve_memory(
+                                    user_id=user.user_id, query=query, top_k=top_k
+                                ))
+                                if callable(retrieve_memory)
+                                else None
+                            ),
+                            retrieve_documents=(
+                                (lambda *, request: self._rag.document_view(
+                                    tenant_id=user.user_id, request=request
+                                ))
+                                if self._rag is not None
+                                else None
                             ),
                         )
                         continue

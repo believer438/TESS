@@ -43,6 +43,37 @@ async def test_internal_requests_are_bounded_and_scoped() -> None:
 
 
 @pytest.mark.asyncio
+async def test_internal_followup_can_request_targeted_memory_and_runtime_views() -> None:
+    calls = []
+
+    async def retrieve(*, query, top_k=5):
+        calls.append((query, top_k))
+        return [{"content": "Le contexte précédent utile.", "metadata": {}}]
+
+    result = await resolve_internal_requests(
+        memory_request={"query": "dossier précédent"},
+        context_request={"fields": ["pending_case", "execution_state", "request_context"]},
+        current_memory=[],
+        current_context={
+            "pending_case": {"case_id": "case-1", "status": "NEEDS_INFORMATION"},
+            "execution_state": {"requested": True, "verified": False},
+            "request_context": {"mode": "assistant", "conversation_history": ["privé"]},
+        },
+        retrieve_memory=retrieve,
+    )
+
+    assert calls == [("dossier précédent", 5)]
+    assert result["requests"]["memory"]["matches"][0]["content"] == (
+        "Le contexte précédent utile."
+    )
+    assert result["requests"]["context"]["state"] == {
+        "pending_case": {"case_id": "case-1", "status": "NEEDS_INFORMATION"},
+        "execution_state": {"requested": True, "verified": False},
+        "request_context": {"mode": "assistant"},
+    }
+
+
+@pytest.mark.asyncio
 async def test_internal_request_without_scope_or_query_is_explicitly_unresolved() -> None:
     result = await resolve_internal_requests(
         knowledge_request={},

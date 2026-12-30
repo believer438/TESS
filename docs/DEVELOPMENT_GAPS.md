@@ -117,6 +117,11 @@ Le bootstrap partage maintenant une seule instance du provider configuré entre 
 classifieur, le planificateur et le dialogue final. Le choix du provider/modèle et sa
 clé restent à configurer dans l'environnement privé avant le test de fumée réel.
 
+Le dialogue peut demander une deuxième récupération ciblée après avoir reçu une
+première vue. Cette reprise couvre les documents, la mémoire de l'utilisateur et
+les projections d'état autorisées; elle reste bornée et n'envoie pas toute la
+conversation ou tout un document au modèle.
+
 Le contrôle local du 2026-12-20 confirme que le provider sélectionné est
 OpenRouter sans identifiants configurés et qu'aucun modèle Ollama n'est installé.
 Après la suite Python complète (`535 passed`), le lecteur C: indiquait 0,24 Go
