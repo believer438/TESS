@@ -43,11 +43,11 @@ maîtrise des permissions, confirmations, états et vérification des retours.
   demande réelle non autorisée.
 - [ ] Formaliser les règles de confirmation, consentement, escalade humaine,
   horaires et données minimales pour les appels et transmissions sensibles.
-- [ ] Remplacer la confirmation liée au dossier (ADR-020) par une consommation atomique
-  à usage unique en base partagée et exiger une idempotence de bout en bout
-  avant toute activation multi-instance ou appel externe réel. L’état actuel
-  bloque les paramètres modifiés et les expirations, mais ne ferme pas encore
-  la course entre deux confirmations simultanées.
+- [ ] Configurer la base PostgreSQL partagée en production : elle consomme
+  atomiquement chaque binding (ADR-020). Le repli JSON ne couvre que les
+  requêtes du même processus. Ajouter une clé d'idempotence comprise par le
+  fournisseur télécom et la réconciliation des résultats incertains avant
+  tout appel réel; un binding consommé n'est jamais rejoué automatiquement.
 - [ ] Ajouter un parcours intégré couvrant clarification, dossier idempotent,
   autorisation, action connecteur, résultat vérifié, suivi et réponse fidèle;
   tester aussi l'indisponibilité et le résultat externe incertain.

@@ -23,6 +23,7 @@ class _Session:
     def __init__(self, payload: dict[str, Any]) -> None:
         self.payload = payload
         self.params: dict[str, Any] | None = None
+        self.query: str | None = None
 
     async def __aenter__(self) -> "_Session":
         return self
@@ -32,6 +33,7 @@ class _Session:
 
     async def execute(self, _query: Any, params: dict[str, Any]) -> _Result:
         self.params = params
+        self.query = str(_query)
         return _Result(self.payload)
 
 
@@ -64,6 +66,33 @@ async def test_postgres_pending_query_restores_reopened_case() -> None:
     assert restored.status is CaseStatus.REOPENED
     assert session.params is not None
     assert session.params["reopened"] == CaseStatus.REOPENED.value
+
+
+@pytest.mark.asyncio
+async def test_postgres_confirmation_consumption_is_conditional_and_single_use() -> None:
+    session = _Session("case_1")
+    store = PostgresCaseStore(_Database(session))  # type: ignore[arg-type]
+
+    consumed = await store.consume_pending_action(
+        case_id="case_1",
+        user_id="user_1",
+        session_id="session_1",
+        operation_hash="c" * 64,
+    )
+
+    assert consumed is True
+    assert session.params == {
+        "case_id": "case_1",
+        "user_id": "user_1",
+        "session_id": "session_1",
+        "operation_hash": "c" * 64,
+        "consumed_at": session.params["consumed_at"],
+    }
+    assert session.query is not None
+    assert "status = 'AWAITING_CONFIRMATION'" in session.query
+    assert "operation_hash}' = :operation_hash" in session.query
+    assert "consumed_at}' IS NULL" in session.query
+    assert "CAST(payload #>> '{collected,pending_action,expires_at}' AS timestamptz)" in session.query
 
 
 @pytest.mark.asyncio

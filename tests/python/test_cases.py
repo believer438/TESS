@@ -59,6 +59,36 @@ async def test_case_service_persists_exact_pending_action_binding(tmp_path):
     assert await CaseService(path=path).get_pending("user-1", "other-session") is None
 
 
+async def test_case_service_consumes_confirmation_binding_once(tmp_path):
+    service = CaseService(path=tmp_path / "cases.json")
+    binding = {
+        "user_id": "user-1",
+        "session_id": "session-1",
+        "agent_id": "call-agent",
+        "tool_id": "make_call",
+        "operation_hash": "b" * 64,
+        "issued_at": "2026-12-21T12:00:00+00:00",
+        "expires_at": "2099-12-21T12:10:00+00:00",
+    }
+    case = await service.create_or_update(
+        user_id="user-1",
+        session_id="session-1",
+        values={
+            "status": CaseStatus.AWAITING_CONFIRMATION,
+            "collected": {"pending_action": binding},
+        },
+    )
+    args = {
+        "case_id": case.case_id,
+        "user_id": "user-1",
+        "session_id": "session-1",
+        "operation_hash": binding["operation_hash"],
+    }
+
+    assert await service.consume_pending_action(**args) is True
+    assert await service.consume_pending_action(**args) is False
+
+
 async def test_case_status_transition_is_recorded(tmp_path):
     service = CaseService(path=tmp_path / "cases.json")
     case = await service.create_or_update(

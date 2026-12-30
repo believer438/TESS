@@ -430,6 +430,7 @@ class ToolRegistry(Protocol):
         agent_id: str | None = None,
         permissions: list[str] | None = None,
         confirmed: bool = False,
+        confirmation_claimed: bool = False,
     ) -> dict[str, Any]: ...
 
     async def execute_async(
@@ -441,6 +442,7 @@ class ToolRegistry(Protocol):
         agent_id: str | None = None,
         permissions: list[str] | None = None,
         confirmed: bool = False,
+        confirmation_claimed: bool = False,
         execution_context: dict[str, Any] | None = None,
         connect_service: ConnectService | None = None,
     ) -> dict[str, Any]: ...
@@ -452,10 +454,41 @@ class InMemoryToolRegistry:
     def __init__(self, event_bus: Any | None = None) -> None:
         self._tools: dict[str, RegisteredTool] = {}
         self.event_bus = event_bus
+        self._confirmation_consumer: Callable[..., Awaitable[bool]] | None = None
 
     def set_event_bus(self, event_bus: Any | None) -> None:
         """Branche le bus partagé utilisé pour tracer les appels de tools."""
         self.event_bus = event_bus
+
+    def set_confirmation_consumer(
+        self, consumer: Callable[..., Awaitable[bool]] | None
+    ) -> None:
+        """Injecte le service Core qui consomme les bindings d'approbation."""
+        self._confirmation_consumer = consumer
+
+    async def consume_confirmation(
+        self,
+        *,
+        case_id: str,
+        user_id: str,
+        session_id: str,
+        operation_hash: str,
+    ) -> bool:
+        consumer = self._confirmation_consumer
+        if consumer is None:
+            return False
+        try:
+            return bool(await consumer(
+                case_id=case_id,
+                user_id=user_id,
+                session_id=session_id,
+                operation_hash=operation_hash,
+            ))
+        except Exception:
+            # Confirmation storage is an authorization dependency. A database
+            # fault must fail closed and never turn a pending action into an
+            # execution.
+            return False
 
     def register(
         self,
@@ -519,6 +552,7 @@ class InMemoryToolRegistry:
         agent_id: str | None,
         permissions: list[str] | None,
         confirmed: bool,
+        confirmation_claimed: bool = False,
     ) -> tuple[RegisteredTool, dict[str, Any]]:
         registered = self._tools.get(tool_id)
         if registered is None:
@@ -541,7 +575,7 @@ class InMemoryToolRegistry:
             for permission in definition.permissions
         ):
             raise PermissionError(f"Permissions insuffisantes pour l'outil {tool_id}")
-        if definition.confirmation_required and not confirmed:
+        if definition.confirmation_required and not (confirmed and confirmation_claimed):
             raise PermissionError(f"Confirmation explicite requise pour l'outil {tool_id}")
 
         validated_params = params or {}
@@ -590,6 +624,7 @@ class InMemoryToolRegistry:
         agent_id: str | None = None,
         permissions: list[str] | None = None,
         confirmed: bool = False,
+        confirmation_claimed: bool = False,
     ) -> dict[str, Any]:
         registered, params = self._validate_call(
             tool_id,
@@ -597,6 +632,7 @@ class InMemoryToolRegistry:
             agent_id=agent_id,
             permissions=permissions,
             confirmed=confirmed,
+            confirmation_claimed=confirmation_claimed,
         )
         if registered.binding is None:
             raise ValueError(f"Tool {tool_id} n'a pas d'exécuteur synchrone")
@@ -620,6 +656,7 @@ class InMemoryToolRegistry:
         agent_id: str | None = None,
         permissions: list[str] | None = None,
         confirmed: bool = False,
+        confirmation_claimed: bool = False,
         execution_context: dict[str, Any] | None = None,
         connect_service: ConnectService | None = None,
     ) -> dict[str, Any]:
@@ -629,6 +666,7 @@ class InMemoryToolRegistry:
             agent_id=agent_id,
             permissions=permissions,
             confirmed=confirmed,
+            confirmation_claimed=confirmation_claimed,
         )
         context = execution_context or {}
         correlation_id = str(context.get("correlation_id") or "corr_unknown")
@@ -652,6 +690,7 @@ class InMemoryToolRegistry:
                     agent_id=agent_id,
                     permissions=permissions,
                     confirmed=confirmed,
+                    confirmation_claimed=confirmation_claimed,
                 )
             else:
                 result = registered.handler(user_id, validated_params, context)

@@ -281,6 +281,11 @@ async def bootstrap_platform(
     situation_states = SituationStateService(
         store=PostgresSituationStateStore(db_manager) if db_available else None
     )
+    case_service = CaseService(
+        store=PostgresCaseStore(db_manager) if db_available else None,
+        situation_service=situation_states,
+    )
+    tess.tool_registry.set_confirmation_consumer(case_service.consume_pending_action)
 
     orchestrator = OrchestratorService(
         tess.orchestrator,
@@ -289,10 +294,7 @@ async def bootstrap_platform(
         # d'intentions avec une table de routage différente.
         intent_engine=tess.orchestrator.intent_engine,
         llm_provider=llm_provider,
-        case_service=CaseService(
-            store=PostgresCaseStore(db_manager) if db_available else None,
-            situation_service=situation_states,
-        ),
+        case_service=case_service,
     )
 
     skill_registry: SkillRegistry = get_skill_registry()

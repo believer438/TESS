@@ -120,8 +120,38 @@ class CanonicalAgent(BaseAgent):
             )
             pending_case = request_context.get("pending_case")
             collected = pending_case.get("collected", {}) if isinstance(pending_case, dict) else {}
-            pending_binding = collected.get("pending_action") if isinstance(collected, dict) else None
-            expected_hash = pending_binding.get("operation_hash") if isinstance(pending_binding, dict) else None
+            pending_binding = (
+                collected.get("pending_action") if isinstance(collected, dict) else None
+            )
+            expected_hash = (
+                pending_binding.get("operation_hash")
+                if isinstance(pending_binding, dict)
+                else None
+            )
+            consumed_operation = (
+                isinstance(pending_binding, dict)
+                and expected_hash == binding["operation_hash"]
+                and pending_binding.get("user_id") == user_id
+                and pending_binding.get("session_id") == session_id
+                and pending_binding.get("agent_id") == self.definition.id
+                and pending_binding.get("tool_id") == tool_id
+                and pending_binding.get("consumed_at") is not None
+            )
+            if consumed_operation:
+                return AgentHandleResult(
+                    agent_id=self.definition.id,
+                    status="WAITING_USER",
+                    message=(
+                        "Cette confirmation a déjà été consommée. Le résultat de l’action doit "
+                        "être vérifié avant toute nouvelle tentative."
+                    ),
+                    output={
+                        "executed": False,
+                        "outcome_unknown": True,
+                        "confirmation_consumed": True,
+                        "tool_id": tool_id,
+                    },
+                )
             same_operation = (
                 isinstance(pending_binding, dict)
                 and expected_hash == binding["operation_hash"]
@@ -129,6 +159,7 @@ class CanonicalAgent(BaseAgent):
                 and pending_binding.get("session_id") == session_id
                 and pending_binding.get("agent_id") == self.definition.id
                 and pending_binding.get("tool_id") == tool_id
+                and pending_binding.get("consumed_at") is None
             )
             not_expired = False
             if same_operation:
@@ -137,18 +168,54 @@ class CanonicalAgent(BaseAgent):
                     not_expired = expiry > datetime.now(UTC)
                 except (TypeError, ValueError, OverflowError):
                     not_expired = False
-            confirmed = request_context.get("confirmed") is True and same_operation and not_expired
+            confirmation_requested = request_context.get("confirmed") is True
+            confirmed = confirmation_requested and same_operation and not_expired
+            if confirmed:
+                consume = getattr(self._tool_registry, "consume_confirmation", None)
+                case_id = pending_case.get("case_id") if isinstance(pending_case, dict) else None
+                claim_succeeded = bool(
+                    callable(consume)
+                    and case_id
+                    and await consume(
+                        case_id=str(case_id),
+                        user_id=user_id,
+                        session_id=session_id,
+                        operation_hash=binding["operation_hash"],
+                    )
+                )
+                if not claim_succeeded:
+                    return AgentHandleResult(
+                        agent_id=self.definition.id,
+                        status="WAITING_USER",
+                        message=(
+                            "Cette confirmation n’a pas pu être réservée une seule fois. "
+                            "Le résultat peut être incertain; vérifiez l’état du dossier "
+                            "avant de réessayer."
+                        ),
+                        output={
+                            "executed": False,
+                            "outcome_unknown": True,
+                            "confirmation_claim_failed": True,
+                            "tool_id": tool_id,
+                        },
+                    )
             if not confirmed:
                 preview = {
                     "tool_id": tool_id,
                     "name": definition.name,
                     "parameters": arguments,
                 }
-                reason = (
-                    "L’action a changé ou sa confirmation a expiré; vérifiez puis confirmez à nouveau."
-                    if request_context.get("confirmed") is True and not confirmed
-                    else f"Une confirmation explicite est requise avant {definition.name}."
-                )
+                if confirmation_requested and not (same_operation and not_expired):
+                    reason = (
+                        "L’action a changé ou sa confirmation a expiré; vérifiez puis "
+                        "confirmez à nouveau."
+                    )
+                elif confirmation_requested:
+                    reason = (
+                        "La confirmation ne peut pas être verrouillée; l’action reste en attente."
+                    )
+                else:
+                    reason = f"Une confirmation explicite est requise avant {definition.name}."
                 return AgentHandleResult(
                     agent_id=self.definition.id,
                     status="WAITING_USER",
@@ -183,6 +250,7 @@ class CanonicalAgent(BaseAgent):
                     agent_id=self.definition.id,
                     permissions=list(input.context.get("user_permissions", [])),
                     confirmed=confirmed,
+                    confirmation_claimed=confirmed,
                     execution_context=execution_context,
                 )
             else:

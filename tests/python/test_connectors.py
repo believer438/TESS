@@ -1,5 +1,7 @@
 """Tests smoke de la couche Python TESS — connecteurs et intégrations."""
 
+import pytest
+
 from connectors.registry import get_connector_registry
 from connectors.ecommerce.connector import EcommerceConnector, EcommerceMockProvider
 from connectors.hospital.connector import HospitalMockProvider
@@ -181,6 +183,15 @@ def test_tool_send_emergency_alert_alias():
     registry = get_tool_registry()
     connect = get_connect_service()
     connect.connect("user_emergency_test", "emergency", auth_token_ref="stub_token")
+    with pytest.raises(PermissionError, match="Confirmation explicite requise"):
+        registry.execute(
+            "send_emergency_alert",
+            "user_emergency_test",
+            {"incident_type": "fire", "location": "Goma"},
+            connect_service=connect,
+            permissions=["emergency:report"],
+            confirmed=True,
+        )
     result = registry.execute(
         "send_emergency_alert",
         "user_emergency_test",
@@ -188,6 +199,7 @@ def test_tool_send_emergency_alert_alias():
         connect_service=connect,
         permissions=["emergency:report"],
         confirmed=True,
+        confirmation_claimed=True,
     )
     assert result["status"] == "UNAVAILABLE"
     assert result["verified"] is False

@@ -15,6 +15,7 @@ from core.types.common import ToolDefinition
 from core.registry.tool_registry import InMemoryToolRegistry
 from core.events.bus import AsyncEventBus, EventType
 from core.config.settings import PlatformSettings
+from core.cases import CaseService, CaseStatus
 from core.integrations.connect import ConnectService, get_connect_service
 from core.intelligence.capabilities import (
     bound_capability_catalog,
@@ -220,7 +221,7 @@ def test_call_agent_is_active_and_tool_requires_permission_and_confirmation():
 
 
 def test_call_agent_collects_details_confirms_and_reports_mock_provider_unavailable(
-    monkeypatch,
+    monkeypatch, tmp_path,
 ):
     from bootstrap import shutdown_platform
 
@@ -238,6 +239,10 @@ def test_call_agent_collects_details_confirms_and_reports_mock_provider_unavaila
                 _definition=CALL_AGENT.definition,
                 _tool_registry=platform.tool_registry,
                 _event_bus=platform.event_bus,
+            )
+            case_service = CaseService(path=tmp_path / "confirmation-cases.json")
+            platform.tool_registry.set_confirmation_consumer(
+                case_service.consume_pending_action
             )
 
             missing = await agent.handle(
@@ -280,6 +285,15 @@ def test_call_agent_collects_details_confirms_and_reports_mock_provider_unavaila
                 "purpose": "transmettre le signalement de danger",
             }
             binding = confirmation.output["confirmation_binding"]
+            pending_case = await case_service.create_or_update(
+                user_id="call-user",
+                session_id="session-call",
+                values={
+                    "status": CaseStatus.AWAITING_CONFIRMATION,
+                    "collected": {"pending_action": binding},
+                },
+            )
+            persisted_pending_case = pending_case.model_dump(mode="json")
 
             forged_confirmation = await agent.handle(
                 AgentHandleInput(
@@ -315,7 +329,7 @@ def test_call_agent_collects_details_confirms_and_reports_mock_provider_unavaila
                         },
                         "request_context": {
                             "confirmed": True,
-                            "pending_case": {"collected": {"pending_action": binding}},
+                            "pending_case": persisted_pending_case,
                         },
                         "user_id": "call-user",
                         "session_id": "session-call",
@@ -339,7 +353,7 @@ def test_call_agent_collects_details_confirms_and_reports_mock_provider_unavaila
                         },
                         "request_context": {
                             "confirmed": True,
-                            "pending_case": {"collected": {"pending_action": binding}},
+                            "pending_case": persisted_pending_case,
                         },
                         "user_id": "call-user",
                         "session_id": "session-call",
@@ -351,6 +365,31 @@ def test_call_agent_collects_details_confirms_and_reports_mock_provider_unavaila
             assert unavailable.output["result"]["status"] == "UNAVAILABLE"
             assert unavailable.output["result"]["verified"] is False
             assert unavailable.output["result"]["data"]["status"] == "NOT_EXECUTED"
+
+            replay = await agent.handle(
+                AgentHandleInput(
+                    intent="Appelle le service local",
+                    mission_id="mission-call",
+                    correlation_id="corr-call-replay",
+                    context={
+                        "capability": "make_call",
+                        "tool_arguments": {
+                            "destination": "service local",
+                            "purpose": "transmettre le signalement de danger",
+                        },
+                        "request_context": {
+                            "confirmed": True,
+                            "pending_case": persisted_pending_case,
+                        },
+                        "user_id": "call-user",
+                        "session_id": "session-call",
+                        "user_permissions": ["communication:call"],
+                    },
+                )
+            )
+            assert replay.status == "WAITING_USER"
+            assert replay.output["confirmation_claim_failed"] is True
+            assert replay.output["outcome_unknown"] is True
         finally:
             await shutdown_platform(platform)
 

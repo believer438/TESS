@@ -137,6 +137,66 @@ class CaseService:
             candidates = [item for item in candidates if item is not None]
             return max(candidates, key=lambda item: item.updated_at) if candidates else None
 
+    async def consume_pending_action(
+        self,
+        *,
+        case_id: str,
+        user_id: str,
+        session_id: str,
+        operation_hash: str,
+    ) -> bool:
+        """Atomically claim an unexpired, exact pending operation once."""
+        if not all((case_id, user_id, session_id, operation_hash)):
+            return False
+        async with self._lock:
+            if self.store is not None:
+                consume = getattr(self.store, "consume_pending_action", None)
+                if not callable(consume):
+                    return False
+                return bool(await consume(
+                    case_id=case_id,
+                    user_id=user_id,
+                    session_id=session_id,
+                    operation_hash=operation_hash,
+                ))
+
+            raw = self._records.get(case_id)
+            case = self._parse(raw) if raw else None
+            if (
+                case is None
+                or case.user_id != user_id
+                or case.session_id != session_id
+                or case.status != CaseStatus.AWAITING_CONFIRMATION
+            ):
+                return False
+            pending = case.collected.get("pending_action")
+            if not isinstance(pending, dict):
+                return False
+            if (
+                pending.get("operation_hash") != operation_hash
+                or pending.get("user_id") != user_id
+                or pending.get("session_id") != session_id
+                or pending.get("consumed_at") is not None
+            ):
+                return False
+            try:
+                expires_at = datetime.fromisoformat(str(pending.get("expires_at")))
+                if expires_at.tzinfo is None or expires_at <= datetime.now(UTC):
+                    return False
+            except (TypeError, ValueError, OverflowError):
+                return False
+            collected = {
+                **case.collected,
+                "pending_action": {
+                    **pending,
+                    "consumed_at": datetime.now(UTC).isoformat(),
+                },
+            }
+            updated = case.model_copy(update={"collected": collected})
+            self._records[case_id] = updated.model_dump(mode="json")
+            await self._persist()
+            return True
+
     async def upsert(self, case: CaseRecord) -> CaseRecord:
         async with self._lock:
             now = datetime.now(UTC)

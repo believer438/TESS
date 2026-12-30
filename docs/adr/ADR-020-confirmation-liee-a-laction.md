@@ -23,19 +23,29 @@ la confirmation expire et soit liée à une opération précise.
   serveur correspond exactement aux paramètres exécutés et n’a pas expiré.
   Un booléen client seul, un changement de paramètres ou une session différente
   laisse l’action en attente.
+- `CaseService` consomme le binding une seule fois. PostgreSQL effectue un
+  `UPDATE` conditionnel sur l’identifiant, le propriétaire, la session, le hash,
+  l’expiration et l’absence d’une consommation antérieure. Le mode fichier
+  local sérialise cette transition avec son verrou de processus.
+- Le Tool Registry exige aussi le résultat d’une consommation serveur. Le
+  champ `confirmed` de l’API d’invocation directe ne peut donc pas autoriser
+  seul un tool sensible.
 - Le binding est effacé lorsque le dossier quitte l’état d’attente d’approbation.
 
 ## Limites restantes
 
-Cette étape empêche la confirmation d’une action différente, mais ne consomme
-pas atomiquement le binding avant l’appel externe. Deux requêtes concurrentes
-sur plusieurs instances pourraient donc tenter la même action. Une confirmation
-à usage unique adossée à une transition PostgreSQL atomique et une idempotence
-du connecteur restent nécessaires avant d’autoriser des appels réels. Les
-connecteurs mock restent indisponibles et ne peuvent jamais produire un succès.
+La consommation atomique empêche deux instances connectées au même PostgreSQL
+de réutiliser le même binding. Le mode fichier ne protège que les requêtes du
+même processus. Si le processus s’arrête après consommation, le résultat de
+l’action est traité comme inconnu et la confirmation ne peut pas être rejouée.
+Il reste à ajouter une clé d’idempotence comprise par l’opérateur télécom et un
+parcours de réconciliation d’un résultat externe incertain avant d’autoriser
+des appels réels. Les connecteurs mock restent indisponibles et ne peuvent
+jamais produire un succès.
 
 ## Vérification
 
 Les tests vérifient qu’un booléen sans binding est refusé, qu’un changement de
-destination est refusé, et qu’une action inchangée confirmée atteint uniquement
-le provider télécom (qui répond actuellement `UNAVAILABLE`).
+destination est refusé, que le binding local ne se consomme qu’une fois et que
+la requête PostgreSQL est conditionnelle. Une action inchangée confirmée atteint
+uniquement le provider télécom (qui répond actuellement `UNAVAILABLE`).
