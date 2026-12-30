@@ -65,6 +65,20 @@ logger = logging.getLogger(__name__)
 class OrchestratorService:
     """Façade API — pipeline Context/Intent/Workflow via TessOrchestrator."""
 
+    @staticmethod
+    def _case_summary_view(case: object) -> dict[str, object] | None:
+        """Build an explicitly requestable, bounded view of a user's case."""
+        if not isinstance(case, dict):
+            return None
+        summary = case.get("description") or case.get("draft_text")
+        if not isinstance(summary, str) or not summary.strip():
+            return None
+        return {
+            "summary": summary.strip()[:1200],
+            "status": str(case.get("status") or ""),
+            "domain": str(case.get("domain") or ""),
+        }
+
     def __init__(
         self,
         orchestrator: TessOrchestrator,
@@ -1180,6 +1194,7 @@ class OrchestratorService:
                 current_memory=relevant_memory,
                 current_context={
                     "pending_case": dialogue_case,
+                    "pending_case_summary": self._case_summary_view(dialogue_case),
                     "situation_state": (
                         situation_state.model_dump(mode="json")
                         if situation_state is not None else None
@@ -1269,6 +1284,7 @@ class OrchestratorService:
                             current_memory=relevant_memory,
                             current_context={
                                 "pending_case": dialogue_case,
+                                "pending_case_summary": self._case_summary_view(dialogue_case),
                                 "situation_state": (
                                     situation_state.model_dump(mode="json")
                                     if situation_state is not None else None

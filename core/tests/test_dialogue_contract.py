@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from types import SimpleNamespace
 
+from core.api.services.orchestrator import OrchestratorService
 from core.intelligence.agents.dialogue import DialogueLLMAgent
 from core.intelligence.capabilities import (
     build_capability_catalog,
@@ -103,6 +104,52 @@ async def test_internal_context_returns_short_requested_views() -> None:
         "pending_case": {"status": "NEEDS_INFORMATION", "missing_information": ["location"]},
         "request_context": {"mode": "assistant"},
         "execution_state": {"requested": True, "verified": False},
+    }
+
+
+@pytest.mark.asyncio
+async def test_case_summary_is_sent_only_when_explicitly_requested() -> None:
+    case = {
+        "case_id": "case-1",
+        "status": "NEEDS_INFORMATION",
+        "domain": "city",
+        "draft_text": "Description privée du signalement.",
+        "collected": {"phone": "+243000000000", "missing_information": ["location"]},
+    }
+    compact = DialogueLLMAgent._compact_context({"outcome": {"case": case}})
+    assert compact["outcome"]["case"] == {
+        "case_id": "case-1",
+        "status": "NEEDS_INFORMATION",
+        "domain": "city",
+        "missing_information": ["location"],
+    }
+    assert "Description privée" not in str(compact)
+    assert "+243000000000" not in str(compact)
+
+    case_view = OrchestratorService._case_summary_view({
+        "description": "x" * 1400,
+        "status": "NEEDS_INFORMATION",
+        "domain": "city",
+    })
+    assert case_view is not None
+    assert len(case_view["summary"]) == 1200
+
+    requested = await resolve_internal_requests(
+        context_request={"fields": ["pending_case_summary"]},
+        current_context={
+            "pending_case_summary": {
+                "summary": "Description privée du signalement.",
+                "status": "NEEDS_INFORMATION",
+                "domain": "city",
+            }
+        },
+    )
+    assert requested["requests"]["context"]["state"] == {
+        "pending_case_summary": {
+            "summary": "Description privée du signalement.",
+            "status": "NEEDS_INFORMATION",
+            "domain": "city",
+        }
     }
 
 

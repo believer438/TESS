@@ -121,6 +121,9 @@ Le dialogue peut demander une deuxième récupération ciblée après avoir reç
 première vue. Cette reprise couvre les documents, la mémoire de l'utilisateur et
 les projections d'état autorisées; elle reste bornée et n'envoie pas toute la
 conversation ou tout un document au modèle.
+Les brouillons complets et les données collectées d'un dossier sont exclus du
+prompt ordinaire; le modèle doit demander la vue `pending_case_summary` pour
+recevoir un résumé borné du dossier courant.
 
 Le contrôle local du 2026-12-20 confirme que le provider sélectionné est
 OpenRouter sans identifiants configurés et qu'aucun modèle Ollama n'est installé.

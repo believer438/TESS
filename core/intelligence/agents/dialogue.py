@@ -111,7 +111,10 @@ Si une information manque pour décider, utilise un seul objet abstrait de
 demande (capability_request, knowledge_request, memory_request ou
 context_request) au lieu de réclamer tout le catalogue ou tout l'historique.
 Pour context_request, indique fields avec les vues utiles parmi pending_case,
-situation_state, execution_state et request_context. Ces vues sont résumées.
+pending_case_summary, situation_state, execution_state et request_context.
+pending_case ne contient que l'état et les informations encore manquantes;
+demande pending_case_summary si le contenu du dossier est réellement nécessaire.
+Ces vues sont résumées et bornées.
 Pour consulter des documents indexés, knowledge_request peut être {"catalog":true}
 ou {"document_id":"...","chunk_index":0}. Le catalogue ne contient pas le texte.
 Choisis ensuite uniquement l'extrait utile. Pour une autre page du catalogue,
@@ -1056,14 +1059,20 @@ class DialogueLLMAgent:
             }
             case = outcome.get("case")
             if isinstance(case, dict):
-                compact_outcome["case"] = {
+                compact_case = {
                     key: case.get(key)
-                    for key in (
-                        "case_id", "status", "domain", "draft_text",
-                        "missing_information", "collected",
-                    )
+                    for key in ("case_id", "status", "domain")
                     if key in case
                 }
+                missing = case.get("missing_information")
+                collected = case.get("collected")
+                if not isinstance(missing, list) and isinstance(collected, dict):
+                    missing = collected.get("missing_information")
+                if isinstance(missing, list):
+                    compact_case["missing_information"] = [
+                        item[:80] for item in missing[:8] if isinstance(item, str)
+                    ]
+                compact_outcome["case"] = compact_case
             verified = outcome.get("verified_results")
             if isinstance(verified, dict):
                 compact_outcome["verified_results"] = {

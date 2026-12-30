@@ -14,7 +14,13 @@ from typing import Any
 from core.knowledge.gate import assess_research_grounding
 
 _ALLOWED_CONTEXT_FIELDS = frozenset(
-    {"pending_case", "request_context", "situation_state", "execution_state"}
+    {
+        "pending_case",
+        "pending_case_summary",
+        "request_context",
+        "situation_state",
+        "execution_state",
+    }
 )
 
 
@@ -41,6 +47,15 @@ def _context_projection(field: str, value: Any) -> Any:
         )
         if isinstance(missing, list):
             result["missing_information"] = [item[:80] for item in missing[:8] if isinstance(item, str)]
+        return result
+    if field == "pending_case_summary":
+        summary = value.get("summary")
+        if not isinstance(summary, str) or not summary.strip():
+            return None
+        result = {"summary": summary.strip()[:1200]}
+        for key in ("status", "domain"):
+            if isinstance(value.get(key), str):
+                result[key] = value[key]
         return result
     if field == "execution_state":
         return {
