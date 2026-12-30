@@ -178,6 +178,53 @@ def test_bootstrap_registers_support_tools_against_core_services():
     } <= {tool.definition.tool_id for tool in platform.tool_registry.list_local_tools()}
 
 
+def test_bootstrap_exposes_city_draft_and_confirmed_emergency_tool():
+    from bootstrap import shutdown_platform
+
+    async def build_and_check():
+        platform = await bootstrap_platform(connect_db=False)
+        try:
+            summary = platform.tess.summary()
+            definitions = {
+                agent.id: agent for agent in platform.agent_registry.list_definitions()
+            }
+            draft = platform.tool_registry.get("city.report_draft")
+            emergency = platform.tool_registry.get("send_emergency_alert")
+            emergency_binding = platform.tool_registry.get_binding("send_emergency_alert")
+
+            assert summary["agent_tool_coverage"]["city-agent"]["missing"] == []
+            assert {"city.report_draft", "send_emergency_alert"} <= set(
+                definitions["city-agent"].tools
+            )
+            assert draft is not None
+            assert "city-agent" in draft.agent_ids
+            assert draft.permissions == ["case:create", "incident:create"]
+            assert any(
+                item.definition.tool_id == "city.report_draft"
+                for item in platform.tool_registry.list_local_tools()
+            )
+
+            assert emergency is not None
+            assert emergency_binding is not None
+            assert (emergency_binding.connector_id, emergency_binding.operation) == (
+                "emergency", "report_incident"
+            )
+            assert emergency.permissions == ["emergency:report"]
+            assert emergency.confirmation_required is True
+            with pytest.raises(PermissionError, match="Confirmation explicite requise"):
+                platform.tool_registry._validate_call(
+                    "send_emergency_alert",
+                    {"incident_type": "fire", "location": "Goma"},
+                    agent_id="city-agent",
+                    permissions=["emergency:report"],
+                    confirmed=False,
+                )
+        finally:
+            await shutdown_platform(platform)
+
+    asyncio.run(build_and_check())
+
+
 def test_bootstrap_shares_one_configured_llm_instance_across_runtime(monkeypatch):
     provider = HeuristicLLMProvider()
     factory_calls = []
