@@ -38,6 +38,10 @@ maîtrise des permissions, confirmations, états et vérification des retours.
   message et aux destinataires vérifiés. Avant un transport réel, il reste à
   configurer une clé d'idempotence fournisseur ou réconcilier manuellement les
   dispatchs restés `DISPATCHING`/`OUTCOME_UNKNOWN` (ADR-022).
+- Le parcours conversationnel persiste maintenant le dossier avant de créer
+  les plans de coordination. Les plans liés au même besoin d'un dossier gardent
+  un identifiant déterministe, ce qui permet de reprendre après interruption
+  sans créer un deuxième plan.
 - Le module historique `agents/communication/call_agent.py` reste un stub de
   compatibilité et ne constitue pas le chemin de production.
 - L'invocation directe lie maintenant `X-Idempotency-Key` à l'utilisateur, à

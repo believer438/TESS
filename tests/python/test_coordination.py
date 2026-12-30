@@ -246,6 +246,44 @@ async def test_coordination_plan_is_idempotent_for_open_case_need():
 
 
 @pytest.mark.asyncio
+async def test_coordination_plan_reuses_unknown_dispatch_for_same_case_need():
+    registry = EcosystemRegistry()
+    service = CoordinationService(registry)
+    first = await service.create_plan(
+        user_id="tenant", case_id="case-unknown", capability="inspect",
+        territory="zone-a", message="Inspecter la zone.",
+    )
+    first.status = CoordinationStatus.OUTCOME_UNKNOWN
+    second = await service.create_plan(
+        user_id="tenant", case_id="case-unknown", capability="inspect",
+        territory="zone-a", message="Inspecter la zone de nouveau.",
+    )
+
+    assert second.request_id == first.request_id
+    assert len(await service.list_for_user("tenant")) == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_case_need_plan_creation_returns_one_deterministic_plan():
+    registry = EcosystemRegistry()
+    service = CoordinationService(registry)
+
+    first, second = await asyncio.gather(
+        service.create_plan(
+            user_id="tenant", case_id="case-concurrent", capability="inspect",
+            territory="zone-a", message="Inspecter la zone.",
+        ),
+        service.create_plan(
+            user_id="tenant", case_id="case-concurrent", capability="inspect",
+            territory="zone-a", message="Inspecter la zone.",
+        ),
+    )
+
+    assert first.request_id == second.request_id
+    assert len(await service.list_for_user("tenant")) == 1
+
+
+@pytest.mark.asyncio
 async def test_verified_response_wakes_the_orchestrator_handler():
     registry = EcosystemRegistry()
     await registry.register_actor(ActorProfile(

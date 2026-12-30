@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from datetime import UTC, datetime
 import logging
 import re
@@ -1329,10 +1330,49 @@ class OrchestratorService:
                         decision = second
             ecosystem_resolution: dict = {}
             if decision is not None and self._ecosystem is not None:
+                existing_case = saved_case or pending_case
+                ecosystem_needs = getattr(decision, "ecosystem_needs", []) or []
+                required_capabilities = [
+                    str(item.get("capability") or "").strip()
+                    for item in ecosystem_needs[:8]
+                    if isinstance(item, dict) and str(item.get("capability") or "").strip()
+                ] if isinstance(ecosystem_needs, list) else []
+                if required_capabilities and existing_case is None:
+                    # Persist the case before creating coordination plans. A
+                    # retry can then discover this same case and let
+                    # create_plan reuse its case/capability/territory tuple.
+                    # The digest avoids putting report text in a dedupe key.
+                    fingerprint = hashlib.sha256(
+                        f"{user.user_id}\0{user.session_id}\0{text}".encode("utf-8")
+                    ).hexdigest()
+                    dedupe_key = f"ecosystem-intake:{fingerprint}"
+                    existing_case = await self._case_service.find_by_dedupe(
+                        user_id=user.user_id,
+                        dedupe_key=dedupe_key,
+                        session_id=user.session_id,
+                    )
+                    if existing_case is None:
+                        existing_case = await self._case_service.create_or_update(
+                            user_id=user.user_id,
+                            session_id=user.session_id,
+                            values={
+                                "type": "incident",
+                                "title": "Demande de coordination",
+                                "description": text,
+                                "status": CaseStatus.DRAFT,
+                                "required_capabilities": required_capabilities,
+                                "dedupe_key": dedupe_key,
+                            },
+                            event={
+                                "type": "ECOSYSTEM_REQUEST_RECEIVED",
+                                "request_id": trace.request_id,
+                            },
+                        )
+                    saved_case = existing_case
                 ecosystem_resolution = await self._resolve_ecosystem_needs(
                     decision=decision,
                     user_id=user.user_id,
-                    case_id=(dialogue_case or {}).get("case_id") if isinstance(dialogue_case, dict) else None,
+                    case_id=existing_case.case_id if existing_case is not None else None,
                     message=text,
                 )
                 if ecosystem_resolution:

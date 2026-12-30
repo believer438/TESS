@@ -88,6 +88,7 @@ class CoordinationRequest(BaseModel):
 
 
 class CoordinationStore(Protocol):
+    async def create_if_absent(self, request: CoordinationRequest) -> CoordinationRequest: ...
     async def save(self, request: CoordinationRequest) -> None: ...
     async def claim_dispatch(self, request: CoordinationRequest) -> bool: ...
     async def get(self, request_id: str, user_id: str) -> CoordinationRequest | None: ...
@@ -104,6 +105,7 @@ class CoordinationService:
         self.response_handler = response_handler
         self.followup_creator = followup_creator
         self._items: dict[str, CoordinationRequest] = {}
+        self._plan_locks: dict[str, asyncio.Lock] = {}
         self._dispatch_locks: dict[str, asyncio.Lock] = {}
 
     def bind_response_handler(
@@ -129,6 +131,34 @@ class CoordinationService:
         message: str,
         case_id: str | None = None,
     ) -> CoordinationRequest:
+        if case_id is None:
+            return await self._create_plan(
+                user_id=user_id,
+                capability=capability,
+                territory=territory,
+                message=message,
+                case_id=None,
+            )
+        lock_key = f"{user_id}:{case_id}:{capability.casefold()}:{territory or ''}"
+        lock = self._plan_locks.setdefault(lock_key, asyncio.Lock())
+        async with lock:
+            return await self._create_plan(
+                user_id=user_id,
+                capability=capability,
+                territory=territory,
+                message=message,
+                case_id=case_id,
+            )
+
+    async def _create_plan(
+        self,
+        *,
+        user_id: str,
+        capability: str,
+        territory: str | None,
+        message: str,
+        case_id: str | None,
+    ) -> CoordinationRequest:
         existing_plans = await self.list_for_user(user_id)
         for existing in existing_plans:
             if (
@@ -137,11 +167,6 @@ class CoordinationService:
                 and existing.case_id == case_id
                 and existing.capability.casefold() == capability.casefold()
                 and existing.territory == territory
-                and existing.status in {
-                    CoordinationStatus.PLANNED,
-                    CoordinationStatus.WAITING_CONFIRMATION,
-                    CoordinationStatus.WAITING_RESPONSE,
-                }
             ):
                 return existing
 
@@ -158,7 +183,16 @@ class CoordinationService:
             )
             for actor in actors
         ]
+        request_id = None
+        if case_id is not None:
+            operation_key = json.dumps(
+                [user_id, case_id, capability.casefold(), territory],
+                separators=(",", ":"),
+                ensure_ascii=False,
+            )
+            request_id = "coord_" + hashlib.sha256(operation_key.encode("utf-8")).hexdigest()[:40]
         request = CoordinationRequest(
+            **({"request_id": request_id} if request_id else {}),
             user_id=user_id,
             case_id=case_id,
             capability=capability,
@@ -169,6 +203,10 @@ class CoordinationService:
             unavailable_reason=None if participants else "Aucun acteur vérifié avec canal disponible dans le registre",
             audit=[{"event": "PLAN_CREATED", "participants": len(participants)}],
         )
+        if self.store is not None:
+            create_if_absent = getattr(self.store, "create_if_absent", None)
+            if callable(create_if_absent):
+                return await create_if_absent(request)
         await self._save(request)
         return request
 

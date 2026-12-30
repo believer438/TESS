@@ -13,6 +13,36 @@ class PostgresCoordinationStore:
     def __init__(self, database: DatabaseManager) -> None:
         self.database = database
 
+    async def create_if_absent(self, request: CoordinationRequest) -> CoordinationRequest:
+        """Atomically insert a case need while preserving an existing plan."""
+        async with self.database.session() as session:
+            await session.execute(text("""INSERT INTO core.coordination_requests
+                (request_id,user_id,case_id,status,payload,created_at,updated_at)
+                VALUES (:id,:user,:case_id,:status,CAST(:payload AS jsonb),:created,:updated)
+                ON CONFLICT (request_id) DO NOTHING"""), {
+                "id": request.request_id,
+                "user": request.user_id,
+                "case_id": request.case_id,
+                "status": request.status.value,
+                "payload": json.dumps(request.model_dump(mode="json")),
+                "created": request.created_at,
+                "updated": request.updated_at,
+            })
+            result = await session.execute(text(
+                "SELECT payload FROM core.coordination_requests WHERE request_id=:id AND user_id=:user"
+            ), {"id": request.request_id, "user": request.user_id})
+            payload = result.scalar_one_or_none()
+        if payload is None:
+            raise RuntimeError("Le plan de coordination idempotent n'a pas pu être relu")
+        existing = CoordinationRequest.model_validate(payload)
+        if (
+            existing.case_id != request.case_id
+            or existing.capability.casefold() != request.capability.casefold()
+            or existing.territory != request.territory
+        ):
+            raise ValueError("La clé déterministe du plan correspond à une autre demande")
+        return existing
+
     async def save(self, request: CoordinationRequest) -> None:
         async with self.database.session() as session:
             await session.execute(text("""INSERT INTO core.coordination_requests (request_id,user_id,case_id,status,payload,created_at,updated_at)
