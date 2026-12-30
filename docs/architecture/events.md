@@ -22,8 +22,10 @@ champs additionnels et refuser explicitement une version inconnue.
 ## Cycle d'un tool
 
 Le registre Python publie `TOOL_EXECUTION_STARTED` puis
-`TOOL_EXECUTION_FINISHED` autour de chaque exécution validée, qu'elle provienne
-d'un agent, d'un plugin ou de la route API. Les deux événements utilisent le
+`TOOL_EXECUTION_FINISHED` autour de chaque appel à `execute_async`, qu'il
+provienne d'un agent, d'un plugin ou de la route API. Les agents internes et
+la route API doivent utiliser cette méthode. `execute` reste une méthode
+synchrone de compatibilité et ne publie pas ce cycle. Les deux événements utilisent le
 `correlation_id` de la requête et identifient le tool, l'agent éventuel, la
 mission éventuelle et, si disponible, la tâche. L'événement de fin contient
 uniquement `tool_status` et `verified`; en cas d'erreur, `error_code` contient

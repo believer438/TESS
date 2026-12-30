@@ -200,14 +200,35 @@ class BMarketAssistantAgent(BaseAgent):
             )
 
         try:
-            result = await asyncio.to_thread(
-                self._tool_registry.execute,
+            execute_async = getattr(self._tool_registry, "execute_async", None)
+            execute_args = (
                 tool_id,
                 str(input.context.get("user_id", "system")),
                 params,
-                agent_id=self.definition.id,
-                permissions=list(input.context.get("user_permissions", input.context.get("permissions", []))),
             )
+            execute_kwargs = {
+                "agent_id": self.definition.id,
+                "permissions": list(
+                    input.context.get("user_permissions", input.context.get("permissions", []))
+                ),
+            }
+            if callable(execute_async):
+                result = await execute_async(
+                    *execute_args,
+                    **execute_kwargs,
+                    execution_context={
+                        key: input.context[key]
+                        for key in ("mission_id", "task_id")
+                        if input.context.get(key) is not None
+                    }
+                    | {"correlation_id": input.correlation_id},
+                )
+            else:
+                result = await asyncio.to_thread(
+                    self._tool_registry.execute,
+                    *execute_args,
+                    **execute_kwargs,
+                )
         except (KeyError, PermissionError, ValueError) as exc:
             return AgentHandleResult(
                 agent_id=self.definition.id,

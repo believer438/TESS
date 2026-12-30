@@ -75,14 +75,30 @@ class ProductSearchAgent(BaseAgent):
                     message="Permission commerce:read requise.",
                     output={"error_type": "PermissionError"},
                 )
-            raw = await asyncio.to_thread(
-                self._tool_registry.execute,
-                "search_product",
-                user_id,
-                {"query": query},
-                agent_id=self.definition.id,
-                permissions=permissions,
-            )
+            execute_async = getattr(self._tool_registry, "execute_async", None)
+            if callable(execute_async):
+                raw = await execute_async(
+                    "search_product",
+                    user_id,
+                    {"query": query},
+                    agent_id=self.definition.id,
+                    permissions=permissions,
+                    execution_context={
+                        key: input.context[key]
+                        for key in ("mission_id", "task_id")
+                        if input.context.get(key) is not None
+                    }
+                    | {"correlation_id": input.correlation_id},
+                )
+            else:
+                raw = await asyncio.to_thread(
+                    self._tool_registry.execute,
+                    "search_product",
+                    user_id,
+                    {"query": query},
+                    agent_id=self.definition.id,
+                    permissions=permissions,
+                )
         except (KeyError, PermissionError, ValueError) as exc:
             return AgentHandleResult(
                 agent_id=self.definition.id,
