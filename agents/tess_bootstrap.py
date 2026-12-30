@@ -78,7 +78,7 @@ def bootstrap_tess(
 ) -> TessBootstrap:
     """
     Point d'entrée plug-and-play :
-    1. bootstrap_canonical_agents() — exactement quatre agents métier
+    1. bootstrap_canonical_agents() — agents métier spécialisés, dont l'appel
     2. Tools autorisés + connecteurs
     3. Orchestrateur Core + WorkflowEngine (registre partagé)
     """

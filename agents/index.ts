@@ -2,7 +2,7 @@ import type { TessCoreOrchestrator } from "../core/orchestrator/orchestrator.js"
 import type { ToolDefinition } from "../core/types/index.js";
 import { createAgentStub } from "./base/create-agent-stub.js";
 
-/** Registre frontend aligné sur le bootstrap Python: quatre agents métier. */
+/** Registre TypeScript historique; le bootstrap Python reste la source d'exécution. */
 export const supportAgent = createAgentStub({
   id: "support-agent", name: "SupportAgent", domain: "support",
   description: "Assistance générale, orientation, dossiers et suivi.",

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agents.canonical import CANONICAL_AGENTS
+from agents.canonical import CALL_AGENT, CANONICAL_AGENTS
 from agents.base.agent import AgentDefinition, AgentHandleInput
 from agents.canonical.agents import CanonicalAgent
 from agents.base.registry import InMemoryAgentRegistry
@@ -14,7 +14,8 @@ from agents.extensions import validate_registered_agent_contracts
 from core.types.common import ToolDefinition
 from core.registry.tool_registry import InMemoryToolRegistry
 from core.events.bus import AsyncEventBus, EventType
-from core.integrations.connect import get_connect_service
+from core.config.settings import PlatformSettings
+from core.integrations.connect import ConnectService, get_connect_service
 from core.intelligence.capabilities import (
     bound_capability_catalog,
     build_capability_catalog,
@@ -25,10 +26,10 @@ from core.intelligence.providers.heuristic import HeuristicLLMProvider
 from bootstrap import EXPECTED_AGENT_COUNT, bootstrap_platform
 
 
-def test_canonical_registry_has_exactly_four_business_agents():
-    assert EXPECTED_AGENT_COUNT == 4
+def test_canonical_registry_has_five_specialized_business_agents():
+    assert EXPECTED_AGENT_COUNT == 5
     assert [agent.definition.id for agent in CANONICAL_AGENTS] == [
-        "support-agent", "city-agent", "market-agent", "bank-agent"
+        "support-agent", "city-agent", "market-agent", "bank-agent", "call-agent"
     ]
 
 
@@ -83,9 +84,9 @@ def test_platform_bootstrap_applies_configured_autonomy_budget(monkeypatch):
 
 def test_production_bootstrap_does_not_activate_legacy_agents():
     platform = asyncio.run(bootstrap_platform(connect_db=False))
-    assert platform.agent_count() == 4
+    assert platform.agent_count() == 5
     assert {d.id for d in platform.agent_registry.list_definitions()} == {
-        "support-agent", "city-agent", "market-agent", "bank-agent"
+        "support-agent", "city-agent", "market-agent", "bank-agent", "call-agent"
     }
 
 
@@ -176,6 +177,129 @@ def test_bootstrap_registers_support_tools_against_core_services():
     assert {
         "case.create", "case.get", "case.add_event", "follow_up.create", "search_knowledge",
     } <= {tool.definition.tool_id for tool in platform.tool_registry.list_local_tools()}
+
+
+def test_call_agent_is_active_and_tool_requires_permission_and_confirmation():
+    platform = asyncio.run(bootstrap_platform(connect_db=False))
+    call_agent = platform.agent_registry.get("call-agent")
+    tool = platform.tool_registry.get("make_call")
+    binding = platform.tool_registry.get_binding("make_call")
+
+    assert call_agent is not None
+    assert call_agent.definition.permissions == ["communication:call"]
+    assert call_agent.definition.tools == ["make_call"]
+    assert platform.tess.summary()["agent_tool_coverage"]["call-agent"]["missing"] == []
+    assert "call-agent" in platform.core_orchestrator.intent_engine.domain_agents[
+        "communication"
+    ]
+    assert tool is not None
+    assert tool.agent_ids == ["call-agent"]
+    assert tool.permissions == ["communication:call"]
+    assert tool.confirmation_required is True
+    assert tool.input_schema["required"] == ["destination", "purpose"]
+    assert binding is not None
+    assert (binding.connector_id, binding.operation) == ("telecom", "initiate_call")
+
+    with pytest.raises(PermissionError, match="Confirmation explicite requise"):
+        platform.tool_registry._validate_call(
+            "make_call",
+            {"destination": "service local", "purpose": "signaler un danger"},
+            agent_id="call-agent",
+            permissions=["communication:call"],
+            confirmed=False,
+        )
+
+    with pytest.raises(PermissionError, match="Permissions insuffisantes"):
+        platform.tool_registry._validate_call(
+            "make_call",
+            {"destination": "service local", "purpose": "signaler un danger"},
+            agent_id="call-agent",
+            permissions=[],
+            confirmed=True,
+        )
+
+
+def test_call_agent_collects_details_confirms_and_reports_mock_provider_unavailable(
+    monkeypatch,
+):
+    from bootstrap import shutdown_platform
+
+    async def run():
+        platform = await bootstrap_platform(connect_db=False)
+        try:
+            connect = ConnectService(
+                PlatformSettings(external_mode="MOCK", allow_mock_connectors=True)
+            )
+            connect.connect("call-user", "telecom", auth_token_ref="test-ref")
+            monkeypatch.setattr(
+                "core.registry.tool_registry.get_connect_service", lambda: connect
+            )
+            agent = CanonicalAgent(
+                _definition=CALL_AGENT.definition,
+                _tool_registry=platform.tool_registry,
+                _event_bus=platform.event_bus,
+            )
+
+            missing = await agent.handle(
+                AgentHandleInput(
+                    intent="Appelle le service local",
+                    mission_id="mission-call",
+                    correlation_id="corr-call",
+                    context={
+                        "capability": "make_call",
+                        "tool_arguments": {"destination": "service local"},
+                        "user_id": "call-user",
+                        "user_permissions": ["communication:call"],
+                    },
+                )
+            )
+            assert missing.status == "WAITING_USER"
+            assert missing.output["missing_fields"] == ["purpose"]
+
+            confirmation = await agent.handle(
+                AgentHandleInput(
+                    intent="Appelle le service local",
+                    mission_id="mission-call",
+                    correlation_id="corr-call",
+                    context={
+                        "capability": "make_call",
+                        "tool_arguments": {
+                            "destination": "service local",
+                            "purpose": "transmettre le signalement de danger",
+                        },
+                        "user_id": "call-user",
+                        "user_permissions": ["communication:call"],
+                    },
+                )
+            )
+            assert confirmation.status == "WAITING_USER"
+            assert confirmation.output["requires_confirmation"] is True
+
+            unavailable = await agent.handle(
+                AgentHandleInput(
+                    intent="Appelle le service local",
+                    mission_id="mission-call",
+                    correlation_id="corr-call",
+                    context={
+                        "capability": "make_call",
+                        "tool_arguments": {
+                            "destination": "service local",
+                            "purpose": "transmettre le signalement de danger",
+                        },
+                        "request_context": {"confirmed": True},
+                        "user_id": "call-user",
+                        "user_permissions": ["communication:call"],
+                    },
+                )
+            )
+            assert unavailable.status == "REJECTED"
+            assert unavailable.output["result"]["status"] == "UNAVAILABLE"
+            assert unavailable.output["result"]["verified"] is False
+            assert unavailable.output["result"]["data"]["status"] == "NOT_EXECUTED"
+        finally:
+            await shutdown_platform(platform)
+
+    asyncio.run(run())
 
 
 def test_bootstrap_exposes_city_draft_and_confirmed_emergency_tool():

@@ -31,6 +31,7 @@ _TOOL_BINDINGS: dict[str, tuple[str, str]] = {
     "get_transactions": ("banking", "read_transactions"),
     "search_place": ("maps", "search_places"),
     "send_emergency_alert": ("emergency", "report_incident"),
+    "make_call": ("telecom", "initiate_call"),
     "send_notification": ("telecom", "push_notification"),
     "search_university": ("university", "search_institutions"),
     "university_get_contact": ("university", "get_contact"),
@@ -52,6 +53,11 @@ _CANONICAL_CONNECTOR_AGENT_IDS: dict[str, list[str]] = {
     "smart_home": ["support-agent"],
     "emergency": ["city-agent"],
     "government": ["support-agent"],
+}
+
+# Some operations need narrower ownership than their connector-wide allowlist.
+_CANONICAL_TOOL_AGENT_IDS: dict[str, list[str]] = {
+    "make_call": ["call-agent"],
 }
 
 _LEGACY_CONNECTOR_AGENT_IDS: dict[str, list[str]] = {
@@ -326,6 +332,17 @@ _OPERATION_META: dict[str, dict[str, Any]] = {
         "permissions": ["communication:call"],
         "risk_level": RiskLevel.HIGH,
         "confirmation_required": True,
+        "required_inputs": ["destination", "purpose"],
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "destination": {"type": "string", "minLength": 2, "maxLength": 160},
+                "purpose": {"type": "string", "minLength": 1, "maxLength": 500},
+                "case_id": {"type": "string", "maxLength": 64},
+            },
+            "required": ["destination", "purpose"],
+            "additionalProperties": False,
+        },
     },
     "push_notification": {
         "permissions": ["communication:notify"],
@@ -803,16 +820,19 @@ def register_connector_tools(
     for tool_id, binding in sorted(bindings.items()):
         if registry.get(tool_id) is not None:
             continue
-        agents = (
-            _CANONICAL_CONNECTOR_AGENT_IDS
-            if canonical
-            else _LEGACY_CONNECTOR_AGENT_IDS
-        )
+        agent_ids = _CANONICAL_TOOL_AGENT_IDS.get(tool_id)
+        if agent_ids is None:
+            agents = (
+                _CANONICAL_CONNECTOR_AGENT_IDS
+                if canonical
+                else _LEGACY_CONNECTOR_AGENT_IDS
+            )
+            agent_ids = agents.get(binding.connector_id, [])
         tool = _build_tool_definition(
             tool_id,
             binding.connector_id,
             binding.operation,
-            agent_ids=agents.get(binding.connector_id, []),
+            agent_ids=agent_ids,
         )
         registry.register(tool, binding)
         registered += 1

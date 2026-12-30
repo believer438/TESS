@@ -145,8 +145,10 @@ python tools/evaluate_tess_runtime.py --base-url http://127.0.0.1:8000
 
 ## Registre métier canonique
 
-Le bootstrap de production enregistre exactement quatre agents métier :
-`support-agent`, `city-agent`, `market-agent` et `bank-agent`. Les anciens
+Le bootstrap de production enregistre cinq agents métier :
+`support-agent`, `city-agent`, `market-agent`, `bank-agent` et `call-agent`.
+`CallAgent` orchestre les demandes d'appel avec confirmation et dépend d'un
+opérateur télécom configuré. Le provider local reste indisponible. Les anciens
 modules spécialisés restent présents comme compatibilité de migration, mais
 ne sont plus activés par `bootstrap_tess`; ils ne constituent donc pas des
 capacités runtime disponibles. Les actions passent par le Tools Registry et

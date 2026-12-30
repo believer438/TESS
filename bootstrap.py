@@ -73,10 +73,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Le runtime métier actif expose exactement les quatre agents de la mission.
+# Le runtime métier actif expose cinq agents spécialisés, dont les appels.
 # Les composants Core (planning, policy, audit, supervision) ne sont pas des
 # agents métier et ne sont pas comptés dans ce contrat.
-EXPECTED_AGENT_COUNT = 4
+EXPECTED_AGENT_COUNT = 5
 
 
 @dataclass

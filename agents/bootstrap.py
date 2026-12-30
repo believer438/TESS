@@ -220,7 +220,7 @@ def bootstrap_all_agents(
 def bootstrap_canonical_agents(
     bootstrap: CoreEmergencyBootstrap | None = None,
 ) -> CoreEmergencyBootstrap:
-    """Bootstrap de production: exactement quatre agents métier.
+    """Bootstrap de production: cinq agents métier spécialisés.
 
     Les agents historiques ne sont pas supprimés physiquement afin de garder
     les imports et les migrations compatibles, mais ils ne sont plus une

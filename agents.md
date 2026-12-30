@@ -87,8 +87,8 @@ Le contrat Python de production est défini dans `agents/base/agent.py`.
 
 Au démarrage, le bootstrap refuse un agent mal formé, un tool absent, un tool
 qui n'autorise pas l'agent ou une permission de tool omise du contrat agent.
-Sans module configuré, les quatre agents canoniques restent les seuls agents
-métier actifs.
+Sans module configuré, les agents canoniques définis dans
+`agents/canonical/agents.py` restent les seuls agents métier actifs.
 
 ## 5. Interdictions Phase 0
 

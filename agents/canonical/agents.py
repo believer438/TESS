@@ -241,4 +241,18 @@ BANK_AGENT = _agent(
     risk_level="CRITICAL", keywords=["banque", "solde", "paiement", "transaction", "compte"],
 )
 
-CANONICAL_AGENTS = [SUPPORT_AGENT, CITY_AGENT, MARKET_AGENT, BANK_AGENT]
+CALL_AGENT = _agent(
+    id="call-agent", name="CallAgent", domain="communication",
+    description="Orchestration d'appels vocaux via un opérateur autorisé.",
+    permissions=["communication:call"],
+    tools=["make_call"],
+    scope=["communication", "voice", "calls"],
+    can=["demander un appel vers une destination explicitement fournie et confirmée"],
+    cannot=[
+        "déclencher un appel sans confirmation explicite",
+        "inventer une destination ou prétendre qu'un appel indisponible a abouti",
+    ],
+    risk_level="HIGH", keywords=["appeler", "appel", "téléphone", "contacter", "communication"],
+)
+
+CANONICAL_AGENTS = [SUPPORT_AGENT, CITY_AGENT, MARKET_AGENT, BANK_AGENT, CALL_AGENT]

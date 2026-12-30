@@ -75,7 +75,8 @@ par l'agent des permissions requises par ses tools. Une erreur de
 chargement ou de contrat arrête le démarrage au lieu d'ignorer silencieusement
 le plugin. Ces modules exécutent du code Python de confiance : leur allowlist
 est une configuration serveur, jamais une donnée envoyée par un utilisateur.
-Sans modules configurés, seuls les quatre agents métier canoniques sont activés.
+Sans modules configurés, seuls les agents métier canoniques sont activés; ils
+incluent `CallAgent` pour les demandes d'appel confirmées.
 
 ### Schémas JSON des tools
 

@@ -229,10 +229,11 @@ PostgreSQL (9 schémas, 38 tables), Redis, Object Storage, Search, Vector, PostG
 
 **Ancien total du bootstrap legacy : 56 agents**
 
-Le runtime de production a depuis été nettoyé : son registre métier canonique
-contient exactement quatre agents (`support-agent`, `city-agent`, `market-agent`
-et `bank-agent`). Les chiffres historiques ci-dessous décrivent uniquement les
-modules de compatibilité et ne constituent pas le contrat runtime actuel.
+Au moment de cet audit, le runtime de production exposait quatre agents
+canoniques. ADR-018 a ensuite ajouté `call-agent` pour l'orchestration des appels
+confirmés; le runtime actuel en expose cinq. Les chiffres historiques ci-dessous
+décrivent uniquement les modules de compatibilité et ne constituent pas le
+contrat runtime actuel.
 
 ### 9.2 Agents manquants — specs YAML générées (`agents/specs/`)
 

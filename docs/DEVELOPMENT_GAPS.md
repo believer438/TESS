@@ -20,13 +20,15 @@ maîtrise des permissions, confirmations, états et vérification des retours.
 - `city.report_draft` crée un brouillon privé de signalement urbain et renvoie
   explicitement `submission_status=NOT_SENT`. Ce résultat ne signifie ni
   transmission à une autorité ni déclenchement d'une intervention.
-- `CityAgent` fait partie des quatre agents canoniques actifs et déclare
+- `CityAgent` fait partie des cinq agents canoniques actifs et déclare
   `send_emergency_alert`, mais la présence du tool dans le registre ne prouve
   pas qu'un connecteur d'urgence réel est opérationnel.
-- `CallAgent` est actuellement créé comme stub dans
-  `agents/communication/call_agent.py`; il n'est pas un des quatre agents
-  canoniques actifs. Le binding `telecom.initiate_call` existe comme contrat
-  connecteur, mais aucun appel téléphonique réel n'est vérifié ici.
+- `CallAgent` est maintenant un agent canonique dédié avec le tool `make_call`,
+  la permission `communication:call`, une destination et un motif requis, et
+  une confirmation explicite. Le provider télécom du dépôt reste un mock fermé
+  qui renvoie `UNAVAILABLE`; aucun appel téléphonique réel n'est vérifié ici.
+- Le module historique `agents/communication/call_agent.py` reste un stub de
+  compatibilité et ne constitue pas le chemin de production.
 
 À réaliser avant de présenter la coordination externe comme opérationnelle :
 
