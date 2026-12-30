@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -45,13 +46,19 @@ async def test_postgres_dispatch_claim_is_a_conditional_atomic_update():
         capability="inspect",
         message="Vérifier la zone.",
         status=CoordinationStatus.DISPATCHING,
+        confirmation_token_hash="a" * 64,
+        confirmation_action_hash="b" * 64,
+        confirmation_expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        confirmation_consumed_at=datetime.now(UTC),
     )
 
     claimed = await store.claim_dispatch(request)
 
     assert claimed is True
     assert "UPDATE core.coordination_requests" in db_session.statement
-    assert "status IN ('PLANNED', 'WAITING_CONFIRMATION', 'UNAVAILABLE')" in db_session.statement
+    assert "status IN ('WAITING_CONFIRMATION', 'UNAVAILABLE')" in db_session.statement
+    assert "confirmation_consumed_at' IS NULL" in db_session.statement
+    assert "confirmation_token_hash" in db_session.statement
     assert db_session.params["status"] == "DISPATCHING"
     assert '"status": "DISPATCHING"' in db_session.params["payload"]
 
@@ -65,6 +72,10 @@ async def test_postgres_dispatch_claim_reports_a_previous_claim():
         capability="inspect",
         message="Vérifier la zone.",
         status=CoordinationStatus.DISPATCHING,
+        confirmation_token_hash="a" * 64,
+        confirmation_action_hash="b" * 64,
+        confirmation_expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        confirmation_consumed_at=datetime.now(UTC),
     )
 
     assert await store.claim_dispatch(request) is False

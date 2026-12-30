@@ -26,22 +26,28 @@ le même plan avant de l'envoyer.
   reclassés `OUTCOME_UNKNOWN`, car l'ancien code ne distinguait pas un rejet
   sûr d'un timeout après acceptation.
 - Une tentative bloquée avant transport faute de connecteur reste `UNAVAILABLE`
-  et peut être reprise après configuration. Aucun succès n'est inventé.
-- La route HTTP de dispatch exige `coordination:dispatch` (ou une permission
-  administrative équivalente). Le booléen `confirmed` n'est pas encore une
-  confirmation serveur à usage unique liée au destinataire et au contenu.
+  et invalide le jeton présenté; une nouvelle configuration exige une
+  nouvelle confirmation. Aucun succès n'est inventé.
+- Les routes de confirmation et de dispatch exigent `coordination:dispatch`
+  (ou une permission administrative équivalente). Un jeton aléatoire à usage
+  unique expire après dix minutes. Son hash et un hash canonique du message,
+  du cas, des destinataires, canaux et adresses sont conservés côté serveur;
+  le dispatch les consomme atomiquement dans PostgreSQL avant tout transport.
+- Le jeton brut n'est retourné qu'une fois à la création de la confirmation.
+  Les routes de lecture et les résultats de chat excluent les hashes et l'état
+  interne de consommation.
 
 ## Conséquences
 
 Un crash après la réclamation, y compris après l'acceptation externe, peut
 laisser le plan en `DISPATCHING`. Il faut une réconciliation opérateur ou un
-contrat fournisseur qui accepte une clé d'idempotence avant de reprendre.
-Avant d'activer un transport, il faut aussi remplacer le booléen de confirmation
-par une confirmation serveur à usage unique liée au plan exact. Cette décision
-empêche un rejeu aveugle; elle ne garantit pas une livraison exactement une
-fois côté fournisseur.
+contrat fournisseur qui accepte une clé d'idempotence avant de reprendre. Cette
+décision empêche un rejeu aveugle; elle ne garantit pas une livraison exactement
+une fois côté fournisseur.
 
 ## Vérification
 
 Les tests vérifient le non-rejeu d'une livraison réussie et d'un timeout
-incertain, ainsi que la requête PostgreSQL de réclamation conditionnelle.
+incertain, le rejet d'un jeton erroné, expiré ou lié à une action modifiée,
+le masquage des hashes privés et la requête PostgreSQL de réclamation
+conditionnelle.

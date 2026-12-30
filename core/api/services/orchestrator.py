@@ -1390,7 +1390,7 @@ class OrchestratorService:
                                 str(request_id), user.user_id, saved_case.case_id
                             )
                             if attached is not None:
-                                attached_plans.append(attached.model_dump(mode="json"))
+                                attached_plans.append(attached.public_payload())
                         if attached_plans:
                             ecosystem_resolution["coordination_plans"] = attached_plans
                             saved_case = await self._case_service.create_or_update(
@@ -1653,7 +1653,7 @@ class OrchestratorService:
                         territory=str(territory) if territory else None,
                         message=message,
                     )
-                    coordination_plans.append(plan.model_dump(mode="json"))
+                    coordination_plans.append(plan.public_payload())
             if organizations:
                 resolved_organizations.extend({
                     "organization_id": organization.organization_id,

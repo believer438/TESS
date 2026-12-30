@@ -29,13 +29,32 @@ class PostgresCoordinationStore:
             result = await session.execute(text("""UPDATE core.coordination_requests
                 SET status=:status, payload=CAST(:payload AS jsonb), updated_at=:updated
                 WHERE request_id=:id AND user_id=:user
-                  AND status IN ('PLANNED', 'WAITING_CONFIRMATION', 'UNAVAILABLE')
+                  AND status IN ('WAITING_CONFIRMATION', 'UNAVAILABLE')
+                  AND payload->>'confirmation_token_hash'=:confirmation_token_hash
+                  AND payload->>'confirmation_action_hash'=:confirmation_action_hash
+                  AND payload->>'confirmation_consumed_at' IS NULL
+                  AND (payload->>'confirmation_expires_at')::timestamptz > :now
+                  AND payload->>'case_id' IS NOT DISTINCT FROM :case_id
+                  AND payload->>'capability'=:capability
+                  AND payload->>'territory' IS NOT DISTINCT FROM :territory
+                  AND payload->>'message'=:message
+                  AND payload->'participants'=CAST(:participants AS jsonb)
                 RETURNING request_id"""), {
                 "id": request.request_id,
                 "user": request.user_id,
                 "status": request.status.value,
                 "payload": json.dumps(request.model_dump(mode="json")),
                 "updated": request.updated_at,
+                "confirmation_token_hash": request.confirmation_token_hash,
+                "confirmation_action_hash": request.confirmation_action_hash,
+                "now": request.updated_at,
+                "case_id": request.case_id,
+                "capability": request.capability,
+                "territory": request.territory,
+                "message": request.message,
+                "participants": json.dumps([
+                    participant.model_dump(mode="json") for participant in request.participants
+                ]),
             })
             return result.scalar_one_or_none() is not None
 

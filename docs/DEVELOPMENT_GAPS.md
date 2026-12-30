@@ -34,8 +34,8 @@ maîtrise des permissions, confirmations, états et vérification des retours.
   refuse le rejeu après livraison, et garde `OUTCOME_UNKNOWN` lorsqu'un timeout
   ne permet pas de savoir si le service a reçu la demande. La réclamation
   PostgreSQL est conditionnelle et multi-instance. L'API exige aussi le scope
-  `coordination:dispatch`. Avant un transport réel, il reste à lier la
-  confirmation à l'action précise et à la consommer une seule fois, puis à
+  `coordination:dispatch`; une confirmation à usage unique lie le plan au
+  message et aux destinataires vérifiés. Avant un transport réel, il reste à
   configurer une clé d'idempotence fournisseur ou réconcilier manuellement les
   dispatchs restés `DISPATCHING`/`OUTCOME_UNKNOWN` (ADR-022).
 - Le module historique `agents/communication/call_agent.py` reste un stub de

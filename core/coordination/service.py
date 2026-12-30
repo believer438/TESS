@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
+import json
+import secrets
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Awaitable, Callable, Protocol
@@ -62,10 +66,25 @@ class CoordinationRequest(BaseModel):
     responses: list[CoordinationResponse] = Field(default_factory=list)
     status: CoordinationStatus = CoordinationStatus.PLANNED
     unavailable_reason: str | None = None
+    confirmation_token_hash: str | None = None
+    confirmation_action_hash: str | None = None
+    confirmation_expires_at: datetime | None = None
+    confirmation_consumed_at: datetime | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     audit: list[dict[str, Any]] = Field(default_factory=list)
     follow_up_ids: list[str] = Field(default_factory=list)
+
+    def public_payload(self) -> dict[str, Any]:
+        return self.model_dump(
+            mode="json",
+            exclude={
+                "confirmation_token_hash",
+                "confirmation_action_hash",
+                "confirmation_expires_at",
+                "confirmation_consumed_at",
+            },
+        )
 
 
 class CoordinationStore(Protocol):
@@ -153,12 +172,91 @@ class CoordinationService:
         await self._save(request)
         return request
 
+    @staticmethod
+    def _dispatch_action_hash(request: CoordinationRequest) -> str:
+        action = {
+            "user_id": request.user_id,
+            "request_id": request.request_id,
+            "case_id": request.case_id,
+            "capability": request.capability,
+            "territory": request.territory,
+            "message": request.message,
+            "participants": [
+                {
+                    "actor_id": item.actor_id,
+                    "channels": sorted(item.channels),
+                    "channel_addresses": item.channel_addresses,
+                }
+                for item in request.participants
+            ],
+        }
+        canonical = json.dumps(action, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    async def request_dispatch_confirmation(
+        self,
+        request_id: str,
+        user_id: str,
+    ) -> dict[str, Any] | None:
+        """Issue a short-lived token bound to the exact recipients and message."""
+        request = await self.get(request_id, user_id)
+        if request is None:
+            return None
+        if not request.participants:
+            raise ValueError("Aucun destinataire vérifié pour ce plan")
+        if request.status in {
+            CoordinationStatus.DISPATCHING,
+            CoordinationStatus.DISPATCHED,
+            CoordinationStatus.WAITING_RESPONSE,
+            CoordinationStatus.PARTIAL,
+            CoordinationStatus.OUTCOME_UNKNOWN,
+            CoordinationStatus.RESOLVED,
+            CoordinationStatus.CANCELLED,
+        } or any(
+            item.get("event") in {"DISPATCH_STARTED", "DISPATCH_RESULT", "DISPATCH_FAILED"}
+            for item in request.audit
+        ):
+            raise ValueError("Ce plan a déjà fait l'objet d'une tentative de dispatch")
+
+        token = secrets.token_urlsafe(32)
+        expires_at = datetime.now(UTC) + timedelta(minutes=10)
+        request.status = CoordinationStatus.WAITING_CONFIRMATION
+        request.confirmation_token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        request.confirmation_action_hash = self._dispatch_action_hash(request)
+        request.confirmation_expires_at = expires_at
+        request.confirmation_consumed_at = None
+        request.updated_at = datetime.now(UTC)
+        request.audit.append({
+            "event": "DISPATCH_CONFIRMATION_ISSUED",
+            "expires_at": expires_at.isoformat(),
+        })
+        await self._save(request)
+        return {
+            "request_id": request.request_id,
+            "confirmation_token": token,
+            "expires_at": expires_at,
+            "operation": {
+                "capability": request.capability,
+                "territory": request.territory,
+                "message": request.message,
+                "participants": [
+                    {
+                        "actor_id": item.actor_id,
+                        "display_name": item.display_name,
+                        "channels": item.channels,
+                        "channel_addresses": item.channel_addresses,
+                    }
+                    for item in request.participants
+                ],
+            },
+        }
+
     async def dispatch(
         self,
         request_id: str,
         user_id: str,
         *,
-        confirmed: bool = False,
+        confirmation_token: str,
     ) -> CoordinationRequest | None:
         lock = self._dispatch_locks.setdefault(request_id, asyncio.Lock())
         async with lock:
@@ -190,17 +288,24 @@ class CoordinationService:
             if not request.participants:
                 request.status = CoordinationStatus.UNAVAILABLE
                 request.unavailable_reason = request.unavailable_reason or "Aucun participant vérifié"
-            elif not confirmed:
-                if request.status != CoordinationStatus.WAITING_CONFIRMATION:
-                    request.status = CoordinationStatus.WAITING_CONFIRMATION
-                    request.audit.append({"event": "CONFIRMATION_REQUIRED"})
+            elif not self._valid_dispatch_confirmation(request, confirmation_token):
+                raise PermissionError("Confirmation de dispatch absente, expirée ou liée à une autre action")
             elif self.transport is None:
                 request.status = CoordinationStatus.UNAVAILABLE
                 request.unavailable_reason = "Aucun connecteur de communication réel autorisé n'est configuré"
+                request.confirmation_token_hash = None
+                request.confirmation_action_hash = None
+                request.confirmation_expires_at = None
+                request.confirmation_consumed_at = datetime.now(UTC)
+                request.audit.append({
+                    "event": "DISPATCH_CONFIRMATION_INVALIDATED",
+                    "reason": "TRANSPORT_UNAVAILABLE",
+                })
                 request.audit.append({"event": "DISPATCH_BLOCKED", "reason": request.unavailable_reason})
             else:
                 request.status = CoordinationStatus.DISPATCHING
                 request.updated_at = datetime.now(UTC)
+                request.confirmation_consumed_at = request.updated_at
                 request.audit.append({"event": "DISPATCH_STARTED"})
                 if self.store is not None:
                     claim = getattr(self.store, "claim_dispatch", None)
@@ -266,6 +371,26 @@ class CoordinationService:
             request.updated_at = datetime.now(UTC)
             await self._save(request)
             return request
+
+    def _valid_dispatch_confirmation(self, request: CoordinationRequest, token: str) -> bool:
+        if not token or request.status not in {
+            CoordinationStatus.WAITING_CONFIRMATION,
+            CoordinationStatus.UNAVAILABLE,
+        }:
+            return False
+        if not request.confirmation_token_hash or not request.confirmation_action_hash:
+            return False
+        expires_at = request.confirmation_expires_at
+        if expires_at is None:
+            return False
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        if expires_at <= datetime.now(UTC) or request.confirmation_consumed_at is not None:
+            return False
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        return hmac.compare_digest(token_hash, request.confirmation_token_hash) and hmac.compare_digest(
+            self._dispatch_action_hash(request), request.confirmation_action_hash
+        )
 
     async def record_response(
         self,
@@ -340,7 +465,27 @@ class CoordinationService:
             return None
         if request.case_id not in (None, case_id):
             raise ValueError("Le plan est déjà rattaché à un autre CASE")
+        if request.case_id == case_id:
+            return request
+        if request.status in {
+            CoordinationStatus.DISPATCHING,
+            CoordinationStatus.DISPATCHED,
+            CoordinationStatus.WAITING_RESPONSE,
+            CoordinationStatus.PARTIAL,
+            CoordinationStatus.OUTCOME_UNKNOWN,
+            CoordinationStatus.RESOLVED,
+            CoordinationStatus.CANCELLED,
+        }:
+            raise ValueError("Un plan déjà dispatché ne peut plus être rattaché à un CASE")
         request.case_id = case_id
+        if request.confirmation_token_hash is not None:
+            request.confirmation_token_hash = None
+            request.confirmation_action_hash = None
+            request.confirmation_expires_at = None
+            request.confirmation_consumed_at = None
+            if request.status == CoordinationStatus.WAITING_CONFIRMATION:
+                request.status = CoordinationStatus.PLANNED
+            request.audit.append({"event": "DISPATCH_CONFIRMATION_INVALIDATED", "reason": "CASE_ATTACHED"})
         request.updated_at = datetime.now(UTC)
         request.audit.append({"event": "CASE_ATTACHED", "case_id": case_id})
         await self._save(request)

@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -23,10 +24,18 @@ async def test_coordination_plan_uses_only_verified_actor_and_never_fakes_dispat
     plan = await service.create_plan(user_id="u1", capability="inspect", territory="zone-a", message="Vérifier les faits")
     assert [item.actor_id for item in plan.participants] == ["verified"]
     assert plan.status == CoordinationStatus.PLANNED
-    blocked = await service.dispatch(plan.request_id, "u1", confirmed=True)
+    challenge = await service.request_dispatch_confirmation(plan.request_id, "u1")
+    assert challenge is not None
+    blocked = await service.dispatch(
+        plan.request_id,
+        "u1",
+        confirmation_token=challenge["confirmation_token"],
+    )
     assert blocked is not None
     assert blocked.status == CoordinationStatus.UNAVAILABLE
     assert blocked.unavailable_reason
+    assert blocked.confirmation_token_hash is None
+    assert blocked.confirmation_consumed_at is not None
 
 
 @pytest.mark.asyncio
@@ -57,7 +66,13 @@ async def test_no_transport_remains_unavailable_even_after_confirmation():
     ))
     service = CoordinationService(registry)
     plan = await service.create_plan(user_id="u1", capability="inspect", territory="zone-a", message="Vérifier")
-    result = await service.dispatch(plan.request_id, "u1", confirmed=True)
+    challenge = await service.request_dispatch_confirmation(plan.request_id, "u1")
+    assert challenge is not None
+    result = await service.dispatch(
+        plan.request_id,
+        "u1",
+        confirmation_token=challenge["confirmation_token"],
+    )
     assert result is not None and result.status == CoordinationStatus.UNAVAILABLE
     assert result.participants[0].status == "PLANNED"
 
@@ -81,12 +96,16 @@ async def test_injected_transport_requires_verified_delivery_before_waiting_resp
     transport = Transport()
     service = CoordinationService(registry, transport=transport)
     plan = await service.create_plan(user_id="u1", capability="inspect", territory="zone-a", message="Vérifier")
+    challenge = await service.request_dispatch_confirmation(plan.request_id, "u1")
+    assert challenge is not None
+    token = challenge["confirmation_token"]
     result, repeated = await asyncio.gather(
-        service.dispatch(plan.request_id, "u1", confirmed=True),
-        service.dispatch(plan.request_id, "u1", confirmed=True),
+        service.dispatch(plan.request_id, "u1", confirmation_token=token),
+        service.dispatch(plan.request_id, "u1", confirmation_token=token),
     )
     assert result is not None and result.status == CoordinationStatus.WAITING_RESPONSE
     assert repeated is not None and repeated.status == CoordinationStatus.WAITING_RESPONSE
+    assert result.confirmation_consumed_at is not None
     assert result.participants[0].status == "CONTACTED"
     assert result.participants[0].contact_reference == "delivery-1"
     assert transport.calls == 1
@@ -113,13 +132,80 @@ async def test_uncertain_transport_result_is_terminal_and_never_replayed():
     plan = await service.create_plan(
         user_id="tenant", capability="inspect", territory="zone-a", message="Inspecter la zone.",
     )
+    challenge = await service.request_dispatch_confirmation(plan.request_id, "tenant")
+    assert challenge is not None
+    token = challenge["confirmation_token"]
 
-    result = await service.dispatch(plan.request_id, "tenant", confirmed=True)
+    result = await service.dispatch(plan.request_id, "tenant", confirmation_token=token)
     assert result is not None and result.status == CoordinationStatus.OUTCOME_UNKNOWN
+    assert result.confirmation_consumed_at is not None
     assert result.participants[0].status == "OUTCOME_UNKNOWN"
-    replay = await service.dispatch(plan.request_id, "tenant", confirmed=True)
+    replay = await service.dispatch(plan.request_id, "tenant", confirmation_token=token)
     assert replay is not None and replay.status == CoordinationStatus.OUTCOME_UNKNOWN
     assert transport.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_dispatch_confirmation_is_bound_to_exact_plan_and_not_publicly_serialized():
+    registry = EcosystemRegistry()
+    await registry.register_actor(ActorProfile(
+        actor_id="bound-actor", tenant_id="tenant", display_name="Responder",
+        identity_status=ActorStatus.ACTIVE, capabilities=["inspect"], territories=["zone-a"],
+        channels=[ContactChannel(channel="tess", address="verified-recipient", verified=True)],
+    ))
+    service = CoordinationService(registry)
+    plan = await service.create_plan(
+        user_id="tenant", capability="inspect", territory="zone-a", message="Inspecter la zone.",
+    )
+    challenge = await service.request_dispatch_confirmation(plan.request_id, "tenant")
+
+    assert challenge is not None
+    assert challenge["operation"]["participants"][0]["channel_addresses"] == {
+        "tess": "verified-recipient",
+    }
+    assert datetime.now(UTC) < challenge["expires_at"] <= datetime.now(UTC) + timedelta(minutes=11)
+    public_plan = plan.public_payload()
+    assert "confirmation_token_hash" not in public_plan
+    assert "confirmation_action_hash" not in public_plan
+
+    with pytest.raises(PermissionError, match="Confirmation de dispatch"):
+        await service.dispatch(
+            plan.request_id,
+            "tenant",
+            confirmation_token="wrong-token-value-that-is-long-enough",
+        )
+
+    plan.message = "Inspecter une autre zone."
+    with pytest.raises(PermissionError, match="Confirmation de dispatch"):
+        await service.dispatch(
+            plan.request_id,
+            "tenant",
+            confirmation_token=challenge["confirmation_token"],
+        )
+
+
+@pytest.mark.asyncio
+async def test_expired_dispatch_confirmation_is_rejected():
+    registry = EcosystemRegistry()
+    await registry.register_actor(ActorProfile(
+        actor_id="expired-actor", tenant_id="tenant", display_name="Responder",
+        identity_status=ActorStatus.ACTIVE, capabilities=["inspect"], territories=["zone-a"],
+        channels=[ContactChannel(channel="tess", address="recipient", verified=True)],
+    ))
+    service = CoordinationService(registry)
+    plan = await service.create_plan(
+        user_id="tenant", capability="inspect", territory="zone-a", message="Inspecter la zone.",
+    )
+    challenge = await service.request_dispatch_confirmation(plan.request_id, "tenant")
+    assert challenge is not None
+    plan.confirmation_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+
+    with pytest.raises(PermissionError, match="Confirmation de dispatch"):
+        await service.dispatch(
+            plan.request_id,
+            "tenant",
+            confirmation_token=challenge["confirmation_token"],
+        )
 
 
 @pytest.mark.asyncio
@@ -206,7 +292,13 @@ async def test_real_delivery_creates_one_case_followup():
         user_id="tenant", case_id="case-followup", capability="inspect",
         territory="zone-a", message="Inspecter la zone.",
     )
-    dispatched = await service.dispatch(plan.request_id, "tenant", confirmed=True)
+    challenge = await service.request_dispatch_confirmation(plan.request_id, "tenant")
+    assert challenge is not None
+    dispatched = await service.dispatch(
+        plan.request_id,
+        "tenant",
+        confirmation_token=challenge["confirmation_token"],
+    )
     assert dispatched is not None and dispatched.follow_up_ids == ["fup-coordination-1"]
     assert len(created) == 1
 
