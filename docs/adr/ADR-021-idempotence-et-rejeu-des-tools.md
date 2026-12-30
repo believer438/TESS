@@ -18,8 +18,10 @@ la première demande.
   `idempotency_supported`. Les autres tools ont au plus une tentative par clé;
   un échec reste terminal dans ce runtime et ne déclenche pas de nouvel effet.
 - Pour `POST /api/v1/tools/{tool_id}/invoke`, l'empreinte SHA-256 canonique
-  lie la clé à l'utilisateur, au tool, à l'agent et aux paramètres. Une même
-  clé associée à une autre entrée renvoie HTTP 409.
+  lie la clé à l'utilisateur, à la session authentifiée, au tool, à l'agent et
+  aux paramètres. Une même clé associée à une autre entrée renvoie HTTP 409.
+- La route transmet au tool la session issue du contexte d'authentification
+  serveur. Elle ne fait pas confiance à une session incluse dans les paramètres.
 - Une entrée identique renvoie l'enregistrement existant. La clé fournie au
   connecteur est disponible dans le contexte d'exécution, mais cela ne prouve
   pas que le fournisseur externe l'honore.

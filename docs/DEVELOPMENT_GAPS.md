@@ -32,12 +32,12 @@ maîtrise des permissions, confirmations, états et vérification des retours.
   réel n'est vérifié ici.
 - Le module historique `agents/communication/call_agent.py` reste un stub de
   compatibilité et ne constitue pas le chemin de production.
-- L'invocation directe lie maintenant `X-Idempotency-Key` à l'utilisateur, au
-  tool, à l'agent et aux paramètres. Une autre charge utile sous la même clé
-  reçoit HTTP 409. Le runtime ne rejoue pas les tools dont le contrat ne
-  déclare pas l'idempotence. Son registre direct reste en mémoire dans un
-  processus : la durabilité multi-instance et la garantie du fournisseur ne
-  sont pas acquises. Voir ADR-021.
+- L'invocation directe lie maintenant `X-Idempotency-Key` à l'utilisateur, à
+  la session authentifiée, au tool, à l'agent et aux paramètres. Une autre
+  charge utile sous la même clé reçoit HTTP 409. Le runtime ne rejoue pas les
+  tools dont le contrat ne déclare pas l'idempotence. Son registre direct
+  reste en mémoire dans un processus : la durabilité multi-instance et la
+  garantie du fournisseur ne sont pas acquises. Voir ADR-021.
 
 À réaliser avant de présenter la coordination externe comme opérationnelle :
 

@@ -250,6 +250,33 @@ def test_tool_invoke_uses_registry_and_authenticated_permissions(
     assert changed_replay.status_code == 409, changed_replay.text
 
 
+def test_direct_case_tool_uses_authenticated_session_and_is_idempotent(
+    client: TestClient,
+) -> None:
+    client.app.state.settings.api_keys = ["case-writer=secret|case:create"]
+    headers = {
+        "X-API-Key": "case-writer.secret",
+        "X-Idempotency-Key": "direct-case-create-001",
+    }
+    payload = {
+        "agent_id": "support-agent",
+        "params": {
+            "title": "Orientation citoyenne",
+            "description": "Demande d'orientation vers un service local.",
+            "domain": "support",
+        },
+    }
+
+    first = client.post("/api/v1/tools/case.create/invoke", headers=headers, json=payload)
+    assert first.status_code == 200, first.text
+    case = first.json()["result"]["data"]["case"]
+    assert case["session_id"] == "api:case-writer"
+
+    replay = client.post("/api/v1/tools/case.create/invoke", headers=headers, json=payload)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["result"]["data"]["case"]["case_id"] == case["case_id"]
+
+
 def test_tool_invoke_rejects_missing_permission(client: TestClient) -> None:
     client.app.state.settings.api_keys = ["limited=secret|chat:write"]
     response = client.post(

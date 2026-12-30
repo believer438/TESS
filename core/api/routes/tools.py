@@ -100,6 +100,7 @@ async def invoke_tool(
         json.dumps(
             {
                 "user_id": user.user_id,
+                "session_id": user.session_id,
                 "tool_id": tool_id,
                 "agent_id": body.agent_id,
                 "params": body.params,
@@ -120,6 +121,9 @@ async def invoke_tool(
             confirmed=body.confirmed,
             execution_context={
                 "correlation_id": correlation_id,
+                # The session comes from authenticated server context, never
+                # from tool parameters controlled by the caller.
+                "session_id": user.session_id,
                 "idempotency_key": idempotency_key or None,
             },
             connect_service=getattr(request.app.state.tess, "connect", None),
