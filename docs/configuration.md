@@ -215,7 +215,7 @@ Préfixe : `TESS_CONNECTOR_`
 | `TESS_CONNECTOR_UNIVERSITY_API_KEY` | Clé API université |
 | `TESS_CONNECTOR_ECOMMERCE_API_URL` | URL API e-commerce |
 | `TESS_CONNECTOR_ECOMMERCE_API_KEY` | Clé API e-commerce |
-| `TESS_CONNECTOR_TELECOM_API_URL` | URL API télécom (SMS, push) |
+| `TESS_CONNECTOR_TELECOM_API_URL` | URL API télécom (appels, SMS, notifications) |
 | `TESS_CONNECTOR_TELECOM_API_KEY` | Clé API télécom |
 | `TESS_CONNECTOR_MESSAGING_API_URL` | URL API messagerie |
 | `TESS_CONNECTOR_MESSAGING_API_KEY` | Clé API messagerie |
@@ -226,6 +226,22 @@ Préfixe : `TESS_CONNECTOR_`
 | `TESS_CONNECTOR_SMART_HOME_API_KEY` | Clé API IoT |
 
 En Phase 0, laisser ces variables vides : `TESS_EXTERNAL_MODE=MOCK` force les réponses fixtures locales.
+
+### Contrat webhook télécom TESS
+
+Quand `TESS_CONNECTOR_TELECOM_API_URL` est défini, `make_call`, `send_sms` et
+`push_notification` passent par ce webhook après les contrôles du registre
+d'outils et, pour les appels/SMS, la confirmation déjà consommée une seule fois.
+En production, l'URL doit utiliser HTTPS. La clé `TESS_CONNECTOR_TELECOM_API_KEY`
+est envoyée uniquement dans l'en-tête `Authorization: Bearer`.
+
+TESS envoie un POST JSON avec `type: TESS_TELECOM_ACTION`, `tool_id`,
+`idempotency_key` et `request`. Le webhook doit répondre en HTTP 2xx avec
+`accepted: true` et une référence propre à l'action : `call_id` pour un appel,
+`message_id` pour un SMS ou `delivery_id` pour une notification. Sans cette
+preuve, le résultat reste `OUTCOME_UNKNOWN`; TESS ne dit pas qu'un destinataire
+a reçu le message ou qu'un appel s'est terminé. Le fournisseur doit traiter
+`Idempotency-Key` de façon idempotente.
 
 ## Variables — sécurité (`.env.security`)
 

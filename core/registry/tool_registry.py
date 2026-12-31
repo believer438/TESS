@@ -327,6 +327,17 @@ _OPERATION_META: dict[str, dict[str, Any]] = {
         "permissions": ["communication:send"],
         "risk_level": RiskLevel.HIGH,
         "confirmation_required": True,
+        "required_inputs": ["to", "body"],
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "to": {"type": "string", "minLength": 2, "maxLength": 160},
+                "body": {"type": "string", "minLength": 1, "maxLength": 1600},
+                "case_id": {"type": "string", "maxLength": 64},
+            },
+            "required": ["to", "body"],
+            "additionalProperties": False,
+        },
     },
     "initiate_call": {
         "permissions": ["communication:call"],
@@ -348,6 +359,16 @@ _OPERATION_META: dict[str, dict[str, Any]] = {
         "permissions": ["communication:notify"],
         "risk_level": RiskLevel.MEDIUM,
         "confirmation_required": False,
+        "required_inputs": ["title", "body"],
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "minLength": 1, "maxLength": 200},
+                "body": {"type": "string", "minLength": 1, "maxLength": 2000},
+            },
+            "required": ["title", "body"],
+            "additionalProperties": False,
+        },
     },
     "set_device_state": {
         "permissions": ["home:control"],
@@ -519,6 +540,19 @@ class InMemoryToolRegistry:
 
     def unregister(self, tool_id: str) -> bool:
         return self._tools.pop(tool_id, None) is not None
+
+    def bind_handler(
+        self,
+        tool_id: str,
+        handler: Callable[
+            [str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]] | dict[str, Any]
+        ],
+    ) -> None:
+        """Bind a runtime adapter while retaining the tool's connector metadata."""
+        registered = self._tools.get(tool_id)
+        if registered is None:
+            raise KeyError(f"Tool inconnu : {tool_id}")
+        registered.handler = handler
 
     def get(self, tool_id: str) -> ToolDefinition | None:
         registered = self._tools.get(tool_id)

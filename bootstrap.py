@@ -48,6 +48,7 @@ from core.autonomy.gatekeeper import AutonomyGatekeeper
 from core.autonomy.models import AutonomyBudget
 from core.city.service import CityKnowledgeService
 from core.communication.channels import ChannelIngressService
+from core.communication.telecom_webhook import TelecomWebhookTool
 from core.iot.service import IoTIngestionService
 from core.conversations.service import ConversationService
 from core.files.service import FileService
@@ -306,6 +307,21 @@ async def bootstrap_platform(
     )
     orchestrator.bind_ecosystem(ecosystem)
     connector_settings = get_tess_settings().connectors
+    telecom_tool = TelecomWebhookTool(
+        connector_settings.telecom_api_url,
+        connector_settings.telecom_api_key,
+        production=str(platform_settings.external_mode).upper() == "PRODUCTION",
+        mode=str(platform_settings.external_mode).upper(),
+    )
+    for tool_id in ("make_call", "send_sms", "push_notification", "send_notification"):
+        if tess.tool_registry.get(tool_id) is None:
+            continue
+        tess.tool_registry.bind_handler(
+            tool_id,
+            lambda user_id, params, context, selected_tool=tool_id: telecom_tool(
+                user_id, params, context, tool_id=selected_tool
+            ),
+        )
     communication_transport = None
     if connector_settings.messaging_api_url:
         communication_transport = WebhookCommunicationTransport(
