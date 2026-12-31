@@ -1,5 +1,12 @@
+import hashlib
+import hmac
+import json
+import time
+from types import SimpleNamespace
+
 import httpx
 import pytest
+from starlette.requests import Request
 
 from core.communication.telecom_webhook import TelecomWebhookTool
 
@@ -180,6 +187,38 @@ async def test_confirmed_call_agent_executes_webhook_once_and_reports_provider_r
             "correlation_id": "corr-call-confirmed",
         }]
         assert "+243000000000" not in str(saved_after_call.communications)
+        delivered_case = await case_service.record_communication_update(
+            case_id=case.case_id,
+            provider_reference="call-accepted-1",
+            status="COMPLETED",
+            external_event_id="provider-event-1",
+        )
+        replayed_callback = await case_service.record_communication_update(
+            case_id=case.case_id,
+            provider_reference="call-accepted-1",
+            status="COMPLETED",
+            external_event_id="provider-event-1",
+        )
+        assert delivered_case is not None
+        assert replayed_callback is not None
+        assert len(replayed_callback.communications) == 1
+        assert replayed_callback.communications[0]["status"] == "COMPLETED"
+        assert replayed_callback.communications[0]["external_event_ids"] == ["provider-event-1"]
+        older_status = await case_service.record_communication_update(
+            case_id=case.case_id,
+            provider_reference="call-accepted-1",
+            status="RINGING",
+            external_event_id="provider-event-older",
+        )
+        assert older_status is not None
+        assert older_status.communications[0]["status"] == "COMPLETED"
+        with pytest.raises(ValueError, match="incompatible"):
+            await case_service.record_communication_update(
+                case_id=case.case_id,
+                provider_reference="call-accepted-1",
+                status="DELIVERED",
+                external_event_id="provider-event-invalid",
+            )
 
         consumed_case = (await case_service.get(case.case_id, "call-user")).model_dump(mode="json")
         replay = await agent.handle(AgentHandleInput(
@@ -196,4 +235,84 @@ async def test_confirmed_call_agent_executes_webhook_once_and_reports_provider_r
         assert len(requests) == 1
     finally:
         await shutdown_platform(platform)
+
+
+@pytest.mark.asyncio
+async def test_signed_telecom_callback_updates_case_once(monkeypatch, tmp_path):
+    from fastapi import FastAPI, HTTPException
+    from core.api.routes.webhooks import receive_telecom_status_webhook
+    from core.cases import CaseService
+    from core.config.settings import get_settings
+
+    secret = "local-test-telecom-hook-secret"
+    monkeypatch.setenv("TESS_SECURITY_WEBHOOK_SIGNING_SECRET", secret)
+    get_settings.cache_clear()
+    cases = CaseService(path=tmp_path / "telecom-callback-case.json")
+    case = await cases.create_or_update(
+        user_id="owner-1",
+        session_id="session-1",
+        values={
+            "communications": [{
+                "tool_id": "make_call",
+                "status": "ACCEPTED_BY_PROVIDER",
+                "provider_reference": "call-callback-1",
+                "correlation_id": "corr-callback-1",
+            }]
+        },
+    )
+    app = FastAPI()
+    app.state.tess = SimpleNamespace(
+        orchestrator=SimpleNamespace(case_service=cases)
+    )
+    body = json.dumps({
+        "type": "TESS_TELECOM_STATUS",
+        "case_id": case.case_id,
+        "provider_reference": "call-callback-1",
+        "status": "COMPLETED",
+    }, separators=(",", ":")).encode()
+    event_id = "telecom-callback-test-event-unique"
+    timestamp = str(int(time.time()))
+    signature = "v1=" + hmac.new(
+        secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256
+    ).hexdigest()
+
+    async def send(*, supplied_signature: str = signature):
+        consumed = False
+
+        async def receive():
+            nonlocal consumed
+            if consumed:
+                return {"type": "http.request", "body": b"", "more_body": False}
+            consumed = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/webhooks/telecom/provider-test",
+            "headers": [
+                (b"x-tess-webhook-id", event_id.encode()),
+                (b"x-tess-webhook-timestamp", timestamp.encode()),
+                (b"x-tess-webhook-signature", supplied_signature.encode()),
+            ],
+            "app": app,
+        }
+        return await receive_telecom_status_webhook("provider-test", Request(scope, receive))
+
+    try:
+        with pytest.raises(HTTPException) as invalid:
+            await send(supplied_signature="v1=invalid")
+        assert invalid.value.status_code == 401
+
+        accepted = await send()
+        assert accepted["accepted"] is True
+        assert accepted["status"] == "COMPLETED"
+        updated = await cases.get(case.case_id, "owner-1")
+        assert updated is not None
+        assert updated.communications[0]["status"] == "COMPLETED"
+        duplicate = await send()
+        assert duplicate["duplicate"] is True
+        assert len((await cases.get(case.case_id, "owner-1")).events) == len(updated.events)
+    finally:
+        get_settings.cache_clear()
 

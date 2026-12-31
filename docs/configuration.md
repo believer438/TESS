@@ -243,6 +243,16 @@ preuve, le résultat reste `OUTCOME_UNKNOWN`; TESS ne dit pas qu'un destinataire
 a reçu le message ou qu'un appel s'est terminé. Le fournisseur doit traiter
 `Idempotency-Key` de façon idempotente.
 
+Pour les confirmations ultérieures, le fournisseur peut envoyer un POST signé
+sur `/api/v1/webhooks/telecom/<provider>` avec `type: TESS_TELECOM_STATUS`, le
+`case_id` et le `provider_reference` reçus au dispatch, puis un statut parmi
+`SENT`, `DELIVERED`, `ACKNOWLEDGED`, `RINGING`, `ANSWERED`, `COMPLETED`, `FAILED`
+ou `REJECTED`. La signature utilise les en-têtes `X-TESS-Webhook-Id`,
+`X-TESS-Webhook-Timestamp` et `X-TESS-Webhook-Signature`, avec
+`TESS_SECURITY_WEBHOOK_SIGNING_SECRET`. Les callbacks sont anti-rejeu, liés à
+une communication déjà présente dans le dossier et ne peuvent pas faire
+reculer son statut.
+
 ## Variables — sécurité (`.env.security`)
 
 Préfixe : `TESS_SECURITY_`

@@ -16,6 +16,78 @@ from core.coordination.service import CoordinationService
 
 router = APIRouter()
 _replay_guard = WebhookReplayGuard()
+_telecom_replay_guard = WebhookReplayGuard()
+
+
+@router.post("/telecom/{provider}", status_code=202)
+async def receive_telecom_status_webhook(provider: str, request: Request) -> dict[str, Any]:
+    """Apply a signed SMS/call callback to its existing dossier."""
+    event_id = request.headers.get("X-TESS-Webhook-Id", "")
+    timestamp = request.headers.get("X-TESS-Webhook-Timestamp", "")
+    signature = request.headers.get("X-TESS-Webhook-Signature", "")
+    body = await request.body()
+    try:
+        verify_webhook_signature(
+            body=body,
+            event_id=event_id,
+            timestamp=timestamp,
+            signature=signature,
+            secret=get_settings().security.webhook_signing_secret,
+        )
+    except WebhookVerificationError as exc:
+        status_code = 503 if "non configuré" in str(exc) else 401
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    try:
+        payload = json.loads(body.decode("utf-8")) if body else {}
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="Payload JSON invalide") from exc
+    if not isinstance(payload, dict) or payload.get("type") != "TESS_TELECOM_STATUS":
+        raise HTTPException(status_code=400, detail="Événement télécom invalide")
+    case_id = str(payload.get("case_id") or "").strip()
+    provider_reference = str(payload.get("provider_reference") or "").strip()
+    provider_status = str(payload.get("status") or "").strip().upper()
+    if not case_id or len(case_id) > 128 or not provider_reference or len(provider_reference) > 256:
+        raise HTTPException(status_code=422, detail="case_id et provider_reference sont requis")
+    if provider_status not in {
+        "SENT", "DELIVERED", "ACKNOWLEDGED", "RINGING", "ANSWERED",
+        "COMPLETED", "FAILED", "REJECTED",
+    }:
+        raise HTTPException(status_code=422, detail="Statut télécom non pris en charge")
+    guard_state = _telecom_replay_guard.claim(event_id)
+    if guard_state == "seen":
+        return {"accepted": True, "duplicate": True, "event_id": event_id}
+    if guard_state != "claimed":
+        raise HTTPException(status_code=503, detail="Webhook télécom occupé ou saturé")
+
+    platform = getattr(request.app.state, "tess", None)
+    case_service = getattr(getattr(platform, "orchestrator", None), "case_service", None)
+    if case_service is None:
+        _telecom_replay_guard.release(event_id)
+        raise HTTPException(status_code=503, detail="Service de dossiers indisponible")
+    try:
+        updated = await case_service.record_communication_update(
+            case_id=case_id,
+            provider_reference=provider_reference,
+            status=provider_status,
+            external_event_id=event_id,
+        )
+    except Exception as exc:
+        _telecom_replay_guard.release(event_id)
+        if isinstance(exc, ValueError):
+            raise HTTPException(status_code=422, detail="Mise à jour télécom invalide") from exc
+        raise HTTPException(status_code=503, detail="Mise à jour du dossier impossible") from exc
+    if updated is None:
+        _telecom_replay_guard.release(event_id)
+        raise HTTPException(status_code=404, detail="Communication du dossier introuvable")
+    _telecom_replay_guard.complete(event_id)
+    return {
+        "accepted": True,
+        "duplicate": False,
+        "event_id": event_id,
+        "case_id": updated.case_id,
+        "status": provider_status,
+        "provider": provider,
+    }
 
 
 @router.post("/coordination/{provider}", status_code=202)

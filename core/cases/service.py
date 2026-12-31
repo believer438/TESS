@@ -324,7 +324,7 @@ class CaseService:
             return self._parse(value)
 
     async def get_for_operator(self, case_id: str) -> CaseRecord | None:
-        """Load a case by ID after the API has authorized an operator."""
+        """Internal lookup for an operator or an authenticated signed callback."""
         async with self._lock:
             if self.store is not None:
                 method = getattr(self.store, "get_for_operator", None)
@@ -333,6 +333,77 @@ class CaseService:
                 return None
             value = self._records.get(case_id)
             return self._parse(value) if value else None
+
+    async def record_communication_update(
+        self,
+        *,
+        case_id: str,
+        provider_reference: str,
+        status: str,
+        external_event_id: str,
+    ) -> CaseRecord | None:
+        """Apply a signed provider callback to the matching case communication."""
+        allowed = {
+            "SENT", "DELIVERED", "ACKNOWLEDGED", "RINGING", "ANSWERED",
+            "COMPLETED", "FAILED", "REJECTED",
+        }
+        normalized_status = status.strip().upper()
+        if normalized_status not in allowed or not external_event_id.strip():
+            raise ValueError("Statut ou identifiant d'événement télécom invalide")
+        case = await self.get_for_operator(case_id)
+        if case is None:
+            return None
+        communications = [dict(item) for item in case.communications]
+        target = next(
+            (
+                item for item in communications
+                if item.get("provider_reference") == provider_reference
+            ),
+            None,
+        )
+        if target is None:
+            return None
+        seen_events = target.get("external_event_ids", [])
+        if not isinstance(seen_events, list):
+            seen_events = []
+        if external_event_id in seen_events:
+            return case
+        operation = target.get("tool_id")
+        channel_statuses = (
+            {"RINGING", "ANSWERED", "COMPLETED", "FAILED", "REJECTED"}
+            if operation == "make_call"
+            else {"SENT", "DELIVERED", "ACKNOWLEDGED", "FAILED", "REJECTED"}
+        )
+        if normalized_status not in channel_statuses:
+            raise ValueError("Statut incompatible avec le type de communication")
+        old_status = str(target.get("status") or "")
+        rank = {
+            "ACCEPTED_BY_PROVIDER": 0,
+            "SENT": 1,
+            "RINGING": 1,
+            "DELIVERED": 2,
+            "ANSWERED": 2,
+            "ACKNOWLEDGED": 3,
+            "COMPLETED": 3,
+            "FAILED": 4,
+            "REJECTED": 4,
+        }
+        if rank.get(normalized_status, -1) >= rank.get(old_status, -1):
+            target["status"] = normalized_status
+        target["external_event_ids"] = [*seen_events[-19:], external_event_id]
+        target["status_updated_at"] = datetime.now(UTC).isoformat()
+        return await self.create_or_update(
+            user_id=case.user_id,
+            session_id=case.session_id,
+            values={"communications": communications},
+            existing=case,
+            event={
+                "type": "COMMUNICATION_STATUS_UPDATED",
+                "status": normalized_status,
+                "provider_reference": provider_reference[:256],
+                "external_event_id": external_event_id[:256],
+            },
+        )
 
     async def list_for_user(self, user_id: str) -> list[CaseRecord]:
         """Retourne les dossiers de l'utilisateur, sans exposer ceux d'autrui."""

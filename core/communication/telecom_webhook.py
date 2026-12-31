@@ -101,6 +101,8 @@ class TelecomWebhookTool:
             "type": "TESS_TELECOM_ACTION",
             "tool_id": tool_id,
             "idempotency_key": idempotency_key,
+            "case_id": context.get("case_id"),
+            "correlation_id": context.get("correlation_id"),
             "request": request_params,
         }
         try:
