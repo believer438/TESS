@@ -189,6 +189,59 @@ async def test_tool_results_are_projected_and_do_not_load_the_agent_catalog() ->
     assert "d" * 401 not in payload
 
 
+def test_ecosystem_context_keeps_coordination_status_and_drops_private_payloads() -> None:
+    registry = {
+        "registry_available": True,
+        "verified_actors": [
+            {
+                "display_name": "Equipe locale",
+                "actor_type": "SERVICE",
+                "capabilities": ["secours", "orientation"],
+                "channels": ["sms"],
+                "channel_addresses": {"sms": "+243000000000"},
+                "contact_reference": "private-contact",
+                "verification": "VERIFIED",
+                "message": "Texte privé du signalement",
+            }
+            for _ in range(8)
+        ],
+        "coordination_plans": [{
+            "request_id": "coord-1",
+            "case_id": "case-1",
+            "capability": "secours",
+            "status": "WAITING_CONFIRMATION",
+            "message": "Texte privé du signalement",
+            "participants": [{"channel_addresses": {"email": "private@example.com"}}],
+        }],
+        "service_gaps": [{
+            "capability": "secours",
+            "territory": "Goma",
+            "status": "OPEN",
+            "tenant_id": "private-tenant",
+        }],
+    }
+
+    compact = DialogueLLMAgent._compact_context({
+        "outcome": {"ecosystem_registry": registry}
+    })
+    payload = str(compact)
+
+    assert compact["outcome"]["ecosystem_registry"]["coordination_plans"] == [{
+        "request_id": "coord-1",
+        "case_id": "case-1",
+        "capability": "secours",
+        "status": "WAITING_CONFIRMATION",
+    }]
+    assert len(compact["outcome"]["ecosystem_registry"]["verified_actors"]) == 5
+    assert "Equipe locale" in payload
+    assert "WAITING_CONFIRMATION" in payload
+    assert "+243000000000" not in payload
+    assert "private@example.com" not in payload
+    assert "private-contact" not in payload
+    assert "Texte privé du signalement" not in payload
+    assert "private-tenant" not in payload
+
+
 class StructuredLLM:
     provider_name = "test"
 

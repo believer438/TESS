@@ -1133,16 +1133,60 @@ class DialogueLLMAgent:
                 ]
             registry = outcome.get("ecosystem_registry")
             if isinstance(registry, dict) and not safety_intake:
-                compact_outcome["ecosystem_registry"] = {
-                    key: registry.get(key)
-                    for key in (
-                        "registry_available", "service_gaps", "verified_actors",
-                        "verified_organizations", "coordination_plans",
-                    )
-                    if key in registry
-                }
+                compact_outcome["ecosystem_registry"] = DialogueLLMAgent._compact_ecosystem_registry(registry)
             allowed["outcome"] = compact_outcome
         return allowed
+
+    @staticmethod
+    def _compact_ecosystem_registry(registry: dict[str, Any]) -> dict[str, Any]:
+        """Keep coordination facts while excluding contact and message payloads."""
+        compact: dict[str, Any] = {}
+        if "registry_available" in registry:
+            compact["registry_available"] = bool(registry["registry_available"])
+
+        list_fields = {
+            "service_gaps": (
+                "capability", "territory", "priority", "status",
+            ),
+            "verified_actors": (
+                "display_name", "actor_type", "responsibilities", "capabilities",
+                "territories", "channels", "verification",
+            ),
+            "verified_organizations": (
+                "name", "organization_type", "capabilities", "territories",
+                "channels", "verification",
+            ),
+            "coordination_plans": (
+                "request_id", "case_id", "capability", "territory", "status",
+                "unavailable_reason",
+            ),
+        }
+        for section, fields in list_fields.items():
+            records = registry.get(section)
+            if not isinstance(records, list):
+                continue
+            selected: list[dict[str, Any]] = []
+            for record in records[:5]:
+                if not isinstance(record, dict):
+                    continue
+                item: dict[str, Any] = {}
+                for field in fields:
+                    value = record.get(field)
+                    if isinstance(value, str):
+                        item[field] = value.strip()[:160]
+                    elif isinstance(value, list):
+                        item[field] = [
+                            str(entry).strip()[:100]
+                            for entry in value[:8]
+                            if isinstance(entry, (str, int, float))
+                        ]
+                    elif isinstance(value, (int, float, bool)):
+                        item[field] = value
+                if item:
+                    selected.append(item)
+            if selected:
+                compact[section] = selected
+        return compact
 
     @staticmethod
     def _compact_verified_results(value: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
