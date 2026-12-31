@@ -27,7 +27,7 @@ async def test_telecom_webhook_requires_provider_acceptance_and_returns_call_ref
         tool_id="make_call",
     )
 
-    assert result["status"] == "ACCEPTED"
+    assert result["status"] == "SUCCESS"
     assert result["verified"] is True
     assert result["data"] == {
         "status": "ACCEPTED_BY_PROVIDER",
@@ -90,4 +90,99 @@ async def test_mock_mode_never_calls_a_configured_telecom_endpoint():
     )
     assert result["status"] == "UNAVAILABLE"
     assert result["data"] == {"status": "NOT_EXECUTED"}
+
+
+@pytest.mark.asyncio
+async def test_confirmed_call_agent_executes_webhook_once_and_reports_provider_receipt(tmp_path):
+    from agents.base.agent import AgentHandleInput
+    from agents.canonical.agents import CALL_AGENT, CanonicalAgent
+    from bootstrap import bootstrap_platform, shutdown_platform
+    from core.cases import CaseService, CaseStatus
+
+    requests = []
+
+    async def provider(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(202, json={"accepted": True, "call_id": "call-accepted-1"})
+
+    transport = httpx.MockTransport(provider)
+    handler = TelecomWebhookTool(
+        "https://provider.example/actions",
+        client_factory=lambda **kwargs: httpx.AsyncClient(transport=transport, **kwargs),
+    )
+    platform = await bootstrap_platform(connect_db=False)
+    try:
+        platform.tool_registry.bind_handler(
+            "make_call",
+            lambda user_id, params, context: handler(
+                user_id, params, context, tool_id="make_call"
+            ),
+        )
+        case_service = CaseService(path=tmp_path / "call-confirmation.json")
+        platform.tool_registry.set_confirmation_consumer(case_service.consume_pending_action)
+        agent = CanonicalAgent(
+            _definition=CALL_AGENT.definition,
+            _tool_registry=platform.tool_registry,
+            _event_bus=platform.event_bus,
+        )
+        action = {
+            "capability": "make_call",
+            "tool_arguments": {
+                "destination": "+243000000000",
+                "purpose": "transmettre le signalement",
+            },
+            "user_id": "call-user",
+            "session_id": "call-session",
+            "user_permissions": ["communication:call"],
+        }
+        preview = await agent.handle(AgentHandleInput(
+            intent="Appelle le service local",
+            mission_id="mission-call",
+            correlation_id="corr-call-confirmed",
+            context=action,
+        ))
+        assert preview.status == "WAITING_USER"
+        assert preview.output["requires_confirmation"] is True
+        case = await case_service.create_or_update(
+            user_id="call-user",
+            session_id="call-session",
+            values={
+                "status": CaseStatus.AWAITING_CONFIRMATION,
+                "collected": {"pending_action": preview.output["confirmation_binding"]},
+            },
+        )
+        persisted_case = case.model_dump(mode="json")
+
+        confirmed = await agent.handle(AgentHandleInput(
+            intent="Appelle le service local",
+            mission_id="mission-call",
+            correlation_id="corr-call-confirmed",
+            context={
+                **action,
+                "request_context": {"confirmed": True, "pending_case": persisted_case},
+            },
+        ))
+        assert confirmed.status == "COMPLETED", confirmed.output
+        assert confirmed.output["result"]["status"] == "SUCCESS"
+        assert confirmed.output["result"]["verified"] is True
+        assert confirmed.output["provider_state"] == "ACCEPTED_BY_PROVIDER"
+        assert "reste à confirmer" in confirmed.message
+        assert confirmed.output["result"]["data"]["provider_reference"] == "call-accepted-1"
+        assert len(requests) == 1
+
+        consumed_case = (await case_service.get(case.case_id, "call-user")).model_dump(mode="json")
+        replay = await agent.handle(AgentHandleInput(
+            intent="Appelle le service local",
+            mission_id="mission-call",
+            correlation_id="corr-call-confirmed",
+            context={
+                **action,
+                "request_context": {"confirmed": True, "pending_case": consumed_case},
+            },
+        ))
+        assert replay.status == "WAITING_USER"
+        assert replay.output["confirmation_consumed"] is True
+        assert len(requests) == 1
+    finally:
+        await shutdown_platform(platform)
 

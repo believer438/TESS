@@ -103,7 +103,7 @@ class TelecomWebhookTool:
                     data={"status": "OUTCOME_UNKNOWN"},
                 )
             return self._result(
-                "ACCEPTED", verified=True,
+                "SUCCESS", verified=True,
                 data={
                     "status": "ACCEPTED_BY_PROVIDER",
                     "provider_reference": str(reference)[:256],

@@ -284,16 +284,25 @@ class CanonicalAgent(BaseAgent):
         submission_status = (
             result_data.get("submission_status") if isinstance(result_data, dict) else None
         )
+        provider_status = (
+            result_data.get("status") if isinstance(result_data, dict) else None
+        )
+        if provider_status == "ACCEPTED_BY_PROVIDER":
+            completion_message = (
+                "Le fournisseur a accepté la demande de communication; la livraison "
+                "au destinataire ou la fin de l'appel reste à confirmer."
+            )
+        elif submission_status == "NOT_SENT":
+            completion_message = (
+                "Le brouillon de signalement est enregistré dans TESS; il n'a pas été transmis."
+            )
+        else:
+            completion_message = f"{definition.name} exécuté et vérifié."
         return AgentHandleResult(
             agent_id=self.definition.id,
             status="COMPLETED" if verified else "REJECTED",
             message=(
-                (
-                    "Le brouillon de signalement est enregistré dans TESS; "
-                    "il n'a pas été transmis."
-                    if submission_status == "NOT_SENT"
-                    else f"{definition.name} exécuté et vérifié."
-                )
+                completion_message
                 if verified
                 else f"{definition.name} n'a pas renvoyé de résultat réel vérifié."
             ),
@@ -301,7 +310,11 @@ class CanonicalAgent(BaseAgent):
                 "tool_id": tool_id,
                 "executed": verified,
                 "verified": verified,
-                "provider_state": "VERIFIED" if verified else "UNAVAILABLE",
+                "provider_state": (
+                    "ACCEPTED_BY_PROVIDER"
+                    if provider_status == "ACCEPTED_BY_PROVIDER"
+                    else ("VERIFIED" if verified else "UNAVAILABLE")
+                ),
                 "result": result,
                 "mission_id": input.mission_id,
             },
