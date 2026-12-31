@@ -290,9 +290,6 @@ class DialogueLLMAgent:
         on_token: Callable[[str], Awaitable[None]] | None = None,
     ) -> DialogueDecision | None:
         context = context or {}
-        # Le fallback déterministe doit conserver le sujet explicite du tour
-        # courant, sans reconstruire un diagnostic par mots-clés.
-        context.setdefault("_user_message", text)
         precomputed_answer = context.pop("_precomputed_answer", None)
         precomputed_safety = context.get("dialogue_state") == "safety_intake"
         if (
@@ -381,14 +378,6 @@ class DialogueLLMAgent:
                     for item in (history or [])[-2:]
                 ],
             }
-            plain_explanation = self._safety_plain_explanation(text, safety_user)
-            if plain_explanation:
-                return DialogueDecision(
-                    kind="INCOMPLETE_REPORT",
-                    intent="safety_intake",
-                    needs_clarification=True,
-                    answer=plain_explanation,
-                )
             try:
                 response = await self._llm.complete(
                     [
@@ -442,7 +431,7 @@ class DialogueLLMAgent:
                         ) or answer
                         answer = self._remove_generic_safety_opening(answer)
                     if self._safety_answer_requests_known_field(answer, safety_user):
-                        return self._safety_intake_fallback(context)
+                        return None
                     return DialogueDecision(
                         kind="INCOMPLETE_REPORT",
                         intent="safety_intake",
@@ -451,7 +440,7 @@ class DialogueLLMAgent:
                     )
             except Exception as exc:
                 logger.warning("Dialogue sécurité indisponible: %s", exc)
-            return self._safety_intake_fallback(context)
+            return None
 
         # Une conversation déjà reconnue comme telle ne doit pas payer le coût
         # du contrat JSON complet. Le modèle reçoit seulement l'identité
@@ -685,7 +674,7 @@ class DialogueLLMAgent:
             if not answer:
                 return None
             if self._mentions_unverified_contact(answer, outcome):
-                return self._safety_intake_fallback(context)
+                return None
             if on_token is not None:
                 await on_token(answer)
             return DialogueDecision(kind="ANSWER", intent="general_query", answer=answer)
@@ -814,10 +803,7 @@ class DialogueLLMAgent:
                 or "situation ordinaire" in answer.casefold()
                 or "posez une question" in answer.casefold()
             ):
-                # Fail-safe de collecte : aucune action n'est déclenchée et
-                # aucun fait n'est inventé. Ce chemin ne remplace le modèle
-                # que lorsqu'il n'a pas produit une question exploitable.
-                answer = self._safety_intake_fallback(context).answer
+                return None
             if on_token is not None and not use_native_stream:
                 await on_token(answer)
             return DialogueDecision(
@@ -871,11 +857,11 @@ class DialogueLLMAgent:
         except Exception as exc:
             logger.warning("Dialogue LLM indisponible: %s", exc)
             if context.get("dialogue_state") == "safety_intake":
-                return self._safety_intake_fallback(context)
+                return None
             return None
         if response.fallback or not response.structured:
             if context.get("dialogue_state") == "safety_intake":
-                return self._safety_intake_fallback(context)
+                return None
             return None
         try:
             decision = DialogueDecision.model_validate(response.structured)
@@ -951,7 +937,7 @@ class DialogueLLMAgent:
                 )
                 if repaired.fallback or not repaired.structured:
                     if safety_intake:
-                        return self._safety_intake_fallback(context)
+                        return None
                     return None
                 decision = DialogueDecision.model_validate(repaired.structured)
                 if (
@@ -959,19 +945,19 @@ class DialogueLLMAgent:
                     and ("?" in decision.answer or self._mentions_unverified_contact(decision.answer, outcome))
                 ):
                     if safety_intake:
-                        return self._safety_intake_fallback(context)
+                        return None
                     return None
                 if (
                     not blocked_requested
                     and ("?" not in decision.answer or (safety_intake and self._is_vague_safety_answer(decision.answer)))
                 ):
                     if safety_intake:
-                        return self._safety_intake_fallback(context)
+                        return None
                     return None
             except Exception as exc:
                 logger.warning("Reformulation dialogue indisponible: %s", exc)
                 if safety_intake:
-                    return self._safety_intake_fallback(context)
+                    return None
                 return None
         # Le modèle propose; l'orchestrateur décide et exécute.
         decision.execute_now = False
@@ -1420,44 +1406,6 @@ class DialogueLLMAgent:
         return False
 
     @staticmethod
-    def _safety_plain_explanation(text: str, safety_user: dict[str, Any]) -> str | None:
-        """Explain the current field when the person signals confusion."""
-        normalized = " ".join(str(text or "").casefold().split())
-        if normalized.strip(" .!?;:") not in {"quoi", "comment", "comment ?"} and not any(
-            marker in normalized
-            for marker in (
-                "vous comprenez pas", "tu comprends pas", "je comprends pas",
-                "tu ne sais pas ce que je viens de te dire",
-                "vous ne savez pas ce que je viens de vous dire",
-                "tu ne sais pas ce que je viens de dire",
-                "vous ne savez pas ce que je viens de dire",
-            )
-        ):
-            return None
-        if any(
-            marker in normalized
-            for marker in (
-                "tu ne sais pas ce que je viens de te dire",
-                "vous ne savez pas ce que je viens de vous dire",
-                "tu ne sais pas ce que je viens de dire",
-                "vous ne savez pas ce que je viens de dire",
-            )
-        ):
-            return (
-                "Si, j’ai bien retenu ce que vous venez de dire. "
-                "Je vous demande seulement la prochaine information encore manquante, "
-                "sans vous faire répéter le récit."
-            )
-        missing = list(safety_user.get("missing_information") or [])
-        if "location" in missing or "city_or_location" in missing:
-            return "Je vous demande seulement un repère sur l'endroit où vous êtes ; si vous ne le savez pas, dites-le sans prendre de risque."
-        if "people_affected" in missing:
-            return "Je vous demande seulement si quelqu'un est avec vous ou exposé ; si vous ne le savez pas, dites-le."
-        if "requested_action" in missing:
-            return "Je vous demande seulement si vous voulez conserver les faits dans TESS ou demander une coordination ; aucune action ne sera lancée sans vérification."
-        return "Je vous demande uniquement l'information encore manquante ; si vous ne la connaissez pas, dites-le et ne prenez aucun risque."
-
-    @staticmethod
     def _safety_capability_limit_answer(answer: str, action_state: dict[str, Any]) -> bool:
         """Accept a direct capability limitation instead of reopening intake.
 
@@ -1521,70 +1469,6 @@ class DialogueLLMAgent:
         if self._safety_answer_requests_known_field(repaired.content.strip(), safety_user):
             return None
         return repaired.content.strip()
-
-    @staticmethod
-    def _safety_intake_fallback(context: dict[str, Any]) -> DialogueDecision:
-        """Keep a safety intake actionable when the provider is unavailable.
-
-        This is not an intent classifier and it never authorizes an external
-        action. It is a schema-driven continuity response for the already
-        validated ``safety_intake`` state, so a transient provider failure
-        cannot erase a person's report or replace it with a vague question.
-        """
-        outcome = context.get("outcome") or {}
-        case = outcome.get("case") if isinstance(outcome.get("case"), dict) else {}
-        collected = case.get("collected") if isinstance(case.get("collected"), dict) else {}
-        missing = set(
-            collected.get("missing_information")
-            if "missing_information" in collected
-            else outcome.get("missing_information") or []
-        )
-        # En mode dégradé, une seule question critique vaut mieux qu'un
-        # questionnaire générique. La liste vient de l'état du dossier ; elle
-        # n'est pas reconstruite à partir de mots-clés du message courant.
-        user_message = str(context.get("_user_message") or "").casefold()
-        subject = "Je comprends que vous signalez un incendie. " if "incendie" in user_message else ""
-        if "account_or_service" in missing:
-            answer = "Quel compte ou service est concerné ? Ne partagez ni mot de passe ni code de validation."
-        elif "when" in missing:
-            answer = "Quand avez-vous constaté le problème, même approximativement ?"
-        elif {"location", "country", "city_or_location"} & missing:
-            if "danger_immediate" in missing:
-                answer = "D'abord, où êtes-vous exactement ? Le danger est-il immédiat maintenant ?"
-            else:
-                answer = "D'abord, où êtes-vous exactement ?"
-        elif "danger_immediate" in missing:
-            answer = "Le danger est-il immédiat maintenant ?"
-        elif "people_affected" in missing:
-            answer = "Qui est avec vous ou directement exposé ?"
-        elif "requested_action" in missing:
-            answer = "Souhaitez-vous seulement documenter les faits ou demander une coordination ?"
-        else:
-            action_state = outcome.get("execution_state")
-            blocked_requested = (
-                isinstance(action_state, dict)
-                and action_state.get("requested") is True
-                and action_state.get("available") is False
-                and action_state.get("executed") is False
-            )
-            if blocked_requested:
-                return DialogueDecision(
-                    kind="REFUSAL",
-                    intent="capability_unavailable",
-                    needs_clarification=False,
-                    answer=(
-                        "J’ai bien reçu votre demande. Aucun service externe vérifié "
-                        "n’est actuellement disponible pour la traiter, et aucune "
-                        "alerte n’a été envoyée."
-                    ),
-                )
-            answer = "Je reste avec vous. Dites-moi seulement ce qui change ou ce dont vous avez besoin maintenant."
-        return DialogueDecision(
-            kind="INCOMPLETE_REPORT",
-            intent="safety_intake",
-            needs_clarification=True,
-            answer=subject + answer,
-        )
 
     @staticmethod
     def _remove_generic_safety_opening(answer: str) -> str:

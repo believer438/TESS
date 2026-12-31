@@ -44,11 +44,19 @@ suivantes. Ne jamais recopier tout leur contenu dans un prompt envoyé au modèl
 - Ne pas coder en dur le jugement métier qui relève du modèle. Garder déterministes les
   contrôles techniques de sécurité, schémas, permissions, limites, confirmations, audit
   et vérification des résultats.
-- Aucune réponse conversationnelle ne doit être rédigée comme une phrase ou un gabarit
-  fixe dans le code. Le modèle formule les réponses depuis le contexte, les faits runtime
-  vérifiés, les résultats d'outils et les sources autorisées. Le Core peut refuser,
-  demander une clarification ou limiter l'exécution par des états et contrats déterministes,
-  mais ne remplace pas la génération du modèle par une réponse textuelle préfabriquée.
+- Aucune réponse destinée à l'utilisateur ne doit être préécrite, codée en dur ou
+  sélectionnée depuis un gabarit conversationnel, y compris pour les salutations,
+  l'identité de T.E.S.S., ses capacités, les erreurs métier ou les indisponibilités.
+  Le modèle doit formuler chaque réponse à partir du contexte utile, des faits runtime
+  vérifiés, des résultats d'outils et des sources autorisées. Une réponse ne doit pas
+  être remplacée par une phrase fixe simplement parce que la question est fréquente
+  ou facile. Le Core détermine les permissions, les validations, les états et les
+  résultats d'exécution; il transmet ces faits au modèle pour formulation. Les refus,
+  clarifications et indisponibilités restent obligatoires quand l'état l'exige, mais
+  leur formulation conversationnelle vient du modèle. Les codes et structures d'erreur
+  destinés aux API restent déterministes; ils ne constituent pas des réponses de chat.
+  La variation de formulation ne doit jamais être artificielle : aucune randomisation
+  ne peut modifier les faits, permissions ou décisions vérifiés.
 - Si une clé, un service ou un identifiant externe manque, l'inscrire dans
   `docs/DEVELOPMENT_GAPS.md` et continuer les tâches locales indépendantes.
 - B-ID reste la source centrale d'identité selon les règles du dépôt parent. Aucun secret

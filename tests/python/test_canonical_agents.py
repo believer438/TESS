@@ -22,7 +22,6 @@ from core.intelligence.capabilities import (
     build_capability_catalog,
     compact_capability_catalog,
 )
-from core.intelligence.agents.dialogue import DialogueLLMAgent
 from core.intelligence.providers.heuristic import HeuristicLLMProvider
 from bootstrap import EXPECTED_AGENT_COUNT, bootstrap_platform
 
@@ -726,15 +725,6 @@ def test_local_tools_make_only_bound_agents_operational():
     )
     assert question_catalog["agents"][0]["name"] == "SupportAgent"
     assert question_catalog["registered_agents"][0]["name"] == "SupportAgent"
-    answer = DialogueLLMAgent._grounded_capability_answer(
-        text="SupportAgent sert à quoi ici ?",
-        outcome={"capability_question": True, "information_need": "capability"},
-        capabilities=question_catalog,
-    )
-    assert answer is not None
-    assert "Assistance générale" in answer
-    assert "agent enregistré" in answer.lower()
-
     inventory_catalog = compact_capability_catalog(
         catalog,
         query="Qu'est-ce que tu peux faire ?",
@@ -747,12 +737,4 @@ def test_local_tools_make_only_bound_agents_operational():
             "available_for_real_execution": True,
         }
     ]
-    inventory = DialogueLLMAgent._grounded_capability_answer(
-        text="Qu'est-ce que tu peux faire ?",
-        outcome={"capability_question": True, "information_need": "capability"},
-        capabilities=inventory_catalog,
-    )
-    assert inventory is not None
-    assert "SupportAgent" in inventory
-    assert "CityAgent" in inventory
-    assert "MarketAgent" not in inventory
+    assert [agent["name"] for agent in inventory_catalog["agents"]] == ["SupportAgent", "CityAgent"]

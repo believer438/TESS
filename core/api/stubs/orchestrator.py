@@ -34,7 +34,7 @@ class OrchestratorStub:
         return ChatMessageResponse(
             request_id=trace.request_id,
             session_id=user.session_id,
-            reply="TESS est temporairement indisponible : ce chemin legacy ne fournit pas de cerveau LLM connecté. Aucune action externe n’a été exécutée.",
+            reply="",
             mission_id=None,
             requires_confirmation=False,
             policy={"allowed": False, "reason": "LEGACY_ORCHESTRATOR_STUB"},

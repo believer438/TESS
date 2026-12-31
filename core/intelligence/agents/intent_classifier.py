@@ -68,8 +68,9 @@ intent_type, domain, action_requested, information_need, information_query,
 conversation_answer.
 Pour une conversation, action_requested doit être le booléen false (jamais une
 chaîne), intent_type=general_query, domain=general et conversation_answer doit
-être une réponse courte non nulle. Exemple pour « salut » : {"intent_type":"general_query","domain":"general","action_requested":false,"conversation_answer":"Bonjour ! Comment puis-je vous aider ?"}.
-  Pour une action : classe seulement la demande et mets conversation_answer à null.
+être une formulation naturelle et concise créée pour le message courant. Ne
+reproduis pas une phrase d'exemple ni un gabarit d'accueil. Pour une action :
+classe seulement la demande et mets conversation_answer à null.
   Mets case_lookup=true uniquement si la personne demande l'état, le code ou
   la localisation de son propre dossier déjà ouvert; sinon false.
 Les règles et la policy TESS valident toujours ta sortie."""

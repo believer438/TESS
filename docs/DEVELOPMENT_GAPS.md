@@ -83,12 +83,27 @@ indisponible selon le résultat réel.
 ## Modèle LLM
 
 - [ ] Choisir un seul fournisseur et un seul modèle pour le déploiement T.E.S.S.
-- [ ] Pour le parcours local observé le 2026-12-20, Ollama est installé et
-  répond sur `127.0.0.1:11434`, mais `ollama list` ne montre aucun modèle.
-  La machine dispose d'environ 7,9 Go de RAM au total et 0,9 Go libres au moment
-  de la vérification. Aucun téléchargement de modèle n'a été lancé. Installer
-  un modèle compatible après libération de mémoire, ou fournir un fournisseur
-  cloud et sa clé dans l'environnement privé.
+- [x] Vérification locale du 2026-12-31 : Ollama `0.40.26` répond sur
+  `127.0.0.1:11434`; `qwen3:0.6b` est installé (522 MB) et ses couches sont
+  stockées sous `D:\Ollama\models`. La machine a environ 2,7 Go libres sur C:
+  et 17,9 Go sur D:. L'API TESS a démarré avec ce provider et PostgreSQL.
+- [x] Le lot HTTP de 24 prompts réels a été exécuté le 2026-12-31 avec
+  `qwen3:0.6b` (8,6–62 s par requête). Revue manuelle : 3 conformes, 5 partiels,
+  16 échecs. Les cas en échec montrent notamment un routage de capacité imprécis,
+  des demandes répétées sans action utile, des pertes de contexte, une expansion
+  de sigle non vérifiée et des affirmations d'action ou de capacité non soutenues
+  par un résultat runtime. Les réponses exactes sont dans
+  `artifacts/llm-evaluation/latest.jsonl`; le registre et sa grille sont dans
+  `docs/testing/LLM_RUNTIME_EVALUATION.md`.
+- [ ] Évaluer Qwen 1.7B avant de choisir le modèle local. Le smoke de six cas
+  (quatre scénarios communs, incendie et solde bancaire) a répondu en 46–149 s :
+  1 conforme, 3 partiels, 2 échecs. Il a correctement refusé de donner le solde
+  sans outil, mais a produit une réponse d'inventaire trop longue avec une
+  identité non vérifiée; le premier salut à froid a renvoyé une réponse vide.
+  Le modèle est installé, mais le même lot de 24 n'a pas été complètement
+  exécuté avec lui. Aucun modèle 4B n'a été installé ou lancé. Le
+  banc distinct de 100 scénarios (20 pour chacun des cinq agents canoniques)
+  est préparé mais n'a pas encore été exécuté ni revu.
 - [ ] Fournir la clé correspondante dans `.env.ai` local ou dans les variables privées
   du service Render. Ne jamais mettre la clé dans Git, le frontend, les prompts ou le chat.
 - [ ] Vérifier que le modèle choisi gère les réponses JSON structurées utilisées par
@@ -128,20 +143,11 @@ Les retours d'outils sont aussi projetés par domaine et plafonnés à trois
 résultats par catégorie; un résultat métier ne déclenche plus l'envoi du
 catalogue complet des agents et outils.
 
-Le contrôle local du 2026-12-20 confirme que le provider sélectionné est
-OpenRouter sans identifiants configurés et qu'aucun modèle Ollama n'est installé.
-Après la suite Python complète (`535 passed`), le lecteur C: indiquait 0,24 Go
-libres; 114 bases SQLite temporaires `bmarket-tests-*.sqlite3` occupaient environ
-0,84 Go dans `%TEMP%`. Aucun processus Python/pytest n'était actif. La tentative
-de supprimer uniquement ces fichiers temporaires a été refusée par le contrôle
-automatique; ils sont donc encore présents et le manque d'espace peut limiter les
-prochains téléchargements.
-
-Le contrôle suivant, après les validations ciblées du 2026-12-20, trouve 124
-fichiers de ce motif (environ 0,92 Go) et environ 1,40 Go libres sur C:. La
-suite de tests semble donc en créer davantage. Aucun nettoyage n'a été fait;
-la suppression reste à traiter hors de cette session après résolution du blocage
-de politique de suppression.
+Le test réel du modèle local est distinct du test de fumée de production : aucun
+secret cloud ni canal externe de production n'a été utilisé. Les prompts, réponses
+exactes et écarts sont consignés dans
+`docs/testing/LLM_RUNTIME_EVALUATION.md` et
+`artifacts/llm-evaluation/latest.jsonl`.
 
 ## Identité et autorisations
 

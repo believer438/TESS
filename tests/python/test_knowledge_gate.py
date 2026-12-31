@@ -1,4 +1,4 @@
-from core.knowledge.gate import assess_grounding, requires_grounding, safe_unknown_answer
+from core.knowledge.gate import assess_grounding, requires_grounding
 
 
 def test_technical_question_requires_grounding():
@@ -38,10 +38,9 @@ def test_verified_runtime_evidence_is_accepted():
     assert not result.must_admit_unknown
 
 
-def test_missing_evidence_forces_honest_unknown_answer():
+def test_missing_evidence_marks_the_answer_as_unverified():
     result = assess_grounding("Quel port utilise TESS ?", [])
     assert result.must_admit_unknown
-    assert "ne peux pas confirmer" in safe_unknown_answer(result)
 
 
 def test_semantic_knowledge_plan_can_ground_a_novel_identity_question():

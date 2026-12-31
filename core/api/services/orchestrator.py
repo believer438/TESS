@@ -25,12 +25,7 @@ from core.api.services.mappers import (
     core_status_to_api,
     mission_to_schema,
 )
-from core.api.services.response_composer import (
-    LLM_UNAVAILABLE_MESSAGE,
-    compact_user_reply,
-    compose_offline_conversation_reply,
-    compose_reply,
-)
+from core.api.services.response_composer import compact_user_reply, compose_reply
 from core.cases import CaseRecord, CaseService, CaseStatus, render_case_document
 from core.context.engine import ContextEngine
 from core.intelligence.agents.dialogue import DialogueLLMAgent
@@ -49,7 +44,6 @@ from core.knowledge.gate import (
     assess_research_grounding,
     research_sources,
     requires_grounding,
-    safe_unknown_answer,
 )
 from core.orchestrator.orchestrator import ProcessMessageInput, TessOrchestrator
 from core.types.common import TraceContext as CoreTraceContext
@@ -971,16 +965,11 @@ class OrchestratorService:
         )
         data["execution_state"] = execution_state
         if not llm_cognition_enabled:
-            # Le mode local peut maintenir un dialogue court et amical, mais
-            # ne prend jamais de décision métier et ne confirme aucune action.
-            conversation_only = status == "CONVERSATIONAL" and not bool(
-                result.intent.entities.get("action_requested")
-            )
-            reply = (
-                compose_offline_conversation_reply(text)
-                if conversation_only
-                else LLM_UNAVAILABLE_MESSAGE
-            )
+            # Sans modèle de dialogue, ne pas substituer une phrase préfabriquée.
+            # L'API expose l'état technique; aucune réponse conversationnelle n'est
+            # renvoyée et aucune action ne doit être présentée comme accomplie.
+            reply = ""
+            data["response_state"] = "MODEL_UNAVAILABLE"
 
         last_llm_response = getattr(self._llm_provider, "last_response", None)
         intelligence = {
@@ -1567,10 +1556,11 @@ class OrchestratorService:
             if decision is not None and decision.answer.strip():
                 if knowledge_gate.must_admit_unknown and not data.get("knowledge_request_satisfied"):
                     decision = decision.model_copy(update={
-                        "answer": safe_unknown_answer(knowledge_gate),
+                        "answer": "",
                         "needs_clarification": True,
                         "missing": list(knowledge_gate.missing_topics),
                     })
+                    data["response_state"] = "KNOWLEDGE_UNVERIFIED"
                 data["dialogue_decision"] = decision.model_dump()
                 intelligence["dialogue_structured"] = True
                 # Le dossier unique conserve aussi la prochaine étape que le
@@ -1604,14 +1594,12 @@ class OrchestratorService:
                 # (quota, réseau, timeout). Ne pas présenter ce cas comme une
                 # réponse LLM réussie et ne jamais inventer un résultat.
                 intelligence["fallback"] = True
-                reply = (
-                    safe_unknown_answer(knowledge_gate)
+                reply = ""
+                data["response_state"] = (
+                    "KNOWLEDGE_UNVERIFIED"
                     if knowledge_gate.must_admit_unknown
-                    else (
-                        "TESS est temporairement indisponible : le LLM n’a pas pu formuler "
-                        "la réponse. Aucune action externe n’a été exécutée par cette réponse."
-                    )
-                    )
+                    else "MODEL_UNAVAILABLE"
+                )
         blocked_action = bool(
             execution_state.get("requested")
             and not execution_state.get("available")
@@ -1643,7 +1631,6 @@ class OrchestratorService:
             # exposer le dossier trouvé, jamais la projection temporaire que
             # le classifieur aurait pu produire pour le texte de la question.
             data["case"] = case_for_reply.model_dump(mode="json")
-            reply = self._case_lookup_reply(case_for_reply)
             waiting_for_user = False
             data.pop("waiting_for_user", None)
         elif saved_case is not None and saved_case.status in {
@@ -1655,15 +1642,8 @@ class OrchestratorService:
             # rester conversationnels : répéter le préambule administratif à
             # chaque réponse donne l'impression que TESS recrée le dossier.
             if pending_case is None:
-                if saved_case.domain in {"safety", "emergency"} and saved_case.danger_immediate is True:
-                    reply = self._initial_safety_guidance(reply)
-                if case_persistence_verified:
-                    reply = self._case_confirmation_reply(saved_case, reply)
-                else:
-                    reply = (
-                        f"{reply.strip()} Je n’ai pas pu conserver ce dossier durablement ; "
-                        "aucune transmission externe n’a été effectuée."
-                    ).strip()
+                if not case_persistence_verified:
+                    data["response_state"] = "CASE_NOT_DURABLE"
         data["intelligence"] = intelligence
         reply = compact_user_reply(
             reply,
@@ -1947,28 +1927,6 @@ class OrchestratorService:
         )
 
     @staticmethod
-    def _case_confirmation_reply(case: CaseRecord, answer: str) -> str:
-        """Keep case persistence out of the natural user-facing sentence.
-
-        The durable case and its identifier remain available in the structured
-        response data and dedicated case endpoints. Appending an administrative
-        confirmation to every safety answer interrupted the dialogue and made
-        TESS sound like a form instead of an attentive assistant.
-        """
-        del case  # The structured response already carries the persisted case.
-        return answer.strip()
-
-    @staticmethod
-    def _initial_safety_guidance(answer: str) -> str:
-        """Add one discreet, non-localized safety instruction on first intake."""
-        guidance = (
-            "Ne prenez aucun risque pour me répondre. Si vous pouvez agir discrètement "
-            "sans vous exposer, cherchez une aide locale de confiance ; sinon ne faites "
-            "rien qui révèle votre présence."
-        )
-        return f"{guidance} {answer.strip()}".strip()
-
-    @staticmethod
     def _is_case_lookup_fallback(text: str) -> bool:
         """Validate a read-only case reference when the model omits its marker."""
         normalized = re.sub(r"\s+", " ", text.casefold()).strip()
@@ -1983,29 +1941,6 @@ class OrchestratorService:
         from core.intelligence.agents.intent_classifier import IntentClassifierLLM
 
         return IntentClassifierLLM._is_hypothetical_safety_question(text)
-
-    @staticmethod
-    def _case_lookup_reply(case: CaseRecord) -> str:
-        status_labels = {
-            CaseStatus.DRAFT: "en brouillon",
-            CaseStatus.NEEDS_INFORMATION: "en attente d’informations",
-            CaseStatus.AWAITING_CONFIRMATION: "en attente de confirmation",
-            CaseStatus.AUTHORIZED: "autorisé",
-            CaseStatus.RUNNING: "en cours",
-            CaseStatus.SUCCEEDED: "traité",
-            CaseStatus.FAILED: "échoué",
-            CaseStatus.UNAVAILABLE: "indisponible",
-            CaseStatus.CANCELLED: "annulé",
-            CaseStatus.ASSIGNED: "affecté",
-            CaseStatus.ESCALATED: "escaladé",
-            CaseStatus.RESOLVED: "résolu",
-            CaseStatus.REOPENED: "rouvert",
-        }
-        label = status_labels.get(case.status, str(case.status))
-        return (
-            f"Votre dossier {case.case_id} est {label}. "
-            "Il est conservé dans TESS ; aucun envoi externe n’est confirmé."
-        )
 
     @staticmethod
     def _case_title(text: str) -> str:

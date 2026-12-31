@@ -245,13 +245,14 @@ async def _process_message(
                 mode=body.mode,
                 title=text,
             )
-            await conversations.append_turn(
-                user_id=resolved_user.user_id,
-                session_id=result.session_id,
-                role="assistant",
-                content=result.reply,
-                mode=body.mode,
-            )
+            if result.reply.strip():
+                await conversations.append_turn(
+                    user_id=resolved_user.user_id,
+                    session_id=result.session_id,
+                    role="assistant",
+                    content=result.reply,
+                    mode=body.mode,
+                )
         except Exception:
             # Conversation history must not make a valid assistant response fail.
             logger.exception("Conversation history append failed")

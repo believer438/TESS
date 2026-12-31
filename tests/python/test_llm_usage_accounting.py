@@ -101,5 +101,26 @@ async def test_gateway_reports_irreducible_context_without_calling_provider() ->
             LLMMessage(role=LLMRole.USER, content=json.dumps({"message": "bonjour"})),
         ], max_tokens=20)
         assert response.fallback
+        assert response.content == ""
         assert budget.model_calls == 0
         assert gateway.last_metrics.status == "budget_exceeded"
+
+
+@pytest.mark.asyncio
+async def test_gateway_outage_does_not_return_prebuilt_chat_text() -> None:
+    class Unavailable:
+        provider_name = "unavailable-test"
+
+        async def complete(self, messages, **kwargs):
+            raise TimeoutError("provider offline")
+
+        async def stream(self, messages, **kwargs):
+            raise TimeoutError("provider offline")
+            yield
+
+    response = await LLMGateway(Unavailable()).complete(
+        [LLMMessage(role=LLMRole.USER, content="Qui es-tu ?")],
+        max_tokens=32,
+    )
+    assert response.fallback
+    assert response.content == ""

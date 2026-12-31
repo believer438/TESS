@@ -1,14 +1,4 @@
-from core.api.services.response_composer import LLM_UNAVAILABLE_MESSAGE, compact_user_reply, compose_offline_conversation_reply, compose_reply
-
-
-def test_offline_greeting_is_short_and_friendly() -> None:
-    reply = compose_offline_conversation_reply("salut")
-    assert reply == "Bonjour ! Je suis TESS. Comment puis-je vous aider ?"
-
-
-def test_offline_unknown_conversation_stays_short() -> None:
-    reply = compose_offline_conversation_reply("a bon pourquoi")
-    assert reply == "Je vous écoute. Que souhaitez-vous faire ?"
+from core.api.services.response_composer import compact_user_reply, compose_reply
 
 
 def test_response_composer_is_natural_but_keeps_confirmation_boundary() -> None:
@@ -24,7 +14,7 @@ def test_response_composer_is_natural_but_keeps_confirmation_boundary() -> None:
         tasks_executed=0,
     )
 
-    assert reply == LLM_UNAVAILABLE_MESSAGE
+    assert reply == ""
     assert "emergency-agent" not in reply
 
 
@@ -41,7 +31,7 @@ def test_response_composer_reports_denial_without_technical_dump() -> None:
         tasks_executed=0,
     )
 
-    assert reply == LLM_UNAVAILABLE_MESSAGE
+    assert reply == ""
     assert "Permission insuffisante" not in reply
 
 
@@ -58,7 +48,7 @@ def test_response_composer_keeps_general_chat_outside_missions() -> None:
         tasks_executed=0,
     )
 
-    assert reply == LLM_UNAVAILABLE_MESSAGE
+    assert reply == ""
 
 
 def test_response_composer_reports_local_places() -> None:
@@ -75,7 +65,7 @@ def test_response_composer_reports_local_places() -> None:
         local_places=[{"name": "Katindo", "latitude": -1.672, "longitude": 29.228}],
     )
 
-    assert reply == LLM_UNAVAILABLE_MESSAGE
+    assert reply == ""
     assert "Katindo" not in reply
 
 
@@ -93,7 +83,7 @@ def test_response_composer_explains_failed_mission_cause() -> None:
         errors=["Agent indisponible: supervisor-agent"],
     )
 
-    assert reply == LLM_UNAVAILABLE_MESSAGE
+    assert reply == ""
     assert "supervisor-agent" not in reply
 
 
@@ -111,7 +101,7 @@ def test_response_composer_distinguishes_unavailable_connector() -> None:
         errors=["Agent non implémenté (stub)"],
     )
 
-    assert reply == LLM_UNAVAILABLE_MESSAGE
+    assert reply == ""
     assert "Aucun connecteur réel" not in reply
     assert "mobilisé" not in reply
 

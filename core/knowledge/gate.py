@@ -158,16 +158,6 @@ def assess_grounding(
     )
 
 
-def safe_unknown_answer(result: KnowledgeGateResult) -> str:
-    """Produce a deterministic non-hallucinatory answer for a knowledge gap."""
-    topics = ", ".join(result.missing_topics)
-    return (
-        f"Je ne peux pas confirmer {topics} avec les sources et outils disponibles. "
-        "Je préfère ne pas l'inventer. L'orchestrateur doit d'abord vérifier "
-        "cette information ou signaler qu'elle reste inconnue."
-    )
-
-
 def assess_research_grounding(relevant_memory: list[dict[str, Any]] | None) -> KnowledgeGateResult:
     """Identify cited, current sources returned by an explicit research request."""
     ids: list[str] = []
@@ -222,5 +212,4 @@ __all__ = [
     "assess_research_grounding",
     "research_sources",
     "requires_grounding",
-    "safe_unknown_answer",
 ]

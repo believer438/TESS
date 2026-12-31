@@ -231,11 +231,10 @@ class LLMGateway(LLMProvider):
                 )
                 self.last_error = f"{self._fallback.provider_name}: {fallback_error}"[:500]
 
-        # This is a technical response, deliberately not a generated answer.
-        # Callers can surface it as an outage without claiming cognition or
-        # execution took place.
+        # The response state carries the outage. Do not insert canned prose in
+        # an LLM response slot that downstream dialogue could expose as speech.
         self.last_response = LLMResponse(
-            content="TESS est temporairement indisponible : aucun fournisseur LLM n'a pu répondre.",
+            content="",
             model="unavailable",
             provider="unavailable",
             fallback=True,
@@ -255,7 +254,7 @@ class LLMGateway(LLMProvider):
     def _unavailable_response(self, *, started: float) -> LLMResponse:
         """Return a bounded outage response without making another request."""
         response = LLMResponse(
-            content="TESS est temporairement indisponible : aucun fournisseur LLM n'a pu répondre.",
+            content="",
             model="unavailable",
             provider="unavailable",
             fallback=True,
@@ -274,7 +273,7 @@ class LLMGateway(LLMProvider):
 
     def _budget_response(self, *, started: float, reason: str) -> LLMResponse:
         response = LLMResponse(
-            content="Le contexte nécessaire dépasse le budget configuré.",
+            content="",
             model="unavailable", provider="unavailable", fallback=True,
         )
         self.last_error = reason
