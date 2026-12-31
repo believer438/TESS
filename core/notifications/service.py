@@ -45,6 +45,11 @@ class NotificationService:
         EventType.TASK_FAILED: ("Tâche échouée", "Une tâche TESS a échoué.", "task"),
         EventType.CASE_CREATED: ("Dossier enregistré", "Votre dossier de signalement a été enregistré.", "case"),
         EventType.CASE_STATUS_CHANGED: ("Dossier mis à jour", "Le statut de votre dossier a changé.", "case"),
+        EventType.COMMUNICATION_STATUS_CHANGED: (
+            "Communication mise à jour",
+            "Le statut de la communication liée à votre dossier a changé.",
+            "communication",
+        ),
         EventType.COORDINATION_CONFIRMATION_REQUIRED: (
             "Confirmation requise",
             "Un plan de coordination attend votre confirmation avant tout envoi.",
@@ -91,6 +96,7 @@ class NotificationService:
         if event.event_type in {
             EventType.CASE_CREATED,
             EventType.CASE_STATUS_CHANGED,
+            EventType.COMMUNICATION_STATUS_CHANGED,
             EventType.COORDINATION_CONFIRMATION_REQUIRED,
             EventType.COORDINATION_STATUS_CHANGED,
         }:
@@ -105,6 +111,22 @@ class NotificationService:
             body = f"{body} Référence : {reference[:128]}"
             if event.event_type in {EventType.CASE_CREATED, EventType.CASE_STATUS_CHANGED} and status:
                 body = f"{body}. Statut enregistré : {status[:64]}"
+            elif event.event_type == EventType.COMMUNICATION_STATUS_CHANGED:
+                communication_status = str(
+                    event.payload.get("communication_status") or ""
+                ).strip().upper()
+                status_messages = {
+                    "SENT": "Le fournisseur confirme l'envoi.",
+                    "DELIVERED": "Le fournisseur confirme la livraison.",
+                    "ACKNOWLEDGED": "Le destinataire a accusé réception.",
+                    "RINGING": "L'appel est en cours de sonnerie.",
+                    "ANSWERED": "L'appel a été répondu.",
+                    "COMPLETED": "L'appel est terminé selon le fournisseur.",
+                    "FAILED": "Le fournisseur indique que la communication a échoué.",
+                    "REJECTED": "Le fournisseur a refusé la communication.",
+                }
+                if communication_status in status_messages:
+                    body = f"{body} {status_messages[communication_status]}"
             elif event.event_type == EventType.COORDINATION_STATUS_CHANGED:
                 status_messages = {
                     "WAITING_RESPONSE": (

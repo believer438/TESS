@@ -251,7 +251,8 @@ ou `REJECTED`. La signature utilise les en-têtes `X-TESS-Webhook-Id`,
 `X-TESS-Webhook-Timestamp` et `X-TESS-Webhook-Signature`, avec
 `TESS_SECURITY_WEBHOOK_SIGNING_SECRET`. Les callbacks sont anti-rejeu, liés à
 une communication déjà présente dans le dossier et ne peuvent pas faire
-reculer son statut.
+reculer son statut. Le déclarant reçoit une notification in-app pour les
+changements de statut signés, sans coordonnées ni référence fournisseur.
 
 ## Variables — sécurité (`.env.security`)
 

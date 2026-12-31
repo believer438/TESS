@@ -262,15 +262,18 @@ class CaseService:
             base.setdefault("events", []).append(event_record)
         case = await self.upsert(CaseRecord.model_validate(base))
         if event_record is not None:
-            event_type = (
-                EventType.CASE_CREATED
-                if previous_status is None
-                else (
-                    EventType.CASE_STATUS_CHANGED
-                    if previous_status != case.status
-                    else EventType.CASE_UPDATED
+            if event_record.get("type") == "COMMUNICATION_STATUS_UPDATED":
+                event_type = EventType.COMMUNICATION_STATUS_CHANGED
+            else:
+                event_type = (
+                    EventType.CASE_CREATED
+                    if previous_status is None
+                    else (
+                        EventType.CASE_STATUS_CHANGED
+                        if previous_status != case.status
+                        else EventType.CASE_UPDATED
+                    )
                 )
-            )
             await self._publish_case_event(
                 case, event_type, event_record, previous_status=previous_status
             )
@@ -638,18 +641,21 @@ class CaseService:
         """Publish safe lifecycle metadata after the case write succeeds."""
         if self.event_bus is None:
             return
+        payload = {
+            "user_id": case.user_id,
+            "session_id": case.session_id,
+            "case_id": case.case_id,
+            "status": case.status.value,
+            "previous_status": previous_status.value if previous_status else None,
+            "case_event_type": str(source_event.get("type") or "UPDATED"),
+        }
+        if source_event.get("type") == "COMMUNICATION_STATUS_UPDATED":
+            payload["communication_status"] = source_event.get("status")
         envelope = create_event_envelope(
             event_type,
             "tess-case-service",
             str(source_event.get("request_id") or source_event.get("correlation_id") or case.case_id),
-            {
-                "user_id": case.user_id,
-                "session_id": case.session_id,
-                "case_id": case.case_id,
-                "status": case.status.value,
-                "previous_status": previous_status.value if previous_status else None,
-                "case_event_type": str(source_event.get("type") or "UPDATED"),
-            },
+            payload,
         )
         source_event_id = source_event.get("event_id")
         if isinstance(source_event_id, str) and source_event_id:

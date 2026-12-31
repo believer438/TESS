@@ -243,11 +243,18 @@ async def test_signed_telecom_callback_updates_case_once(monkeypatch, tmp_path):
     from core.api.routes.webhooks import receive_telecom_status_webhook
     from core.cases import CaseService
     from core.config.settings import get_settings
+    from core.events.bus import AsyncEventBus
+    from core.notifications.service import NotificationService
 
     secret = "local-test-telecom-hook-secret"
     monkeypatch.setenv("TESS_SECURITY_WEBHOOK_SIGNING_SECRET", secret)
     get_settings.cache_clear()
-    cases = CaseService(path=tmp_path / "telecom-callback-case.json")
+    bus = AsyncEventBus()
+    cases = CaseService(path=tmp_path / "telecom-callback-case.json", event_bus=bus)
+    notifications = NotificationService(
+        event_bus=bus,
+        path=tmp_path / "telecom-callback-notifications.json",
+    )
     case = await cases.create_or_update(
         user_id="owner-1",
         session_id="session-1",
@@ -310,9 +317,17 @@ async def test_signed_telecom_callback_updates_case_once(monkeypatch, tmp_path):
         updated = await cases.get(case.case_id, "owner-1")
         assert updated is not None
         assert updated.communications[0]["status"] == "COMPLETED"
+        owner_notifications = await notifications.list_for_user("owner-1")
+        communication_notice = next(
+            item for item in owner_notifications
+            if item.kind == "communication"
+        )
+        assert "appel est terminé" in communication_notice.body
+        assert "call-callback-1" not in communication_notice.body
         duplicate = await send()
         assert duplicate["duplicate"] is True
         assert len((await cases.get(case.case_id, "owner-1")).events) == len(updated.events)
     finally:
+        notifications.close()
         get_settings.cache_clear()
 
