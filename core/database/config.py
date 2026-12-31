@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from dotenv import dotenv_values
 
@@ -43,6 +43,22 @@ def _database_url_part(part: str, fallback: str) -> str:
     return str(value) if value not in (None, "") else fallback
 
 
+def _set_url_query_parameter(url: str, key: str, value: str, *, replace: str | None = None) -> str:
+    """Set a query parameter without rebuilding URL credentials."""
+    parts = urlsplit(url)
+    query = [(name, item) for name, item in parse_qsl(parts.query, keep_blank_values=True) if name != key]
+    if replace is not None:
+        query = [(name, item) for name, item in query if name != replace]
+    query.append((key, value))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+
+def _remove_url_query_parameters(url: str, *keys: str) -> str:
+    parts = urlsplit(url)
+    query = [(name, item) for name, item in parse_qsl(parts.query, keep_blank_values=True) if name not in keys]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+
 @dataclass(frozen=True, slots=True)
 class DatabaseSettings:
     """Paramètres de connexion PostgreSQL async."""
@@ -60,6 +76,9 @@ class DatabaseSettings:
         default_factory=lambda: int(_env("TESS_DB_MAX_OVERFLOW", "10") or "10")
     )
     database_url: str | None = field(default_factory=lambda: _env("DATABASE_URL"))
+    ssl_require: bool = field(
+        default_factory=lambda: (_env("TESS_DB_SSL_REQUIRE", "false") or "false").lower() == "true"
+    )
 
     @property
     def async_url(self) -> str:
@@ -67,10 +86,21 @@ class DatabaseSettings:
             url = self.database_url
             if url.startswith("postgres://"):
                 url = "postgresql://" + url[len("postgres://") :]
-            if url.startswith("postgresql://"):
-                return url.replace("postgresql://", "postgresql+asyncpg://", 1)
             if url.startswith("postgresql+asyncpg://"):
-                return url
+                async_url = url
+            elif url.startswith("postgresql://"):
+                async_url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+            else:
+                async_url = ""
+            if async_url:
+                query = dict(parse_qsl(urlsplit(async_url).query, keep_blank_values=True))
+                if self.ssl_require:
+                    # SSL is supplied once through asyncpg connect_args; a
+                    # duplicate URL + keyword parameter raises a client error.
+                    return _remove_url_query_parameters(async_url, "ssl", "sslmode")
+                if "sslmode" in query and "ssl" not in query:
+                    return _set_url_query_parameter(async_url, "ssl", query["sslmode"], replace="sslmode")
+                return async_url
         return (
             f"postgresql+asyncpg://{self.user}:{self.password}"
             f"@{self.host}:{self.port}/{self.name}"
@@ -84,10 +114,14 @@ class DatabaseSettings:
             if url.startswith("postgres://"):
                 url = "postgresql://" + url[len("postgres://") :]
             if url.startswith("postgresql+asyncpg://"):
-                return url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
-            if url.startswith("postgresql://"):
-                return url.replace("postgresql://", "postgresql+psycopg://", 1)
-            if url.startswith("postgresql+psycopg://"):
+                url = url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
+            elif url.startswith("postgresql://"):
+                url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+            elif not url.startswith("postgresql+psycopg://"):
+                url = ""
+            if url:
+                if self.ssl_require:
+                    url = _set_url_query_parameter(url, "sslmode", "require")
                 return url
         return (
             f"postgresql+psycopg://{self.user}:{self.password}"

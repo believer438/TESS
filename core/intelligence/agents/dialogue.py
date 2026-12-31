@@ -472,7 +472,7 @@ class DialogueLLMAgent:
             and not (outcome.get("knowledge_gate") or {}).get("requires_grounding")
         )
         capability_dialogue = bool(
-            not local_dialogue
+            not safety_intake
             and isinstance(outcome, dict)
             and outcome.get("capability_question")
         )
@@ -500,22 +500,6 @@ class DialogueLLMAgent:
                 "relevant_memory": capability_evidence,
                 "knowledge_gate": outcome.get("knowledge_gate") or {},
             }
-            # Le catalogue runtime vérifié est la source de vérité pour un
-            # inventaire. Un modèle peut produire une formule polie mais
-            # générique malgré le catalogue fourni ; elle ne doit pas masquer
-            # les capacités réellement disponibles.
-            grounded = self._grounded_capability_answer(
-                text=text,
-                outcome=outcome,
-                capabilities=capabilities or {},
-            )
-            if grounded:
-                return DialogueDecision(
-                    kind="ANSWER",
-                    intent="capability_question",
-                    needs_clarification=False,
-                    answer=grounded,
-                )
             try:
                 response = await self._llm.complete(
                     [
@@ -538,22 +522,9 @@ class DialogueLLMAgent:
                     )
             except Exception as exc:
                 logger.warning("Inventaire des capacités indisponible: %s", exc)
-            grounded = self._grounded_capability_answer(
-                text=text,
-                outcome=outcome,
-                capabilities=capabilities or {},
-            )
-            if grounded:
-                return DialogueDecision(
-                    kind="ANSWER",
-                    intent="capability_question",
-                    needs_clarification=False,
-                    answer=grounded,
-                )
             return None
         knowledge_dialogue = bool(
-            not local_dialogue
-            and isinstance(outcome, dict)
+            isinstance(outcome, dict)
             and outcome.get("information_need") == "knowledge"
         )
         if knowledge_dialogue:
@@ -568,7 +539,7 @@ class DialogueLLMAgent:
                 if content and status in {"verified", "authoritative", "approved"}:
                     knowledge_id = str(metadata.get("knowledge_id") or "")
                     if information_scope == "identity" and not knowledge_id.startswith(
-                        ("tess.identity.", "tess.mission.")
+                        ("tess.identity.", "tess.mission.", "tess.runtime.identity")
                     ):
                         continue
                     if information_scope == "mission" and not knowledge_id.startswith("tess.mission."):
@@ -661,20 +632,6 @@ class DialogueLLMAgent:
                     )
             except Exception as exc:
                 logger.warning("Formulation des connaissances indisponible: %s", exc)
-            grounded = self._grounded_capability_answer(
-                text=text,
-                outcome=outcome,
-                # Architecture and identity answers must not be expanded with
-                # the runtime catalogue when the formulation provider is down.
-                capabilities={},
-            )
-            if grounded:
-                return DialogueDecision(
-                    kind="ANSWER",
-                    intent="knowledge_answer",
-                    needs_clarification=False,
-                    answer=grounded,
-                )
             return None
         if direct_cloud_dialogue:
             recent = []
@@ -1231,210 +1188,6 @@ class DialogueLLMAgent:
         return compact
 
     @staticmethod
-    def _grounded_capability_answer(
-        *,
-        text: str,
-        outcome: dict[str, Any],
-        capabilities: dict[str, Any],
-    ) -> str | None:
-        """Répondre aux questions d'identité/capacité depuis les preuves.
-
-        Ce n'est pas une seconde identité codée en dur : les faits viennent de
-        ``relevant_memory`` et les capacités actuelles du catalogue runtime.
-        Le formatage local sert uniquement de filet de sécurité quand un
-        provider produit la formule générique observée en production.
-        """
-        information_need = str(outcome.get("information_need") or "none").casefold()
-        if not outcome.get("capability_question") and information_need not in {"knowledge", "capability"}:
-            return None
-        identity_scope = str(outcome.get("information_scope") or "").casefold() == "identity"
-        normalized_text = " ".join(str(text).casefold().split())
-        inventory_question = DialogueLLMAgent._is_capability_inventory_question(normalized_text)
-        capability_query = information_need == "capability" or outcome.get("capability_question")
-        if capability_query and not identity_scope:
-            registered_agent = DialogueLLMAgent._requested_registered_agent(
-                normalized_text,
-                capabilities,
-            )
-            if registered_agent is not None:
-                name = str(registered_agent.get("name") or "Cet agent")
-                description = str(registered_agent.get("description") or "").strip().rstrip(".")
-                if registered_agent.get("implementation_status") == "STUB":
-                    return (
-                        f"{name} est défini pour : {description or 'une fonction déclarée'}. "
-                        "Ici, il reste un composant provisoire : "
-                        "il peut accuser réception, mais ses outils ne réalisent pas l’action."
-                    )
-                if registered_agent.get("available_for_real_execution") is not True:
-                    return (
-                        f"{name} est défini pour : {description or 'une fonction déclarée'}, "
-                        "mais son fonctionnement opérationnel n’est pas vérifié dans ce runtime."
-                    )
-                return (
-                    f"{name} est l’agent enregistré pour : "
-                    f"{description or 'la capacité demandée'}."
-                )
-
-            safety_question = any(
-                marker in normalized_text
-                for marker in ("danger", "urgence", "secours", "pompiers", "police")
-            )
-            if safety_question and not inventory_question and not DialogueLLMAgent._has_verified_emergency_channel(
-                capabilities
-            ):
-                return (
-                    "Je ne peux pas intervenir physiquement ni appeler les secours : aucun canal "
-                    "d’urgence externe n’est vérifié ici. Si tu es en danger immédiat, contacte "
-                    "directement les services d’urgence locaux; je peux t’aider à documenter la situation."
-                )
-        if capability_query and not identity_scope and not inventory_question:
-            return None
-
-        evidence = outcome.get("relevant_memory")
-        evidence = evidence if isinstance(evidence, list) else []
-        verified = []
-        for item in evidence:
-            if not isinstance(item, dict):
-                continue
-            metadata = item.get("metadata")
-            metadata = metadata if isinstance(metadata, dict) else {}
-            status = str(metadata.get("verification_status") or "").casefold()
-            content = str(item.get("content") or "").strip()
-            if content and status in {"verified", "authoritative", "approved"}:
-                verified.append((str(metadata.get("knowledge_id") or ""), content))
-
-        available: list[str] = []
-        technical_question = DialogueLLMAgent._is_technical_capability_question(normalized_text)
-        public_sections = (
-            ("platform_capabilities", "agents", "tools", "services")
-            if technical_question or inventory_question
-            else ("platform_capabilities",)
-        )
-        for section in public_sections:
-            entries = capabilities.get(section)
-            if not isinstance(entries, list):
-                continue
-            for entry in entries:
-                if not isinstance(entry, dict):
-                    continue
-                if entry.get("available_for_real_execution") is not True:
-                    continue
-                label = str(entry.get("name") or entry.get("description") or "").strip()
-                if label and label not in available:
-                    available.append(label)
-
-        if not identity_scope and capability_query and (available or verified):
-            if available:
-                available_entries = [
-                    entry
-                    for section in public_sections
-                    for entry in (
-                        capabilities.get(section)
-                        if isinstance(capabilities.get(section), list)
-                        else []
-                    )
-                    if isinstance(entry, dict)
-                    and entry.get("available_for_real_execution") is True
-                ]
-                external_available = any(
-                    isinstance(capabilities.get(section), list)
-                    and any(
-                        isinstance(entry, dict)
-                        and entry.get("available_for_real_execution") is True
-                        for entry in capabilities[section]
-                    )
-                    for section in ("tools", "services")
-                )
-                if inventory_question:
-                    response_parts = []
-                    platform_entries = capabilities.get("platform_capabilities", [])
-                    if isinstance(platform_entries, list):
-                        for entry in platform_entries:
-                            if not isinstance(entry, dict) or entry.get("available_for_real_execution") is not True:
-                                continue
-                            capability_id = str(entry.get("id") or "")
-                            if capability_id == "conversation":
-                                response_parts.append("répondre à tes questions et dialoguer naturellement")
-                            elif capability_id == "knowledge_retrieval":
-                                response_parts.append("rechercher des connaissances vérifiées quand le contexte le demande")
-                            elif capability_id == "case_tracking":
-                                response_parts.append(
-                                    "créer ou retrouver un dossier de suivi qui conserve les faits, "
-                                    "les informations manquantes, le statut et l'historique"
-                                )
-                    specialized = [
-                        str(entry.get("name") or "").strip()
-                        for entry in available_entries
-                        if entry.get("name")
-                        and entry.get("id") not in {
-                            "conversation", "knowledge_retrieval", "case_tracking",
-                        }
-                    ]
-                    if specialized:
-                        response_parts.extend(specialized[:3])
-                    if not response_parts:
-                        response_parts = available[:4]
-                    answer = "Je peux " + ", ".join(response_parts) + "."
-                    if not external_available:
-                        answer += (
-                            " Je ne peux pas annoncer d'appel, d'alerte ou de transmission "
-                            "à un service externe : aucun canal correspondant n'est vérifié ici."
-                        )
-                    return answer
-                return "Je suis TESS. Je peux actuellement : " + "; ".join(available[:5]) + "."
-            return "Je suis TESS. Je ne peux confirmer aucune capacité opérationnelle supplémentaire dans le runtime actuel."
-
-        if verified:
-            # The retrieval gate already filtered these passages for semantic
-            # relevance and provenance. Do not reintroduce a second keyword
-            # router here: a new identity, architecture or policy wording can
-            # use the same grounded formatter.
-            structured_identity = [
-                content for knowledge_id, content in verified
-                if knowledge_id.startswith(("tess.identity.", "tess.mission."))
-            ]
-            if identity_scope:
-                identity_facts = [
-                    content for knowledge_id, content in verified
-                    if knowledge_id.startswith("tess.identity.")
-                ]
-                mission_facts = [
-                    content for knowledge_id, content in verified
-                    if knowledge_id.startswith("tess.mission.")
-                ]
-                # Une question identité + mission doit toujours recevoir les
-                # deux sous-réponses, même si le retrieval classe d'abord
-                # plusieurs faits d'identité.
-                selected = (identity_facts[:2] + mission_facts[:2]) or structured_identity[:4]
-                return " ".join(selected)
-            if str(outcome.get("information_scope") or "").casefold() == "mission":
-                mission_facts = [
-                    content for knowledge_id, content in verified
-                    if knowledge_id.startswith("tess.mission.")
-                ]
-                return " ".join(mission_facts[:3] or [content for _, content in verified][:3])
-            grounded = " ".join((structured_identity or [content for _, content in verified])[:3])
-            if available and inventory_question:
-                answer = f"{grounded} Capacités actuellement disponibles : {', '.join(available[:4])}."
-                semantic_query = str(outcome.get("information_query") or text).casefold()
-                safety_context = bool(outcome.get("semantic_safety_risk")) or any(
-                    marker in semantic_query
-                    for marker in ("danger", "urgence", "police", "secours", "appel")
-                )
-                if safety_context:
-                    external = any(
-                        any(marker in item.casefold() for marker in ("alerte", "appel", "urgence", "police", "secours"))
-                        for item in available
-                    )
-                    if not external:
-                        answer += " Aucun canal d'appel ou d'urgence externe n'est vérifié dans le runtime actuel : je ne peux donc pas contacter les secours à votre place."
-                return answer
-            return grounded
-
-        if available and inventory_question:
-            return "TESS peut actuellement : " + "; ".join(available[:4]) + "."
-        return None
-
     @staticmethod
     def _public_capability_evidence(
         text: str,

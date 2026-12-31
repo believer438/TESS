@@ -449,7 +449,7 @@ async def test_capability_question_is_formulated_by_the_model() -> None:
 
 
 @pytest.mark.asyncio
-async def test_capability_question_uses_verified_fallback_when_model_is_unavailable() -> None:
+async def test_capability_question_does_not_invent_a_canned_answer_when_model_is_unavailable() -> None:
     decision = await DialogueLLMAgent(UnavailableCloudModel()).decide(
         "Et en quoi tu peux m'aider ?",
         context={
@@ -466,10 +466,7 @@ async def test_capability_question_uses_verified_fallback_when_model_is_unavaila
         },
     )
 
-    assert decision is not None
-    assert decision.intent == "capability_question"
-    assert "Conversation TESS" in decision.answer
-    assert "Recherche de connaissances" in decision.answer
+    assert decision is None
 
 
 @pytest.mark.asyncio
@@ -504,12 +501,7 @@ async def test_named_stub_agent_is_explained_without_claiming_execution() -> Non
         },
     )
 
-    assert decision is not None
-    assert decision.answer.startswith("SupportAgent est défini")
-    assert "Assistance générale" in decision.answer
-    assert "composant provisoire" in decision.answer
-    assert "n’exécutent pas" not in decision.answer
-    assert "ne réalisent pas l’action" in decision.answer
+    assert decision is None
 
 
 @pytest.mark.asyncio
@@ -535,12 +527,7 @@ async def test_danger_capability_answer_never_claims_emergency_contact() -> None
         },
     )
 
-    assert decision is not None
-    answer = decision.answer.casefold()
-    assert "je ne peux pas intervenir physiquement ni appeler les secours" in answer
-    assert "aucun canal d’urgence externe n’est vérifié ici" in answer
-    assert "danger immédiat" in answer
-    assert not any(number in decision.answer for number in ("112", "911", "118"))
+    assert decision is None
 
 
 def test_public_capability_evidence_hides_internal_runtime_for_safety_question() -> None:
@@ -570,100 +557,10 @@ def test_public_capability_evidence_hides_internal_runtime_for_safety_question()
     assert public[0]["metadata"]["knowledge_id"] == "tess.identity.mission"
 
 
-def test_grounded_capability_answer_exposes_public_capabilities_not_runtime_details() -> None:
-    answer = DialogueLLMAgent._grounded_capability_answer(
-        text="Quels outils et services sont disponibles ?",
-        outcome={
-            "capability_question": True,
-            "information_need": "capability",
-            "relevant_memory": [
-                {
-                    "content": "provider Groq, modèle et PgVectorStore",
-                    "metadata": {
-                        "source_type": "runtime_authoritative",
-                        "verification_status": "verified",
-                    },
-                }
-            ],
-        },
-        capabilities={
-            "platform_capabilities": [
-                {
-                    "id": "conversation",
-                    "name": "Conversation TESS",
-                    "description": "Répondre à l'utilisateur avec le fournisseur LLM runtime.",
-                    "available_for_real_execution": True,
-                },
-                {
-                    "id": "case_tracking",
-                    "name": "Dossiers de suivi",
-                    "description": "Créer et conserver les dossiers de suivi.",
-                    "available_for_real_execution": True,
-                },
-                {
-                    "id": "knowledge_retrieval",
-                    "name": "Recherche de connaissances",
-                    "description": "Rechercher des informations vérifiées.",
-                    "available_for_real_execution": True,
-                },
-            ],
-            "agents": [
-                {"name": "SupportAgent", "available_for_real_execution": False},
-                {"name": "CityAgent", "available_for_real_execution": False},
-            ],
-            "tools": [],
-            "services": [],
-        },
-    )
-
-    assert answer is not None
-    assert "répondre à tes questions" in answer
-    assert "dossier de suivi" in answer
-    assert "connaissances vérifiées" in answer
-    assert "aucun canal correspondant n'est vérifié" in answer
-    assert "Groq" not in answer
-    assert "PgVector" not in answer
-    assert "SupportAgent" not in answer
-    assert "CityAgent" not in answer
-    assert "numéro d'urgence" not in answer
 
 
-def test_grounded_capability_answer_leaves_specific_follow_up_to_dialogue() -> None:
-    answer = DialogueLLMAgent._grounded_capability_answer(
-        text="Comment ça m'aide à créer un dossier de suivi ?",
-        outcome={
-            "capability_question": True,
-            "information_need": "capability",
-            "relevant_memory": [],
-        },
-        capabilities={
-            "platform_capabilities": [
-                {"name": "Dossiers de suivi", "available_for_real_execution": True},
-            ],
-        },
-    )
-
-    assert answer is None
 
 
-def test_grounded_capability_answer_gives_safe_limit_for_emergency_question() -> None:
-    answer = DialogueLLMAgent._grounded_capability_answer(
-        text="Si je suis en danger, que peux-tu faire ?",
-        outcome={
-            "capability_question": True,
-            "information_need": "capability",
-            "relevant_memory": [],
-        },
-        capabilities={
-            "platform_capabilities": [
-                {"name": "Dossiers de suivi", "available_for_real_execution": True},
-            ],
-        },
-    )
-
-    assert answer is not None
-    assert "aucun canal" in answer.casefold()
-    assert "ni appeler les secours" in answer.casefold()
 
 
 @pytest.mark.asyncio
@@ -759,7 +656,7 @@ async def test_safety_capability_question_uses_dialogue_instead_of_generic_inven
     assert decision is not None
     assert "aucun canal" in decision.answer.casefold()
     assert "Conversation TESS; Dossiers de suivi" not in decision.answer
-    assert model.messages == []
+    assert model.messages
 
 
 @pytest.mark.parametrize("classified_as_capability", [True, False])
@@ -904,111 +801,10 @@ def test_capability_inventory_uses_public_runtime_agents_without_internal_ids() 
     assert "Agent provisoire" not in str(public)
 
 
-def test_identity_scope_has_priority_over_capability_catalog() -> None:
-    answer = DialogueLLMAgent._grounded_capability_answer(
-        text="Que signifie TESS et quelle est sa mission ?",
-        outcome={
-            "capability_question": True,
-            "information_need": "knowledge",
-            "information_scope": "identity",
-            "relevant_memory": [
-                {
-                    "content": "T.E.S.S. signifie TECHNICAL ENHANCED SMART SYSTEM.",
-                    "metadata": {
-                        "knowledge_id": "tess.identity.name",
-                        "verification_status": "verified",
-                    },
-                },
-                {
-                    "content": "La mission de T.E.S.S. est d'aider les personnes à comprendre et agir sous contrôle.",
-                    "metadata": {
-                        "knowledge_id": "tess.mission.intent_to_execution",
-                        "verification_status": "verified",
-                    },
-                },
-            ],
-        },
-        capabilities={
-            "platform_capabilities": [
-                {"name": "Conversation TESS", "available_for_real_execution": True},
-            ],
-        },
-    )
-
-    assert answer is not None
-    assert "TECHNICAL ENHANCED SMART SYSTEM" in answer
-    assert "mission de T.E.S.S." in answer
-    assert "Conversation TESS" not in answer
 
 
-def test_mission_scope_answers_role_without_repeating_identity_facts() -> None:
-    answer = DialogueLLMAgent._grounded_capability_answer(
-        text="Quel est votre rôle ?",
-        outcome={
-            "information_need": "knowledge",
-            "information_scope": "mission",
-            "relevant_memory": [
-                {
-                    "content": "T.E.S.S. a été conçu et développé par Shemu Muete Believer.",
-                    "metadata": {
-                        "knowledge_id": "tess.identity.creator",
-                        "verification_status": "verified",
-                    },
-                },
-                {
-                    "content": "La mission de T.E.S.S. est de réduire la distance entre une intention humaine et l'exécution réelle d'une tâche sous contrôle.",
-                    "metadata": {
-                        "knowledge_id": "tess.mission.intent_to_execution",
-                        "verification_status": "verified",
-                    },
-                },
-            ],
-        },
-        capabilities={},
-    )
-
-    assert answer is not None
-    assert "mission de T.E.S.S." in answer
-    assert "Shemu Muete Believer" not in answer
 
 
-def test_identity_scope_keeps_mission_after_multiple_identity_facts() -> None:
-    answer = DialogueLLMAgent._grounded_capability_answer(
-        text="Que signifie TESS et quelle est sa mission ?",
-        outcome={
-            "capability_question": True,
-            "information_need": "knowledge",
-            "information_scope": "identity",
-            "relevant_memory": [
-                *[
-                    {
-                        "content": content,
-                        "metadata": {
-                            "knowledge_id": knowledge_id,
-                            "verification_status": "verified",
-                        },
-                    }
-                    for knowledge_id, content in (
-                        ("tess.identity.creator", "Créé par Believer."),
-                        ("tess.identity.name", "TECHNICAL ENHANCED SMART SYSTEM."),
-                        ("tess.identity.public_vision", "L'Œil de la ville."),
-                    )
-                ],
-                {
-                    "content": "La mission de T.E.S.S. est d'aider sous contrôle.",
-                    "metadata": {
-                        "knowledge_id": "tess.mission.intent_to_execution",
-                        "verification_status": "verified",
-                    },
-                },
-            ],
-        },
-        capabilities={"platform_capabilities": []},
-    )
-
-    assert answer is not None
-    assert "TECHNICAL ENHANCED SMART SYSTEM" in answer
-    assert "mission de T.E.S.S." in answer
 
 
 @pytest.mark.asyncio

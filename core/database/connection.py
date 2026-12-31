@@ -54,6 +54,8 @@ class DatabaseManager:
         # DuplicatePreparedStatementError under concurrent requests.
         connect_args = dict(engine_kwargs.pop("connect_args", {}) or {})
         connect_args.setdefault("statement_cache_size", 0)
+        if self._settings.ssl_require:
+            connect_args.setdefault("ssl", "require")
         # The API is exercised by ASGI/TestClient lifecycles that can create
         # more than one asyncio loop.  A normal asyncpg pool binds checked-out
         # connections to the loop that created them and then fails with

@@ -189,7 +189,7 @@ class TessPlatformBootstrap:
         )
 
 
-async def connect_database(*, timeout: float = 10.0) -> bool:
+async def connect_database(*, timeout: float = 30.0) -> bool:
     """Connecte PostgreSQL et vérifie la disponibilité."""
     try:
         if not db_manager.is_connected:

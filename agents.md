@@ -44,6 +44,11 @@ suivantes. Ne jamais recopier tout leur contenu dans un prompt envoyé au modèl
 - Ne pas coder en dur le jugement métier qui relève du modèle. Garder déterministes les
   contrôles techniques de sécurité, schémas, permissions, limites, confirmations, audit
   et vérification des résultats.
+- Aucune réponse conversationnelle ne doit être rédigée comme une phrase ou un gabarit
+  fixe dans le code. Le modèle formule les réponses depuis le contexte, les faits runtime
+  vérifiés, les résultats d'outils et les sources autorisées. Le Core peut refuser,
+  demander une clarification ou limiter l'exécution par des états et contrats déterministes,
+  mais ne remplace pas la génération du modèle par une réponse textuelle préfabriquée.
 - Si une clé, un service ou un identifiant externe manque, l'inscrire dans
   `docs/DEVELOPMENT_GAPS.md` et continuer les tâches locales indépendantes.
 - B-ID reste la source centrale d'identité selon les règles du dépôt parent. Aucun secret

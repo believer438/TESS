@@ -7,17 +7,17 @@ Guide de configuration modulaire pour la plateforme TESS. **Aucun secret réel n
 ```bash
 cd T.E.S.S
 
-# Copier les modules de configuration
-cp .env.example .env
-cp .env.identity.example .env.identity
+# Exemple : configurer uniquement la base pour commencer
 cp .env.database.example .env.database
-cp .env.ai.example .env.ai
-cp .env.connectors.example .env.connectors
-cp .env.security.example .env.security
-cp .env.mobile.example apps/tess-mobile/.env
-
-# Remplacer tous les CHANGE_ME / placeholders
+# Ouvrir .env.database et remplacer DATABASE_URL par l'URL copiée depuis Supabase
 ```
+
+Les fichiers `.env.*.example` sont des modèles indépendants, pas une liste de
+fichiers à créer systématiquement. Pour connecter PostgreSQL, le seul fichier
+local nécessaire est `.env.database`. Il est ignoré par Git. Les autres modules
+peuvent être ajoutés quand leurs fonctions sont configurées. Les clés Supabase
+`SUPABASE_URL`, `SUPABASE_ANON_KEY` et `SUPABASE_SERVICE_ROLE_KEY` ne servent
+pas à la connexion SQLAlchemy de TESS; `DATABASE_URL` suffit.
 
 Chargement Python centralisé :
 
@@ -140,6 +140,8 @@ access token.
 
 | Variable | Défaut | Description |
 |----------|--------|-------------|
+| `DATABASE_URL` | *(vide)* | URL PostgreSQL Supabase, source de connexion recommandée; copier l'URL exacte du panneau Connect |
+| `TESS_DB_SSL_REQUIRE` | `false` | Mettre `true` pour exiger TLS sur la connexion PostgreSQL |
 | `TESS_DB_HOST` | `localhost` | Hôte PostgreSQL |
 | `TESS_DB_PORT` | `5432` | Port PostgreSQL |
 | `TESS_DB_NAME` | `tess_development` | Nom de la base |
@@ -154,6 +156,14 @@ access token.
 | `TESS_REDIS_PASSWORD` | *(vide)* | Mot de passe Redis |
 | `TESS_REDIS_SSL` | `false` | Connexion TLS Redis |
 | `TESS_REDIS_PREFIX` | `tess:` | Préfixe des clés Redis |
+
+Quand `DATABASE_URL` est renseignée, les champs `TESS_DB_HOST`, `TESS_DB_PORT`,
+`TESS_DB_NAME`, `TESS_DB_USER` et `TESS_DB_PASSWORD` ne servent pas à établir
+la connexion. Pour Supabase, garder `TESS_DB_SSL_REQUIRE=true`. TESS convertit
+l'URL PostgreSQL en pilote `asyncpg` pour l'application et en pilote `psycopg`
+pour Alembic. Les variables `SUPABASE_*` ne sont pas requises pour cet accès
+direct. Si un mot de passe contient `@`, `:`, `/`, `#`, `?` ou un autre
+caractère réservé, utiliser sa forme encodée dans l'URL.
 
 ## Variables — IA (`.env.ai`)
 

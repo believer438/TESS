@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 from datetime import UTC, datetime
 import logging
 import re
@@ -1097,6 +1098,33 @@ class OrchestratorService:
                 ],
                 verified_knowledge=relevant_memory,
             )
+            # The model may answer simple identity questions from these
+            # verified runtime facts even when the vector search has no hit.
+            # Store facts as evidence; the model still writes every sentence.
+            if result.intent.entities.get("information_scope") == "identity":
+                identity = self_knowledge.get("IDENTITY")
+                if isinstance(identity, dict) and identity:
+                    relevant_memory = [
+                        *relevant_memory,
+                        {
+                            "id": "runtime:tess.runtime.identity",
+                            "content": json.dumps(identity, ensure_ascii=False),
+                            "metadata": {
+                                "knowledge_id": "tess.runtime.identity",
+                                "knowledge_status": "active",
+                                "source_type": "runtime_authoritative",
+                                "verification_status": "verified",
+                                "category": "identity",
+                            },
+                        },
+                    ]
+                    knowledge_gate = assess_grounding(
+                        text,
+                        relevant_memory,
+                        semantic_need=result.intent.entities.get("information_need"),
+                    )
+                    data["relevant_memory"] = relevant_memory
+                    data["knowledge_gate"] = knowledge_gate.as_context()
             # Conserver l'état transmis au cerveau dans la trace de réponse
             # permet au frontend et à l'audit de vérifier que TESS n'a pas
             # répondu depuis un simple prompt générique.
