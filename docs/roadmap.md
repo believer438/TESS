@@ -78,16 +78,20 @@ Roadmap extraite de la **TESS Master Architecture Specification** (`attached_ass
 
 ## Phase 3 — AI Gateway
 
+> Cette phase décrit une proposition historique. La règle active de déploiement
+> est définie dans l'ADR-023 : un provider et un modèle cognitif sélectionnés,
+> sans routage ni bascule automatique vers un autre modèle.
+
 **Objectif :** Tous les agents passent par une passerelle IA partagée — **aucun nom de modèle codé en dur dans les agents**.
 
 ### Livrables
 
 | Fonction | Description |
 |----------|-------------|
-| Model routing | Rapide vs raisonnement vs vision vs speech |
+| Model routing | Proposition historique; non actif dans le runtime standard |
 | Prompt management | Templates versionnés |
 | Structured outputs | Schémas validés |
-| Retries & fallback | Modèle alternatif si indisponible |
+| Retries & fallback | Proposition historique; indisponibilité explicite dans le runtime standard |
 | Token / cost tracking | Dashboard coûts IA |
 | Model observability | Latence, erreurs par modèle |
 | Safety filters | Jailbreak, contenu sensible |
