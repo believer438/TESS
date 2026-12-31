@@ -28,6 +28,50 @@ async def test_notification_service_isolates_and_archives(tmp_path):
     service.close()
 
 
+async def test_case_lifecycle_creates_private_content_free_user_notifications(tmp_path):
+    bus = AsyncEventBus()
+    service = NotificationService(event_bus=bus, path=tmp_path / "notifications.json")
+
+    await bus.publish(create_event_envelope(
+        EventType.CASE_CREATED,
+        "tess-case-service",
+        "request-1",
+        {
+            "user_id": "user-1",
+            "case_id": "case-1",
+            "status": "NEEDS_INFORMATION",
+            "description": "Texte privé qui ne doit pas apparaître ici",
+        },
+    ))
+    await bus.publish(create_event_envelope(
+        EventType.CASE_STATUS_CHANGED,
+        "tess-case-service",
+        "request-1",
+        {
+            "user_id": "user-1",
+            "case_id": "case-1",
+            "status": "ASSIGNED",
+            "message": "Autre détail privé",
+        },
+    ))
+    await bus.publish(create_event_envelope(
+        EventType.CASE_CREATED,
+        "tess-case-service",
+        "request-2",
+        {"user_id": "user-1", "status": "OPEN"},
+    ))
+
+    items = await service.list_for_user("user-1")
+    assert len(items) == 2
+    assert {item.title for item in items} == {"Dossier enregistré", "Dossier mis à jour"}
+    assert all("case-1" in item.body for item in items)
+    assert any("NEEDS_INFORMATION" in item.body for item in items)
+    assert any("ASSIGNED" in item.body for item in items)
+    assert "Texte privé" not in str(items)
+    assert "Autre détail privé" not in str(items)
+    service.close()
+
+
 async def test_notification_replayed_event_is_created_only_once(tmp_path):
     bus = AsyncEventBus()
     service = NotificationService(event_bus=bus, path=tmp_path / "notifications.json")

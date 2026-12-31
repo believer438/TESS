@@ -43,6 +43,8 @@ class NotificationService:
         EventType.FOLLOW_UP_TRIGGERED: ("Suivi déclenché", "Le traitement suivi vient de produire un événement.", "follow_up"),
         EventType.MISSION_FAILED: ("Mission échouée", "Une mission TESS a échoué.", "mission"),
         EventType.TASK_FAILED: ("Tâche échouée", "Une tâche TESS a échoué.", "task"),
+        EventType.CASE_CREATED: ("Dossier enregistré", "Votre dossier de signalement a été enregistré.", "case"),
+        EventType.CASE_STATUS_CHANGED: ("Dossier mis à jour", "Le statut de votre dossier a changé.", "case"),
     }
 
     def __init__(self, *, event_bus: AsyncEventBus, path: str | Path = "data/runtime/notifications.json", store: Any | None = None) -> None:
@@ -76,9 +78,18 @@ class NotificationService:
         if not user_id:
             return
         title, body, kind = template
-        details = event.payload.get("message") or event.payload.get("description")
-        if details:
-            body = f"{body} {details}"
+        if event.event_type in {EventType.CASE_CREATED, EventType.CASE_STATUS_CHANGED}:
+            case_id = str(event.payload.get("case_id") or "").strip()
+            if not case_id:
+                return
+            status = str(event.payload.get("status") or "").strip()
+            body = f"{body} Référence : {case_id[:128]}"
+            if status:
+                body = f"{body}. Statut enregistré : {status[:64]}"
+        else:
+            details = event.payload.get("message") or event.payload.get("description")
+            if details:
+                body = f"{body} {str(details)[:1500]}"
         notification = Notification(
             user_id=user_id,
             title=title,
