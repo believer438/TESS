@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from core.cases.service import CaseService
 from core.ecosystem.service import EcosystemRegistry
+from core.events.bus import AsyncEventBus, EventType, create_event_envelope
 
 logger = logging.getLogger(__name__)
 
@@ -97,11 +98,12 @@ class CoordinationStore(Protocol):
 
 
 class CoordinationService:
-    def __init__(self, registry: EcosystemRegistry, *, store: CoordinationStore | None = None, case_service: CaseService | None = None, transport: Any | None = None, response_handler: Callable[[CoordinationRequest, CoordinationResponse], Awaitable[None]] | None = None, followup_creator: Callable[[CoordinationRequest, datetime], Awaitable[Any]] | None = None) -> None:
+    def __init__(self, registry: EcosystemRegistry, *, store: CoordinationStore | None = None, case_service: CaseService | None = None, transport: Any | None = None, event_bus: AsyncEventBus | None = None, response_handler: Callable[[CoordinationRequest, CoordinationResponse], Awaitable[None]] | None = None, followup_creator: Callable[[CoordinationRequest, datetime], Awaitable[Any]] | None = None) -> None:
         self.registry = registry
         self.store = store
         self.case_service = case_service
         self.transport = transport
+        self.event_bus = event_bus
         self.response_handler = response_handler
         self.followup_creator = followup_creator
         self._items: dict[str, CoordinationRequest] = {}
@@ -269,6 +271,9 @@ class CoordinationService:
             "expires_at": expires_at.isoformat(),
         })
         await self._save(request)
+        await self._publish_coordination_event(
+            request, EventType.COORDINATION_CONFIRMATION_REQUIRED
+        )
         return {
             "request_id": request.request_id,
             "confirmation_token": token,
@@ -408,6 +413,9 @@ class CoordinationService:
                         request.audit.append({"event": "FOLLOW_UP_CREATED", "follow_up_id": str(follow_up_id)})
             request.updated_at = datetime.now(UTC)
             await self._save(request)
+            await self._publish_coordination_event(
+                request, EventType.COORDINATION_STATUS_CHANGED
+            )
             return request
 
     def _valid_dispatch_confirmation(self, request: CoordinationRequest, token: str) -> bool:
@@ -459,6 +467,9 @@ class CoordinationService:
         request.audit.append(response_audit)
         request.updated_at = datetime.now(UTC)
         await self._save(request)
+        await self._publish_coordination_event(
+            request, EventType.COORDINATION_STATUS_CHANGED
+        )
         if self.case_service is not None and request.case_id:
             case = await self.case_service.get(request.case_id, user_id)
             if case is not None:
@@ -484,6 +495,36 @@ class CoordinationService:
                     response.response_id,
                 )
         return request
+
+    async def _publish_coordination_event(
+        self,
+        request: CoordinationRequest,
+        event_type: EventType,
+    ) -> None:
+        """Expose safe lifecycle facts after the durable plan write succeeds."""
+        if self.event_bus is None:
+            return
+        try:
+            await self.event_bus.publish(create_event_envelope(
+                event_type,
+                "tess-coordination-service",
+                request.request_id,
+                {
+                    "user_id": request.user_id,
+                    "case_id": request.case_id,
+                    "request_id": request.request_id,
+                    "capability": request.capability[:160],
+                    "status": request.status.value,
+                },
+            ))
+        except Exception:
+            # Coordination state is authoritative; event delivery may be retried
+            # by the configured outbox without falsifying the operation result.
+            logger.exception(
+                "Publication événement coordination échouée request_id=%s status=%s",
+                request.request_id,
+                request.status.value,
+            )
 
     async def get(self, request_id: str, user_id: str) -> CoordinationRequest | None:
         if self.store is not None:

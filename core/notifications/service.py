@@ -45,6 +45,16 @@ class NotificationService:
         EventType.TASK_FAILED: ("Tâche échouée", "Une tâche TESS a échoué.", "task"),
         EventType.CASE_CREATED: ("Dossier enregistré", "Votre dossier de signalement a été enregistré.", "case"),
         EventType.CASE_STATUS_CHANGED: ("Dossier mis à jour", "Le statut de votre dossier a changé.", "case"),
+        EventType.COORDINATION_CONFIRMATION_REQUIRED: (
+            "Confirmation requise",
+            "Un plan de coordination attend votre confirmation avant tout envoi.",
+            "coordination",
+        ),
+        EventType.COORDINATION_STATUS_CHANGED: (
+            "Coordination mise à jour",
+            "Le plan de coordination a changé de statut.",
+            "coordination",
+        ),
     }
 
     def __init__(self, *, event_bus: AsyncEventBus, path: str | Path = "data/runtime/notifications.json", store: Any | None = None) -> None:
@@ -78,14 +88,42 @@ class NotificationService:
         if not user_id:
             return
         title, body, kind = template
-        if event.event_type in {EventType.CASE_CREATED, EventType.CASE_STATUS_CHANGED}:
-            case_id = str(event.payload.get("case_id") or "").strip()
-            if not case_id:
+        if event.event_type in {
+            EventType.CASE_CREATED,
+            EventType.CASE_STATUS_CHANGED,
+            EventType.COORDINATION_CONFIRMATION_REQUIRED,
+            EventType.COORDINATION_STATUS_CHANGED,
+        }:
+            reference = str(
+                event.payload.get("case_id")
+                or event.payload.get("request_id")
+                or ""
+            ).strip()
+            if not reference:
                 return
             status = str(event.payload.get("status") or "").strip()
-            body = f"{body} Référence : {case_id[:128]}"
-            if status:
+            body = f"{body} Référence : {reference[:128]}"
+            if event.event_type in {EventType.CASE_CREATED, EventType.CASE_STATUS_CHANGED} and status:
                 body = f"{body}. Statut enregistré : {status[:64]}"
+            elif event.event_type == EventType.COORDINATION_STATUS_CHANGED:
+                status_messages = {
+                    "WAITING_RESPONSE": (
+                        "Le connecteur a accepté la demande de transmission; la réception par le destinataire reste à confirmer."
+                    ),
+                    "PARTIAL": (
+                        "La transmission est partielle; certains résultats externes restent incertains."
+                    ),
+                    "OUTCOME_UNKNOWN": (
+                        "Le résultat externe est incertain; vérifiez-le avant toute nouvelle tentative."
+                    ),
+                    "UNAVAILABLE": "Aucun envoi externe n’a été confirmé.",
+                    "RESOLVED": "Une réponse a été enregistrée comme résolue.",
+                    "CANCELLED": "Le plan a été annulé.",
+                }
+                if status in status_messages:
+                    body = f"{body} {status_messages[status]}"
+                elif status:
+                    body = f"{body} Statut : {status[:64]}"
         else:
             details = event.payload.get("message") or event.payload.get("description")
             if details:

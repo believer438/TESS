@@ -318,6 +318,7 @@ async def bootstrap_platform(
         store=PostgresCoordinationStore(db_manager) if db_available else None,
         case_service=orchestrator.case_service,
         transport=communication_transport,
+        event_bus=tess.event_bus,
     )
     orchestrator.bind_coordination(coordination)
     coordination.bind_response_handler(orchestrator.handle_coordination_response)

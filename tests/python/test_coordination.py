@@ -5,6 +5,8 @@ import pytest
 
 from core.coordination.service import CoordinationService, CoordinationStatus
 from core.ecosystem.service import ActorProfile, ActorStatus, ContactChannel, EcosystemRegistry
+from core.events.bus import AsyncEventBus, EventType
+from core.notifications.service import NotificationService
 
 
 @pytest.mark.asyncio
@@ -75,6 +77,44 @@ async def test_no_transport_remains_unavailable_even_after_confirmation():
     )
     assert result is not None and result.status == CoordinationStatus.UNAVAILABLE
     assert result.participants[0].status == "PLANNED"
+
+
+@pytest.mark.asyncio
+async def test_coordination_lifecycle_reaches_user_without_claiming_delivery(tmp_path):
+    registry = EcosystemRegistry()
+    await registry.register_actor(ActorProfile(
+        actor_id="verified", tenant_id="u1", display_name="Verified",
+        identity_status=ActorStatus.ACTIVE, capabilities=["inspect"], territories=["zone-a"],
+        channels=[ContactChannel(channel="sms", address="verified-private-address", verified=True)],
+    ))
+    bus = AsyncEventBus()
+    events = []
+    bus.subscribe("*", events.append)
+    notifications = NotificationService(event_bus=bus, path=tmp_path / "notifications.json")
+    service = CoordinationService(registry, event_bus=bus)
+    plan = await service.create_plan(
+        user_id="u1", capability="inspect", territory="zone-a",
+        message="Détail privé du signalement", case_id="case-1",
+    )
+
+    challenge = await service.request_dispatch_confirmation(plan.request_id, "u1")
+    assert challenge is not None
+    result = await service.dispatch(
+        plan.request_id, "u1", confirmation_token=challenge["confirmation_token"]
+    )
+
+    assert result is not None and result.status == CoordinationStatus.UNAVAILABLE
+    event_types = [event.event_type for event in events]
+    assert event_types.count(EventType.COORDINATION_CONFIRMATION_REQUIRED) == 1
+    assert event_types.count(EventType.COORDINATION_STATUS_CHANGED) == 1
+    assert event_types.count(EventType.NOTIFICATION_CREATED) == 2
+    user_items = await notifications.list_for_user("u1")
+    assert len(user_items) == 2
+    assert any("confirmation" in item.body.lower() for item in user_items)
+    assert any("Aucun envoi externe" in item.body for item in user_items)
+    assert "Détail privé" not in str(user_items)
+    assert "verified-private-address" not in str(user_items)
+    notifications.close()
 
 
 @pytest.mark.asyncio
