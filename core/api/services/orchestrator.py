@@ -1674,13 +1674,10 @@ class OrchestratorService:
         )
 
         if guest_mode:
-            self._guest_histories[guest_case_key] = (
-                conversation_history
-                + [
-                    {"role": "user", "content": text[:4000]},
-                    {"role": "assistant", "content": reply[:4000]},
-                ]
-            )[-8:]
+            new_turns = [{"role": "user", "content": text[:4000]}]
+            if reply.strip():
+                new_turns.append({"role": "assistant", "content": reply[:4000]})
+            self._guest_histories[guest_case_key] = (conversation_history + new_turns)[-8:]
 
         return ChatMessageResponse(
             request_id=trace.request_id,

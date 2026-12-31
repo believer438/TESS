@@ -808,7 +808,7 @@ def test_capability_inventory_uses_public_runtime_agents_without_internal_ids() 
 
 
 @pytest.mark.asyncio
-async def test_grounded_capability_answer_does_not_bypass_real_safety_intake() -> None:
+async def test_missing_safety_reply_is_not_replaced_with_a_fixed_question() -> None:
     model = LocalCapabilityModel()
     decision = await DialogueLLMAgent(model).decide(
         "Je suis en danger.",
@@ -825,8 +825,7 @@ async def test_grounded_capability_answer_does_not_bypass_real_safety_intake() -
             ],
         },
     )
-    assert decision is not None
-    assert decision.needs_clarification is True
+    assert decision is None
 
 
 @pytest.mark.asyncio
@@ -883,7 +882,7 @@ async def test_dialogue_reasks_llm_for_direct_question_when_state_requires_input
 
 
 @pytest.mark.asyncio
-async def test_safety_vague_answer_is_rejected_without_case_status() -> None:
+async def test_safety_vague_answer_is_rejected_without_a_fixed_replacement() -> None:
     llm = VagueSafetyLLM()
     decision = await DialogueLLMAgent(llm).decide(
         "Il y a une personne derrière ma maison",
@@ -896,11 +895,8 @@ async def test_safety_vague_answer_is_rejected_without_case_status() -> None:
             },
         },
     )
-    assert decision is not None
-    assert "où" in decision.answer
-    assert "plus de détails" not in decision.answer
-    # The compact safety contract uses one cognitive call and falls back to
-    # the validated question when that answer is too vague.
+    assert decision is None
+    # A vague model response is not replaced by a canned clarification.
     assert llm.calls == 1
 
 
@@ -1197,7 +1193,7 @@ async def test_precomputed_conversation_answer_avoids_second_llm_call() -> None:
 
 
 @pytest.mark.asyncio
-async def test_safety_intake_keeps_concrete_questions_when_llm_is_unavailable() -> None:
+async def test_safety_intake_has_no_prebuilt_answer_when_llm_is_unavailable() -> None:
     decision = await DialogueLLMAgent(UnavailableLLM()).decide(
         "Il y a une personne derrière ma maison",
         context={
@@ -1210,12 +1206,7 @@ async def test_safety_intake_keeps_concrete_questions_when_llm_is_unavailable() 
             },
         },
     )
-    assert decision is not None
-    assert decision.needs_clarification is True
-    assert "où" in decision.answer
-    assert "danger" in decision.answer
-    assert "plus de détails" not in decision.answer
-    assert "Je comprends" not in decision.answer
+    assert decision is None
 
 
 def test_safety_opening_removes_repetitive_empathy_formula() -> None:
@@ -1225,11 +1216,5 @@ def test_safety_opening_removes_repetitive_empathy_formula() -> None:
     assert answer == "Où êtes-vous maintenant ?"
 
 
-def test_safety_confusion_gets_plain_explanation_for_next_field() -> None:
-    answer = DialogueLLMAgent._safety_plain_explanation(
-        "quoi",
-        {"missing_information": ["people_affected", "requested_action"]},
-    )
-    assert answer is not None
-    assert "avec vous" in answer
-    assert "exposé" in answer
+def test_safety_confusion_has_no_prebuilt_explanation() -> None:
+    assert not hasattr(DialogueLLMAgent, "_safety_plain_explanation")

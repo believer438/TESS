@@ -186,7 +186,9 @@ def test_login_and_chat(client: TestClient, auth_headers: dict[str, str]) -> Non
     )
     assert chat.status_code == 200, chat.text
     body = chat.json()
-    assert body["reply"]
+    if not body["reply"]:
+        assert body["data"]["response_state"] == "MODEL_UNAVAILABLE"
+        assert not body.get("mission_id")
     assert body["session_id"]
     assert "request_id" in body
 
@@ -198,7 +200,9 @@ def test_versioned_chat_alias(client: TestClient, auth_headers: dict[str, str]) 
         json={"message": "Bonjour depuis le contrat public v1"},
     )
     assert response.status_code == 200, response.text
-    assert response.json()["reply"]
+    body = response.json()
+    if not body["reply"]:
+        assert body["data"]["response_state"] == "MODEL_UNAVAILABLE"
 
 
 def test_tool_registration_is_authenticated_and_idempotence_is_explicit(
@@ -376,7 +380,11 @@ def test_api_key_authentication_uses_declared_scopes() -> None:
             json={"message": "Message via API key"},
         )
         assert response.status_code == 200, response.text
-        assert response.json()["reply"]
+        body = response.json()
+        if not body["reply"]:
+            assert body["data"]["response_state"] in {
+                "MODEL_UNAVAILABLE", "KNOWLEDGE_UNVERIFIED",
+            }
 
 
 def test_login_stub_token_valid(client: TestClient, auth_headers: dict[str, str]) -> None:
@@ -441,7 +449,11 @@ def test_guest_chat_reuses_server_history_for_the_same_session(client: TestClien
     history = body["data"]["request_context"]["conversation_history"]
     assert body["session_id"] == session_id
     assert any("Amina" in item["content"] for item in history)
-    assert any(item["role"] == "assistant" for item in history)
+    if first.json()["reply"]:
+        assert any(item["role"] == "assistant" for item in history)
+    else:
+        assert body["data"]["response_state"] == "MODEL_UNAVAILABLE"
+        assert not any(item["role"] == "assistant" for item in history)
 
 
 def test_fire_emergency_pipeline(client: TestClient, auth_headers: dict[str, str]) -> None:
@@ -503,4 +515,5 @@ def test_websocket_chat_with_auth(client: TestClient, auth_headers: dict[str, st
         ws.send_text(json.dumps({"text": "Test WebSocket orchestrateur"}))
         message = ws.receive_json()
         assert message["type"] == "message"
-        assert message["payload"]["reply"]
+        if not message["payload"]["reply"]:
+            assert message["payload"]["data"]["response_state"] == "MODEL_UNAVAILABLE"

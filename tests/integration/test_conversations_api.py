@@ -23,7 +23,12 @@ def test_chat_history_is_available_through_canonical_api(
 
     messages = client.get(f"/api/v1/conversations/{session_id}/messages", headers=headers)
     assert messages.status_code == 200, messages.text
-    assert [item["role"] for item in messages.json()] == ["user", "assistant"]
+    roles = [item["role"] for item in messages.json()]
+    if response.json()["reply"]:
+        assert roles == ["user", "assistant"]
+    else:
+        assert roles == ["user"]
+        assert response.json()["data"]["response_state"] == "MODEL_UNAVAILABLE"
 
     other_token = asyncio.run(client.app.state.tess.identity.login("other@tess.local", "other-pass"))
     other_user = {"Authorization": f"Bearer {other_token.access_token}", "X-Session-Id": "sess_other"}
