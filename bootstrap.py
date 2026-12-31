@@ -312,6 +312,7 @@ async def bootstrap_platform(
         connector_settings.telecom_api_key,
         production=str(platform_settings.external_mode).upper() == "PRODUCTION",
         mode=str(platform_settings.external_mode).upper(),
+        case_service=case_service,
     )
     for tool_id in ("make_call", "send_sms", "push_notification", "send_notification"):
         if tess.tool_registry.get(tool_id) is None:

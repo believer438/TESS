@@ -108,17 +108,19 @@ async def test_confirmed_call_agent_executes_webhook_once_and_reports_provider_r
     transport = httpx.MockTransport(provider)
     handler = TelecomWebhookTool(
         "https://provider.example/actions",
+        case_service=None,
         client_factory=lambda **kwargs: httpx.AsyncClient(transport=transport, **kwargs),
     )
     platform = await bootstrap_platform(connect_db=False)
     try:
+        case_service = CaseService(path=tmp_path / "call-confirmation.json")
+        handler.case_service = case_service
         platform.tool_registry.bind_handler(
             "make_call",
             lambda user_id, params, context: handler(
                 user_id, params, context, tool_id="make_call"
             ),
         )
-        case_service = CaseService(path=tmp_path / "call-confirmation.json")
         platform.tool_registry.set_confirmation_consumer(case_service.consume_pending_action)
         agent = CanonicalAgent(
             _definition=CALL_AGENT.definition,
@@ -169,6 +171,15 @@ async def test_confirmed_call_agent_executes_webhook_once_and_reports_provider_r
         assert "reste à confirmer" in confirmed.message
         assert confirmed.output["result"]["data"]["provider_reference"] == "call-accepted-1"
         assert len(requests) == 1
+        saved_after_call = await case_service.get(case.case_id, "call-user")
+        assert saved_after_call is not None
+        assert saved_after_call.communications == [{
+            "tool_id": "make_call",
+            "status": "ACCEPTED_BY_PROVIDER",
+            "provider_reference": "call-accepted-1",
+            "correlation_id": "corr-call-confirmed",
+        }]
+        assert "+243000000000" not in str(saved_after_call.communications)
 
         consumed_case = (await case_service.get(case.case_id, "call-user")).model_dump(mode="json")
         replay = await agent.handle(AgentHandleInput(

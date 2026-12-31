@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from typing import Any, Callable
 from urllib.parse import urlparse
 
 import httpx
+
+from core.cases.service import CaseService
+
+logger = logging.getLogger(__name__)
 
 
 class TelecomWebhookTool:
@@ -32,12 +37,14 @@ class TelecomWebhookTool:
         *,
         production: bool = True,
         mode: str | None = None,
+        case_service: CaseService | None = None,
         client_factory: Callable[..., httpx.AsyncClient] = httpx.AsyncClient,
     ) -> None:
         self.endpoint = (endpoint or "").strip()
         self.api_key = api_key
         self.production = production
         self.mode = mode or ("PRODUCTION" if production else "SANDBOX")
+        self.case_service = case_service
         self.client_factory = client_factory
         if self.endpoint:
             parsed = urlparse(self.endpoint)
@@ -58,18 +65,27 @@ class TelecomWebhookTool:
             return self._result("FAILED", verified=False, error="UNSUPPORTED_TOOL")
         operation, reference_field = operation_spec
         if self.mode not in {"SANDBOX", "PRODUCTION"}:
-            return self._result(
-                "UNAVAILABLE", verified=False, error="TELECOM_DISABLED_IN_MOCK_MODE",
-                data={"status": "NOT_EXECUTED"},
+            return await self._finish(
+                user_id, tool_id, context,
+                self._result(
+                    "UNAVAILABLE", verified=False, error="TELECOM_DISABLED_IN_MOCK_MODE",
+                    data={"status": "NOT_EXECUTED"},
+                ),
             )
         if not self.endpoint:
-            return self._result(
-                "UNAVAILABLE", verified=False, error="TELECOM_PROVIDER_NOT_CONFIGURED",
-                data={"status": "NOT_EXECUTED"},
+            return await self._finish(
+                user_id, tool_id, context,
+                self._result(
+                    "UNAVAILABLE", verified=False, error="TELECOM_PROVIDER_NOT_CONFIGURED",
+                    data={"status": "NOT_EXECUTED"},
+                ),
             )
         error = self._validate_params(tool_id, params)
         if error:
-            return self._result("FAILED", verified=False, error=error)
+            return await self._finish(
+                user_id, tool_id, context,
+                self._result("FAILED", verified=False, error=error),
+            )
         request_params = dict(params)
         if tool_id in {"push_notification", "send_notification"}:
             request_params.setdefault("recipient", user_id)
@@ -98,23 +114,72 @@ class TelecomWebhookTool:
                 or result.get("accepted") is not True
                 or not reference
             ):
-                return self._result(
-                    "OUTCOME_UNKNOWN", verified=False, error="PROVIDER_RESULT_UNVERIFIED",
-                    data={"status": "OUTCOME_UNKNOWN"},
+                return await self._finish(
+                    user_id, tool_id, context,
+                    self._result(
+                        "OUTCOME_UNKNOWN", verified=False, error="PROVIDER_RESULT_UNVERIFIED",
+                        data={"status": "OUTCOME_UNKNOWN"},
+                    ),
                 )
-            return self._result(
-                "SUCCESS", verified=True,
-                data={
-                    "status": "ACCEPTED_BY_PROVIDER",
-                    "provider_reference": str(reference)[:256],
-                    "operation": operation,
-                },
+            return await self._finish(
+                user_id, tool_id, context,
+                self._result(
+                    "SUCCESS", verified=True,
+                    data={
+                        "status": "ACCEPTED_BY_PROVIDER",
+                        "provider_reference": str(reference)[:256],
+                        "operation": operation,
+                    },
+                ),
             )
         except (httpx.HTTPError, ValueError, TypeError, AttributeError):
-            return self._result(
-                "OUTCOME_UNKNOWN", verified=False, error="PROVIDER_RESULT_UNVERIFIED",
-                data={"status": "OUTCOME_UNKNOWN"},
+            return await self._finish(
+                user_id, tool_id, context,
+                self._result(
+                    "OUTCOME_UNKNOWN", verified=False, error="PROVIDER_RESULT_UNVERIFIED",
+                    data={"status": "OUTCOME_UNKNOWN"},
+                ),
             )
+
+    async def _finish(
+        self,
+        user_id: str,
+        tool_id: str,
+        context: dict[str, Any],
+        result: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Persist a minimal, user-owned communication receipt in its case."""
+        case_id = context.get("case_id")
+        if self.case_service is None or not isinstance(case_id, str) or not case_id:
+            return result
+        case = await self.case_service.get(case_id, user_id)
+        if case is None:
+            return result
+        data = result.get("data") if isinstance(result.get("data"), dict) else {}
+        communication = {
+            "tool_id": tool_id,
+            "status": str(data.get("status") or result.get("status") or "UNKNOWN"),
+            "provider_reference": str(data["provider_reference"])[:256]
+            if data.get("provider_reference") else None,
+            "correlation_id": str(context.get("correlation_id") or "")[:128],
+        }
+        try:
+            await self.case_service.create_or_update(
+                user_id=user_id,
+                session_id=case.session_id,
+                values={"communications": [*case.communications, communication]},
+                existing=case,
+                event={
+                    "type": "COMMUNICATION_RESULT",
+                    "tool_id": tool_id,
+                    "status": communication["status"],
+                },
+            )
+        except Exception:
+            # A provider receipt stays available to the caller; logging never
+            # upgrades or downgrades the external operation's known outcome.
+            logger.exception("Enregistrement communication échoué case_id=%s", case_id)
+        return result
 
     @staticmethod
     def _validate_params(tool_id: str, params: dict[str, Any]) -> str | None:

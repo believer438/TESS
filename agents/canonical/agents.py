@@ -238,6 +238,14 @@ class CanonicalAgent(BaseAgent):
                 )
                 if input.context.get(key) is not None
             }
+            pending_case = (
+                request_context.get("pending_case")
+                if isinstance(request_context, dict)
+                else None
+            )
+            pending_case_id = pending_case.get("case_id") if isinstance(pending_case, dict) else None
+            if isinstance(pending_case_id, str) and pending_case_id:
+                execution_context["case_id"] = pending_case_id
             async_execute = getattr(self._tool_registry, "execute_async", None)
             if callable(async_execute):
                 execution_context["correlation_id"] = str(
