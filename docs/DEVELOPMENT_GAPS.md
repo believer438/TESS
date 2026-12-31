@@ -124,6 +124,9 @@ conversation ou tout un document au modèle.
 Les brouillons complets et les données collectées d'un dossier sont exclus du
 prompt ordinaire; le modèle doit demander la vue `pending_case_summary` pour
 recevoir un résumé borné du dossier courant.
+Les retours d'outils sont aussi projetés par domaine et plafonnés à trois
+résultats par catégorie; un résultat métier ne déclenche plus l'envoi du
+catalogue complet des agents et outils.
 
 Le contrôle local du 2026-12-20 confirme que le provider sélectionné est
 OpenRouter sans identifiants configurés et qu'aucun modèle Ollama n'est installé.

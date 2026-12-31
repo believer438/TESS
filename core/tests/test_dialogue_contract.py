@@ -153,6 +153,42 @@ async def test_case_summary_is_sent_only_when_explicitly_requested() -> None:
     }
 
 
+@pytest.mark.asyncio
+async def test_tool_results_are_projected_and_do_not_load_the_agent_catalog() -> None:
+    model = CatalogCaptureLLM()
+    decision = await DialogueLLMAgent(model).decide(
+        "Quel est le prix ?",
+        context={
+            "outcome": {
+                "status": "SUCCEEDED",
+                "informational_request": True,
+                "verified_results": {
+                    "products": [
+                        {
+                            "product_id": f"product-{index}",
+                            "name": "Produit vérifié",
+                            "price": 1200,
+                            "currency": "CDF",
+                            "internal_notes": "SECRET_INTERNAL_DATA",
+                            "description": "d" * 900,
+                        }
+                        for index in range(10)
+                    ]
+                },
+            }
+        },
+        capabilities={"tools": [{"id": "secret-admin-tool"}]},
+    )
+
+    assert decision is not None
+    payload = model.messages[1].content
+    assert "Produit vérifié" in payload
+    assert "SECRET_INTERNAL_DATA" not in payload
+    assert "secret-admin-tool" not in payload
+    assert payload.count("product-") == 3
+    assert "d" * 401 not in payload
+
+
 class StructuredLLM:
     provider_name = "test"
 

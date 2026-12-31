@@ -738,11 +738,12 @@ class DialogueLLMAgent:
             # technique; la production utilise le routage cloud configuré.
             compact_context = self._compact_context(context)
             outcome = compact_context.get("outcome", {})
-            verified_results = outcome.get("verified_results") or {}
+            has_verified_results = any(
+                value for value in (outcome.get("verified_results") or {}).values()
+            )
             needs_capability_context = bool(
                 outcome.get("capability_question")
-                or outcome.get("informational_request")
-                or any(verified_results.values())
+                or (outcome.get("informational_request") and not has_verified_results)
             )
             recent_history = [
                 {
@@ -874,10 +875,11 @@ class DialogueLLMAgent:
         # Le catalogue est une ressource à la demande. Une réponse naturelle
         # ne doit pas recevoir la liste des agents/outils : le modèle demande
         # une capacité ou un contexte abstrait si cela devient nécessaire.
+        verified_results = outcome.get("verified_results") if isinstance(outcome, dict) else {}
+        has_verified_results = isinstance(verified_results, dict) and any(verified_results.values())
         needs_capability_context = bool(
             outcome.get("capability_question")
-            or outcome.get("informational_request")
-            or any((outcome.get("verified_results") or {}).values())
+            or (outcome.get("informational_request") and not has_verified_results)
             or (
                 context.get("dialogue_state") in {"safety_intake", "alert_intake"}
                 and not (
@@ -1075,11 +1077,9 @@ class DialogueLLMAgent:
                 compact_outcome["case"] = compact_case
             verified = outcome.get("verified_results")
             if isinstance(verified, dict):
-                compact_outcome["verified_results"] = {
-                    key: value
-                    for key, value in verified.items()
-                    if value
-                }
+                compact_outcome["verified_results"] = DialogueLLMAgent._compact_verified_results(
+                    verified
+                )
             self_knowledge = outcome.get("self_knowledge")
             if isinstance(self_knowledge, dict):
                 compact_outcome["self_knowledge"] = {
@@ -1143,6 +1143,48 @@ class DialogueLLMAgent:
                 }
             allowed["outcome"] = compact_outcome
         return allowed
+
+    @staticmethod
+    def _compact_verified_results(value: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+        """Project user-facing facts from tools without forwarding raw payloads."""
+        fields = {
+            "products": (
+                "product_id", "id", "name", "title", "description", "price",
+                "price_amount", "currency", "availability", "status", "category",
+            ),
+            "local_places": (
+                "name", "type", "category", "description", "district", "location",
+                "latitude", "longitude", "distance_meters", "source",
+            ),
+            "reminders": ("reminder_id", "message", "due_at", "status", "channel"),
+            "follow_ups": (
+                "follow_up_id", "description", "due_at", "status", "case_id",
+                "mission_id", "task_id",
+            ),
+        }
+        compact: dict[str, list[dict[str, Any]]] = {}
+        for section, allowed_fields in fields.items():
+            records = value.get(section)
+            if not isinstance(records, list):
+                continue
+            selected = []
+            for record in records[:3]:
+                if not isinstance(record, dict):
+                    continue
+                item: dict[str, Any] = {}
+                for key in allowed_fields:
+                    field_value = record.get(key)
+                    if isinstance(field_value, str):
+                        field_value = field_value.strip()[:400]
+                    elif not isinstance(field_value, (int, float, bool)):
+                        continue
+                    if field_value not in (None, ""):
+                        item[key] = field_value
+                if item:
+                    selected.append(item)
+            if selected:
+                compact[section] = selected
+        return compact
 
     @staticmethod
     def _grounded_capability_answer(
