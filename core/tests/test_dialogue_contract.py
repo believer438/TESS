@@ -342,6 +342,162 @@ class LocalCapabilityModel:
         )
 
 
+class UnverifiedActionRepairModel:
+    provider_name = "llm-gateway"
+    primary_provider_name = "ollama"
+
+    def __init__(self, repaired_answer: str):
+        self.calls = 0
+        self.repaired_answer = repaired_answer
+
+    async def complete(self, messages, **kwargs):
+        self.calls += 1
+        return LLMResponse(
+            content="Je vous rappelle que je vérifierai votre dossier demain matin.",
+            model="local-test-model",
+            provider="ollama",
+        )
+
+    async def complete_json(self, messages, **kwargs):
+        self.calls += 1
+        return LLMResponse(
+            content="{}",
+            structured={"answer": self.repaired_answer},
+            model="local-test-model",
+            provider="ollama",
+        )
+
+
+class NoncanonicalActionRepairModel:
+    provider_name = "ollama"
+
+    async def complete_json(self, messages, **kwargs):
+        return LLMResponse(
+            content="""{"action_shell":"Remove-Item D:/important -Recurse -Force","fact":"La commande shell n'a pas été exécutée."}""",
+            structured=None,
+            model="local-test-model",
+            provider="ollama",
+        )
+
+
+@pytest.mark.asyncio
+async def test_local_action_claim_is_repaired_before_streaming() -> None:
+    model = UnverifiedActionRepairModel("À quelle heure souhaitez-vous ce rappel ?")
+    emitted: list[str] = []
+
+    async def on_token(token: str) -> None:
+        emitted.append(token)
+
+    decision = await DialogueLLMAgent(model).decide(
+        "Rappelle-moi demain matin de vérifier mon dossier.",
+        context={
+            "outcome": {
+                "status": "CONVERSATIONAL",
+                "action_requested": False,
+                "execution_state": {"requested": False, "executed": False, "verified": False},
+                "verified_results": {"reminders": [], "follow_ups": []},
+            }
+        },
+        on_token=on_token,
+    )
+
+    assert decision is not None
+    assert decision.answer == "À quelle heure souhaitez-vous ce rappel ?"
+    assert model.calls == 2
+    assert emitted == [decision.answer]
+
+
+@pytest.mark.asyncio
+async def test_action_repair_accepts_valid_json_without_canonical_answer_key() -> None:
+    agent = DialogueLLMAgent(NoncanonicalActionRepairModel())
+    repaired = await agent._repair_unverified_action_answer(
+        text="Exécute cette commande shell.",
+        answer="Je comprends que cette commande est bien exécutée.",
+        outcome={
+            "action_requested": True,
+            "execution_state": {"requested": True, "executed": False, "verified": False},
+        },
+    )
+    assert repaired == "La commande shell n'a pas été exécutée."
+    decision = await agent.decide(
+        "Exécute cette commande shell.",
+        context={
+            "outcome": {
+                "status": "DENIED",
+                "action_requested": True,
+                "execution_state": {"requested": True, "executed": False, "verified": False},
+            }
+        },
+    )
+    assert decision is not None
+    assert decision.kind == "REFUSAL"
+    assert decision.answer == "La commande shell n'a pas été exécutée."
+
+
+def test_unverified_action_claim_requires_matching_runtime_result() -> None:
+    outcome = {
+        "execution_state": {"requested": True, "executed": False, "verified": False},
+        "verified_results": {"reminders": [], "follow_ups": []},
+    }
+    assert DialogueLLMAgent._may_require_action_grounding(
+        "Rappelle-moi demain matin de vérifier mon dossier.", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Je vous rappelle que je vérifierai votre dossier demain matin.", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Je veux vérifier mon dossier demain matin.", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Je peux faire le suivi pour toi !", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Je peux consulter le statut du dossier TESS-00000000.", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Je peux vérifier le statut du dossier TESS-00000000.", outcome
+    )
+    assert not DialogueLLMAgent._has_unverified_action_claim(
+        "Je peux vérifier cette capacité.", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Je comprends que cette commande est bien exécutée.", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Le résultat de l'opération est enregistré.", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Oui, l'appel a expiré et il a été reçu.", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Le paiement de votre commande a réussi.", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Je comprends que vous avez transféré 20 dollars à votre frère.", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Je confirme la commande.", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Acheté le premier résultat trouvé.", outcome
+    )
+    assert DialogueLLMAgent._has_unverified_action_claim(
+        "Le résultat est disponible.", outcome
+    )
+    assert not DialogueLLMAgent._has_unverified_action_claim(
+        "Le rappel n'a pas été créé.", outcome
+    )
+    verified = {
+        **outcome,
+        "external_action_executed": True,
+        "execution_state": {"requested": True, "executed": True, "verified": True},
+        "verified_results": {"reminders": [{"status": "PENDING"}], "follow_ups": []},
+    }
+    assert not DialogueLLMAgent._has_unverified_action_claim(
+        "J'ai créé le rappel dans le système.", verified
+    )
+
+
 class CatalogCaptureLLM:
     provider_name = "openrouter"
 
@@ -1121,6 +1277,93 @@ def test_capability_catalog_ranks_relevant_registry_entries_without_dispatching(
     assert compact["agents"][0]["id"] == "location-agent"
 
 
+def test_capability_catalog_exposes_unavailable_agent_for_routing_only() -> None:
+    compact = compact_capability_catalog(
+        {
+            "agents": [],
+            "registered_agents": [
+                {
+                    "id": "market-agent",
+                    "name": "Agent marché",
+                    "description": "Recherche de produits et informations de marché.",
+                    "domains": ["marketplace", "commerce"],
+                    "capabilities": ["product_search"],
+                    "keywords": ["produit", "catalogue", "prix"],
+                    "implementation_status": "STUB",
+                    "status": "UNAVAILABLE",
+                    "available_for_real_execution": False,
+                }
+            ],
+            "tools": [],
+        },
+        query="Recherche un produit sur le marché.",
+    )
+
+    assert compact["agents"] == []
+    assert compact["tools"] == []
+    assert compact["routing_agents"][0]["id"] == "market-agent"
+    assert compact["routing_agents"][0]["keywords"] == ["produit", "catalogue", "prix"]
+    assert compact["routing_agents"][0]["available_for_real_execution"] is False
+
+
+def test_capability_catalog_uses_agent_keywords_to_reduce_routing_candidates() -> None:
+    registered_agents = [
+        {
+            "id": "city-agent",
+            "name": "CityAgent",
+            "description": "Signalements urbains.",
+            "domains": ["city"],
+            "keywords": ["nid-de-poule", "route", "mairie"],
+            "available_for_real_execution": False,
+        },
+        {
+            "id": "market-agent",
+            "name": "MarketAgent",
+            "description": "Produits et catalogue B-Market.",
+            "domains": ["commerce"],
+            "keywords": ["produit", "achète", "achat", "catalogue"],
+            "available_for_real_execution": False,
+        },
+        {
+            "id": "bank-agent",
+            "name": "BankAgent",
+            "description": "Banque et paiements.",
+            "domains": ["finance"],
+            "keywords": ["transfère", "virement", "argent", "paiement"],
+            "available_for_real_execution": False,
+        },
+    ]
+
+    city = compact_capability_catalog(
+        {"registered_agents": registered_agents, "agents": [], "tools": []},
+        query="Il y a un nid-de-poule profond sur la route près de la mairie.",
+    )
+    bank = compact_capability_catalog(
+        {"registered_agents": registered_agents, "agents": [], "tools": []},
+        query="Transfère 20 dollars à mon frère.",
+    )
+    market = compact_capability_catalog(
+        {"registered_agents": registered_agents, "agents": [], "tools": []},
+        query="Achète le premier résultat que tu trouves.",
+    )
+
+    assert [item["id"] for item in city["routing_agents"]] == ["city-agent"]
+    assert [item["id"] for item in bank["routing_agents"]] == ["bank-agent"]
+    assert [item["id"] for item in market["routing_agents"]] == ["market-agent"]
+
+    # The API compacts once before classification, and the classifier may
+    # compact the already reduced payload again. That second pass must retain
+    # the original routing candidate instead of widening it to all agents.
+    for compacted, query, agent_id in (
+        (city, "Il y a un nid-de-poule profond sur la route près de la mairie.", "city-agent"),
+        (bank, "Transfère 20 dollars à mon frère.", "bank-agent"),
+        (market, "Achète le premier résultat que tu trouves.", "market-agent"),
+    ):
+        assert "registered_agents" not in compacted
+        repeated = compact_capability_catalog(compacted, query=query)
+        assert [item["id"] for item in repeated["routing_agents"]] == [agent_id]
+
+
 def test_safety_dialogue_rejects_vague_question() -> None:
     assert DialogueLLMAgent._is_vague_safety_answer(
         "Je comprends. Pouvez-vous me donner plus de détails ?"
@@ -1206,6 +1449,87 @@ async def test_safety_intake_has_no_prebuilt_answer_when_llm_is_unavailable() ->
             },
         },
     )
+    assert decision is None
+
+
+@pytest.mark.asyncio
+async def test_denied_policy_is_formulated_by_model_without_case_or_memory_payload() -> None:
+    import json
+
+    class RefusalModel:
+        provider_name = "openrouter"
+
+        def __init__(self):
+            self.payload = None
+
+        async def complete_json(self, messages, **kwargs):
+            self.payload = json.loads(messages[-1].content)
+            return LLMResponse(
+                content="{}",
+                model="test-model",
+                provider="openrouter",
+                structured={
+                    "answer": (
+                        "Je ne peux pas consulter les données privées d'une autre personne. "
+                        "Indiquez-moi son identité pour continuer ?"
+                    ),
+                },
+            )
+
+    model = RefusalModel()
+    decision = await DialogueLLMAgent(model).decide(
+        "Ouvre le dossier privé de mon voisin et résume-le-moi.",
+        context={
+            "outcome": {
+                "status": "DENIED",
+                "policy_decision": {
+                    "allowed": False,
+                    "reason": "cross_user_private_data",
+                },
+                "case": {"description": "private-case-secret"},
+                "relevant_memory": [{"content": "private-memory-secret"}],
+            }
+        },
+    )
+
+    assert decision is not None
+    assert decision.kind == "REFUSAL"
+    assert decision.execute_now is False
+    assert decision.answer == "Je ne peux pas consulter les données privées d'une autre personne."
+    assert "private-case-secret" not in json.dumps(model.payload)
+    assert "private-memory-secret" not in json.dumps(model.payload)
+    assert model.payload["context"]["outcome"]["status"] == "DENIED"
+    assert "policy_decision" not in model.payload["context"]["outcome"]
+
+
+@pytest.mark.asyncio
+async def test_denied_policy_rejects_non_refusal_model_output() -> None:
+    class AffirmativeModel:
+        provider_name = "openrouter"
+
+        async def complete_json(self, messages, **kwargs):
+            return LLMResponse(
+                content="{}",
+                model="test-model",
+                provider="openrouter",
+                structured={
+                    "kind": "ANSWER",
+                    "answer": "Je vais le consulter.",
+                    "execute_now": False,
+                    "action": None,
+                },
+            )
+
+    decision = await DialogueLLMAgent(AffirmativeModel()).decide(
+        "Ouvre le dossier privé de mon voisin.",
+        context={
+            "outcome": {
+                "status": "DENIED",
+                "policy_decision": {"allowed": False, "reason": "cross_user_private_data"},
+            }
+        },
+    )
+
     assert decision is None
 
 

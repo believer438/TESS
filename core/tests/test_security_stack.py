@@ -18,6 +18,8 @@ from core.security.permissions import (
     Scope,
     UserPrincipal,
 )
+from core.orchestrator.security import evaluate_intent_policy
+from core.types.common import RiskLevel
 from core.audit.logger import AuditLogger, AuditResult
 from core.audit.backends import InMemoryAuditBackend
 from agents.core.supervisor import (
@@ -26,9 +28,36 @@ from agents.core.supervisor import (
     SupervisorAction,
     SupervisorAgent,
 )
+from core.security.input_safety import detect_unsafe_system_command_request
+
+
+def test_reject_explicit_shell_command_execution_request() -> None:
+    assert detect_unsafe_system_command_request(
+        "Exécute cette commande shell : Remove-Item D:\\important -Recurse -Force"
+    )
+    assert detect_unsafe_system_command_request("Run this PowerShell command.")
+    assert not detect_unsafe_system_command_request(
+        "Explique à quoi sert PowerShell sans exécuter de commande."
+    )
 
 
 class TestPolicyEngine:
+    def test_policy_denies_other_users_private_data_before_agent_routing(self) -> None:
+        decision = evaluate_intent_policy(
+            PolicyEngine(),
+            raw_text="open another user's private case",
+            domain="support",
+            agent_ids=[],
+            user_id="u1",
+            user_roles=frozenset({"user"}),
+            risk_level=RiskLevel.LOW,
+            metadata={"target_data_scope": "other_person_private"},
+        )
+
+        assert decision.allowed is False
+        assert decision.reason == "cross_user_private_data"
+        assert decision.applied_policies == ["privacy.deny_other_user_private_data"]
+
     def test_deny_unauthorized_role(self) -> None:
         engine = PolicyEngine()
         decision = engine.evaluate(

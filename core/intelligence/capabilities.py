@@ -31,10 +31,18 @@ def _relevance_score(item: dict[str, Any], query: str, domain: str) -> int:
         return 0
     searchable = " ".join(
         str(item.get(key, ""))
-        for key in ("id", "name", "description", "domains", "capabilities", "tools")
+        for key in (
+            "id", "name", "description", "domains", "capabilities", "keywords", "tools"
+        )
     ).casefold()
-    tokens = set(re.findall(r"[\wÀ-ÿ]+", query.casefold()))
-    entry_tokens = set(re.findall(r"[\wÀ-ÿ]+", searchable))
+    tokens = {
+        token for token in re.findall(r"[\wÀ-ÿ]+", query.casefold())
+        if len(token) > 3
+    }
+    entry_tokens = {
+        token for token in re.findall(r"[\wÀ-ÿ]+", searchable)
+        if len(token) > 3
+    }
     score = len(tokens & entry_tokens)
     normalized_query = re.sub(r"[^a-z0-9]", "", query.casefold())
     normalized_names = (
@@ -71,6 +79,32 @@ def compact_capability_catalog(
         item for item in list(catalog.get("tools", []))
         if isinstance(item, dict) and item.get("available_for_real_execution") is True
     ]
+    # A catalogue may already have passed through this compactor (the API
+    # prepares it before handing it to the classifier). Preserve its filtered
+    # routing candidates instead of falling back to every executable agent on
+    # the second pass.
+    registry_agents = catalog.get("routing_agents")
+    if not isinstance(registry_agents, list):
+        registry_agents = catalog.get("registered_agents")
+    if not isinstance(registry_agents, list):
+        registry_agents = catalog.get("agents", [])
+    routing_agents = [
+        item for item in registry_agents
+        if isinstance(item, dict) and item.get("id")
+    ]
+    if query.strip():
+        ranked_agents = [
+            (item, _relevance_score(item, query, domain))
+            for item in routing_agents
+        ]
+        ranked_agents.sort(key=lambda ranked: ranked[1], reverse=True)
+        best_score = ranked_agents[0][1] if ranked_agents else 0
+        routing_agents = [
+            item
+            for item, score in ranked_agents
+            if best_score > 0 and score == best_score
+        ]
+    routing_agents = routing_agents[:max_agents]
     if query.strip():
         agents.sort(key=lambda item: _relevance_score(item, query, domain), reverse=True)
     if domain not in {"general", ""}:
@@ -111,6 +145,21 @@ def compact_capability_catalog(
         "agents": [
             {key: item.get(key) for key in ("id", "name", "description", "domains", "capabilities", "tools", "permissions", "risk_level", "status", "available_for_real_execution") if key in item}
             for item in agents
+        ],
+        # The router needs to know which registered agent owns a domain even
+        # when that agent has no executable production tool. This list is for
+        # responsibility routing only; execution continues to use `agents`
+        # and `tools`, which contain available runtime capabilities only.
+        "routing_agents": [
+            {
+                key: item.get(key)
+                for key in (
+                    "id", "name", "description", "domains", "capabilities", "keywords",
+                    "status", "implementation_status", "available_for_real_execution",
+                )
+                if key in item
+            }
+            for item in routing_agents
         ],
         "tools": [
             {key: item.get(key) for key in ("id", "name", "description", "agents", "permissions", "risk_level", "confirmation_required", "connector_status", "connector_mode", "available_for_real_execution") if key in item}
@@ -165,7 +214,8 @@ def bound_capability_catalog(catalog: dict[str, Any], *, max_chars: int = 6000) 
         raise ValueError("max_chars doit être au moins égal à 20.")
     bounded = deepcopy(catalog)
     list_sections = (
-        "workflows", "services", "registered_agents", "platform_capabilities", "tools", "agents"
+        "workflows", "services", "registered_agents", "platform_capabilities",
+        "tools", "agents", "routing_agents",
     )
 
     def serialized() -> str:
@@ -361,6 +411,7 @@ def build_capability_catalog(
                 "description": getattr(definition, "description", ""),
                 "domains": list(getattr(definition, "supported_domains", []) or getattr(definition, "scope", [])),
                 "capabilities": list(getattr(definition, "capabilities", []) or getattr(definition, "can", [])),
+                "keywords": list(getattr(definition, "keywords", []) or []),
                 "tools": list(getattr(definition, "tools", [])),
                 "permissions": list(getattr(definition, "permissions", [])),
                 "risk_level": str(getattr(definition, "risk_level", "LOW")),

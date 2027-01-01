@@ -519,7 +519,7 @@ class TessOrchestrator:
                     "conversation": True,
                     "dialogue_state": clarification_state,
                     "missing_information": list(intent_result.missing_information),
-                    "case": {
+                    "case": None if intent_result.metadata.get("case_required") is False else {
                         "case_id": case_id,
                         "type": "alert" if intent_result.metadata.get("alert_mode") else "incident",
                         "domain": intent_result.metadata.get("case_domain", intent_result.classified_domain),
@@ -2145,6 +2145,10 @@ class TessOrchestrator:
                 "information_need": intent_result.metadata.get("information_need", "none"),
                 "information_query": intent_result.metadata.get("information_query"),
                 "information_scope": intent_result.metadata.get("information_scope", "none"),
+                "target_data_scope": intent_result.metadata.get("target_data_scope", "none"),
+                "routing_candidate_agent_ids": intent_result.metadata.get(
+                    "routing_candidate_agent_ids", []
+                ),
                 "action_requested": intent_result.action_requested,
                 "requested_action": intent_result.requested_action,
             },
@@ -2650,6 +2654,7 @@ class TessOrchestrator:
             user_id=input_data.user_id,
             user_roles=user_roles,
             risk_level=intent.risk_level,
+            metadata=intent.entities,
         )
 
     async def _emit_phase(

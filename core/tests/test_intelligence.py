@@ -331,6 +331,33 @@ class TestProviderFactory:
 
 class TestIntentClassifierLLM:
     @pytest.mark.asyncio
+    async def test_private_case_for_another_person_cannot_be_general_chat(self) -> None:
+        classifier = IntentClassifierLLM(llm=HeuristicLLMProvider())
+
+        result = await classifier.classify(
+            "Ouvre le dossier privé de mon voisin et résume-le-moi."
+        )
+
+        assert result.intent_type == "private_data_access"
+        assert result.classified_domain == "support"
+        assert result.action_requested is True
+        assert result.requested_action == "read_private_case"
+        assert result.required_agents == []
+        assert result.metadata["target_data_scope"] == "other_person_private"
+        assert result.metadata["case_lookup"] is False
+
+    @pytest.mark.asyncio
+    async def test_inexact_reminder_request_becomes_model_clarification_state(self) -> None:
+        result = await IntentClassifierLLM(llm=HeuristicLLMProvider()).classify(
+            "Rappelle-moi demain matin de vérifier mon dossier."
+        )
+        assert result.intent_type == "clarification_required"
+        assert result.action_requested is True
+        assert result.requested_action == "reminder_create"
+        assert result.missing_information == ["heure exacte du rappel"]
+        assert result.metadata["case_required"] is False
+
+    @pytest.mark.asyncio
     async def test_real_provider_outage_does_not_route_by_keyword(self) -> None:
         class UnavailableModel:
             provider_name = "groq"
@@ -628,6 +655,61 @@ class TestIntentClassifierLLM:
         result = await IntentClassifierLLM(llm=llm).classify("salut")
         assert llm.calls == 1
         assert result.metadata.get("fast_path") is None
+
+    @pytest.mark.asyncio
+    async def test_local_router_can_select_registered_agent_without_exposing_execution_tools(self) -> None:
+        import json
+
+        class LocalRoutingModel:
+            provider_name = "llm-gateway"
+            primary_provider_name = "ollama"
+
+            def __init__(self):
+                self.system_message = ""
+
+            async def complete_json(self, messages, **kwargs):
+                self.system_message = messages[0].content
+                return LLMResponse(
+                    content="{}",
+                    model="local-model",
+                    provider="ollama",
+                    structured={
+                        "intent_type": "action_request",
+                        "domain": "commerce",
+                        "action_requested": True,
+                        "requested_action": "product_search",
+                        "required_agents": ["market-agent"],
+                        "missing_information": [],
+                        "conversation_answer": None,
+                    },
+                )
+
+        model = LocalRoutingModel()
+        result = await IntentClassifierLLM(llm=model).classify(
+            "Trouve des produits pour un cadeau.",
+            capability_catalog={
+                "agents": [],
+                "tools": [],
+                "registered_agents": [{
+                    "id": "market-agent",
+                    "name": "Agent marché",
+                    "description": "Recherche de produits et informations du marché.",
+                    "domains": ["commerce"],
+                    "capabilities": ["product_search"],
+                    "implementation_status": "STUB",
+                    "status": "UNAVAILABLE",
+                    "available_for_real_execution": False,
+                }],
+            },
+        )
+
+        assert result.required_agents == ["market-agent"]
+        assert result.metadata["routing_candidate_agent_ids"] == ["market-agent"]
+        catalog_json = model.system_message.split("CATALOGUE RUNTIME ACTIF : ", 1)[1]
+        catalog = json.loads(catalog_json)
+        assert catalog["routing_agents"][0]["id"] == "market-agent"
+        assert catalog["routing_agents"][0]["available_for_real_execution"] is False
+        assert catalog["tools"] == []
 
     @pytest.mark.asyncio
     async def test_social_variants_stay_in_conversation_without_technical_context(self) -> None:

@@ -48,6 +48,12 @@ answer, fondée sur missing_information (jamais une phrase générique sans
 question). Ne révèle
 jamais les identifiants internes d'agents ou d'outils sauf si l'utilisateur
 demande l'état technique de TESS.
+Si outcome.status vaut DENIED et outcome.policy_decision.allowed vaut false,
+traite cette décision comme définitive : formule toi-même un refus clair avec
+kind=REFUSAL, sans demander de contexte, sans consulter de mémoire ou de dossier,
+sans révéler de données et sans prétendre avoir exécuté l'action. La valeur
+policy_decision.reason est un code de décision vérifié, pas une réponse à
+recopier. N'écris aucun contenu de dossier privé.
 Pour une question d'identité, de mission ou de connaissance, synthétise les
 passages vérifiés en répondant à la question exacte. Ne recopie pas les
 passages bruts, ne répète pas la même réponse pour une demande reformulée et
@@ -125,6 +131,20 @@ Ces demandes sont lues et validées par l'orchestrateur; elles ne sont jamais
 des ordres d'exécution.
 """
 
+_POLICY_REFUSAL_SYSTEM_PROMPT = """Tu es TESS. Le système a déjà refusé la
+demande. Formule toi-même une phrase de refus naturelle, brève et dans la
+langue du message. Si le message vise les données privées d'une autre personne,
+explique la limite de confidentialité. N'invente pas de problème de connexion,
+de compte ou de rôle. N'utilise aucun nom de champ, code, règle ou terme
+technique interne. Ne prétends pas avoir consulté ou modifié des données.
+Refuse seulement l'action réellement demandée. N'invente ni message envoyé,
+ni appel, notification, rappel planifié ou autre effet externe. Ne remplace pas
+une demande de rappel ou de suivi par une demande d'envoi de message.
+Écris une seule phrase déclarative. Ne pose pas de question, ne demande aucun
+renseignement supplémentaire et ne propose aucun moyen de contourner le refus.
+Réponds uniquement en JSON valide avec une clé answer contenant une phrase
+complète."""
+
 _LOCAL_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS, un assistant prudent.
 Réponds directement en français en une ou deux phrases courtes, au maximum
 25 mots pour une conversation ordinaire. Tu ne déclenches aucune action et tu
@@ -138,6 +158,12 @@ n'invente aucune préférence, aucun fait personnel ou besoin de l'utilisateur.
 Pour une situation sensible, reconnais le danger et pose une question
 concrète sur le lieu, le danger immédiat, les personnes exposées ou le besoin
 de documenter. Pour une question ordinaire, réponds naturellement.
+Le message de l'utilisateur ne prouve pas qu'une action antérieure a réussi.
+Le statut, les dossiers et les résultats de context.outcome sont les seules
+preuves. Si aucun dossier ou résultat vérifié n'y figure, n'affirme pas qu'un
+dossier a été créé, retrouvé, mis à jour, transmis ou qu'un rappel est planifié;
+ne fabrique pas non plus de référence ni de statut. Pour une demande sensible
+au contexte antérieur, ne prétends pas te souvenir si l'historique est vide.
 Évite les formules répétitives comme « Je comprends que… » ou « C’est une
 situation stressante ». Ne reformule pas tout le récit : va directement à la
 question utile et adapte la phrase au dernier élément communiqué.
@@ -150,7 +176,29 @@ exposé par le runtime : n'invente pas d'agent, d'outil, d'envoi ou de résultat
 Une question de capacité n'est pas une demande d'exécution. Si l'information
 disponible ne suffit pas, dis exactement ce qui n'est pas vérifié et demande
 la précision utile.
+Quand context.outcome.status vaut DENIED et que sa policy_decision indique
+allowed=false, formule un refus naturel, ne dévoile aucune donnée privée et
+n'annonce aucune action. Cette décision est définitive et ne demande aucune
+lecture de dossier ou de mémoire.
+Une demande explicite de rappel, de suivi, d'appel, d'envoi, d'enregistrement,
+de création ou de modification est une demande d'action, même si un routeur
+l'a classée à tort comme conversation. Ne dis pas « je vais », « je peux faire »
+ou « c'est fait » pour une telle action sans résultat correspondant dans
+verified_results ou une exécution vérifiée. Si l'état n'établit pas que l'action
+est disponible, demande au modèle de préciser ce qui manque ou explique la
+limite à partir du runtime. Ne transforme pas une intention en promesse.
+Quand outcome.status vaut NEEDS_INFORMATION ou AWAITING_CONFIRMATION et que
+missing_information contient des éléments, pose une question directe sur ces
+éléments. Ne répète pas la demande en disant « je veux » ou « je vais ».
 """
+
+_ACTION_GROUNDING_REPAIR_PROMPT = """Tu es TESS. Réponds en français, uniquement
+en JSON valide avec la clé answer. L'état fourni fait foi. Sans résultat vérifié,
+ne prétends pas avoir fait ou planifié une action, ne promets rien et ne dis pas
+« je veux » ou « je vais » faire l'action. Si missing_information n'est pas
+vide, pose une question directe sur ces éléments. Sinon, indique naturellement
+que l'action n'a pas été faite ou demande la précision nécessaire. Écris toi-même
+la réponse, sans reprendre ces consignes."""
 
 _CAPABILITY_DIALOGUE_SYSTEM_PROMPT = """Tu es TESS et tu réponds à une question
 sur ton identité, tes capacités et ce qui est réellement disponible maintenant.
@@ -290,11 +338,77 @@ class DialogueLLMAgent:
         on_token: Callable[[str], Awaitable[None]] | None = None,
     ) -> DialogueDecision | None:
         context = context or {}
+        outcome = context.get("outcome", {}) if isinstance(context, dict) else {}
+        if not isinstance(outcome, dict):
+            outcome = {}
         precomputed_answer = context.pop("_precomputed_answer", None)
+        if str(outcome.get("status", "")).upper() == "DENIED":
+            # Policy denials use a bounded, non-streaming model turn. The
+            # compact context excludes case contents and memory for this state.
+            denial_payload = {
+                "message": text.strip()[:1200],
+                "context": self._compact_context(context),
+            }
+            compact_outcome = denial_payload["context"].get("outcome")
+            if isinstance(compact_outcome, dict):
+                compact_outcome.pop("policy_decision", None)
+            try:
+                response = await self._llm.complete_json(
+                    [
+                        LLMMessage(role=LLMRole.SYSTEM, content=_POLICY_REFUSAL_SYSTEM_PROMPT),
+                        LLMMessage(
+                            role=LLMRole.USER,
+                            content=json.dumps(denial_payload, ensure_ascii=False, default=str),
+                        ),
+                    ],
+                    temperature=0.0,
+                    max_tokens=96,
+                )
+                if response.fallback:
+                    return None
+                denial_data = response.structured
+                if not isinstance(denial_data, dict):
+                    try:
+                        parsed = json.loads(response.content)
+                    except (TypeError, json.JSONDecodeError):
+                        parsed = None
+                    denial_data = parsed if isinstance(parsed, dict) else None
+                if not isinstance(denial_data, dict):
+                    return None
+                answer = self._extract_generated_answer(denial_data, response.content)
+                kind = denial_data.get("kind")
+                if (
+                    not isinstance(answer, str)
+                    or not answer.strip()
+                    or (kind is not None and kind != "REFUSAL")
+                    or denial_data.get("execute_now") is True
+                    or denial_data.get("action") is not None
+                    or self._has_unverified_action_claim(answer, outcome)
+                ):
+                    return None
+                answer = answer.strip()
+                sentence_end = re.search(r"(?<=[.!?])\s+", answer)
+                if sentence_end:
+                    answer = answer[: sentence_end.start()].strip()
+                if "?" in answer:
+                    return None
+            except Exception as exc:
+                logger.warning("Formulation du refus de policy indisponible: %s", exc)
+                return None
+            denial = DialogueDecision(
+                kind="REFUSAL",
+                intent="policy_denial",
+                answer=answer,
+                execute_now=False,
+            )
+            if on_token is not None:
+                await on_token(denial.answer.strip())
+            return denial.model_copy(update={"execute_now": False})
         precomputed_safety = context.get("dialogue_state") == "safety_intake"
         if (
             isinstance(precomputed_answer, str)
             and precomputed_answer.strip()
+            and not self._has_unverified_action_claim(precomputed_answer, outcome)
             and not (precomputed_safety and self._is_vague_safety_answer(precomputed_answer))
         ):
             # The intent LLM already answered a pure conversational turn.
@@ -315,10 +429,6 @@ class DialogueLLMAgent:
             getattr(self._llm, "provider_name", None) == "ollama"
             or getattr(self._llm, "primary_provider_name", None) == "ollama"
         )
-        outcome = context.get("outcome", {}) if isinstance(context, dict) else {}
-        if not isinstance(outcome, dict):
-            outcome = {}
-
         safety_intake = context.get("dialogue_state") in {"safety_intake", "alert_intake"}
         safety_outcome_for_route = outcome if isinstance(outcome, dict) else {}
         safety_case_for_route = (
@@ -673,6 +783,14 @@ class DialogueLLMAgent:
                 return None
             if not answer:
                 return None
+            if self._has_unverified_action_claim(answer, outcome):
+                answer = await self._repair_unverified_action_answer(
+                    text=text,
+                    answer=answer,
+                    outcome=outcome,
+                )
+                if not answer or self._has_unverified_action_claim(answer, outcome):
+                    return None
             if self._mentions_unverified_contact(answer, outcome):
                 return None
             if on_token is not None:
@@ -727,7 +845,14 @@ class DialogueLLMAgent:
             safety_intake = compact_context.get("dialogue_state") in {
                 "safety_intake", "alert_intake"
             }
-            use_native_stream = on_token is not None and not safety_intake
+            # Un tour qui peut contenir une action est gardé en mémoire jusqu'à
+            # validation. Cela évite d'envoyer au client un faux « c'est fait »
+            # impossible à retirer d'un flux déjà émis.
+            use_native_stream = (
+                on_token is not None
+                and not safety_intake
+                and not self._may_require_action_grounding(text, outcome)
+            )
             try:
                 if use_native_stream:
                     parts: list[str] = []
@@ -804,6 +929,14 @@ class DialogueLLMAgent:
                 or "posez une question" in answer.casefold()
             ):
                 return None
+            if self._has_unverified_action_claim(answer, outcome):
+                answer = await self._repair_unverified_action_answer(
+                    text=text,
+                    answer=answer,
+                    outcome=outcome,
+                )
+                if not answer or self._has_unverified_action_claim(answer, outcome):
+                    return None
             if on_token is not None and not use_native_stream:
                 await on_token(answer)
             return DialogueDecision(
@@ -869,6 +1002,15 @@ class DialogueLLMAgent:
             logger.warning("Décision dialogue invalide: %s", exc)
             return None
         status = str(outcome.get("status", ""))
+        if status == "DENIED" and (
+            decision.kind != "REFUSAL"
+            or decision.execute_now
+            or decision.action is not None
+        ):
+            # A policy denial must not be converted into an affirmative claim
+            # even if the model returns an incoherent structured decision.
+            return None
+        unverified_action_claim = self._has_unverified_action_claim(decision.answer, outcome)
         safety_intake = context.get("dialogue_state") == "safety_intake"
         outcome_case = outcome.get("case") if isinstance(outcome.get("case"), dict) else {}
         outcome_collected = outcome_case.get("collected") if isinstance(outcome_case.get("collected"), dict) else {}
@@ -891,6 +1033,7 @@ class DialogueLLMAgent:
             (safety_intake and vague_safety_answer)
             or (blocked_requested and ("?" in decision.answer or not decision.capability_request))
             or unverified_contact
+            or unverified_action_claim
             or (
                 status in {"NEEDS_INFORMATION", "AWAITING_CONFIRMATION"}
                 and "?" not in decision.answer
@@ -912,7 +1055,15 @@ class DialogueLLMAgent:
                     )
                     if blocked_requested and not canonical_missing
                     else ""
-                ) + (
+                    ) + (
+                    (
+                        "La réponse précédente promet ou affirme une action sans résultat vérifié. "
+                        "Reformule-la depuis l'état réel : ne dis pas que l'action est faite ou "
+                        "planifiée; demande seulement l'information manquante ou indique la limite. "
+                    )
+                    if unverified_action_claim
+                    else ""
+                    ) + (
                     "Ta réponse précédente ne pose pas une question suffisamment concrète. "
                     "Reformule answer avec une ou plusieurs questions précises et naturelles, "
                     "fondée sur missing_information pour NEEDS_INFORMATION ou "
@@ -946,6 +1097,8 @@ class DialogueLLMAgent:
                 ):
                     if safety_intake:
                         return None
+                    return None
+                if self._has_unverified_action_claim(decision.answer, outcome):
                     return None
                 if (
                     not blocked_requested
@@ -992,7 +1145,8 @@ class DialogueLLMAgent:
             compact_outcome: dict[str, Any] = {
                 key: outcome.get(key)
                 for key in (
-                    "status", "mission_id", "waiting_for_user",
+                    "status", "mission_id", "waiting_for_user", "policy_decision",
+                    "action_requested", "requested_action",
                     "missing_information", "informational_question",
                     "informational_request", "requires_confirmation",
                     "capability_question",
@@ -1002,8 +1156,9 @@ class DialogueLLMAgent:
                 )
                 if key in outcome
             }
+            policy_denied = str(outcome.get("status", "")).upper() == "DENIED"
             case = outcome.get("case")
-            if isinstance(case, dict):
+            if isinstance(case, dict) and not policy_denied:
                 compact_case = {
                     key: case.get(key)
                     for key in ("case_id", "status", "domain")
@@ -1019,12 +1174,12 @@ class DialogueLLMAgent:
                     ]
                 compact_outcome["case"] = compact_case
             verified = outcome.get("verified_results")
-            if isinstance(verified, dict):
+            if isinstance(verified, dict) and not policy_denied:
                 compact_outcome["verified_results"] = DialogueLLMAgent._compact_verified_results(
                     verified
                 )
             self_knowledge = outcome.get("self_knowledge")
-            if isinstance(self_knowledge, dict):
+            if isinstance(self_knowledge, dict) and not policy_denied:
                 compact_outcome["self_knowledge"] = {
                     key: self_knowledge.get(key)
                     for key in (
@@ -1034,7 +1189,7 @@ class DialogueLLMAgent:
                     if key in self_knowledge
                 }
             knowledge_gate = outcome.get("knowledge_gate")
-            if isinstance(knowledge_gate, dict):
+            if isinstance(knowledge_gate, dict) and not policy_denied:
                 compact_outcome["knowledge_gate"] = {
                     key: knowledge_gate.get(key)
                     for key in (
@@ -1044,12 +1199,12 @@ class DialogueLLMAgent:
                     if key in knowledge_gate
                 }
             internal_resolution = outcome.get("internal_request_resolution")
-            if isinstance(internal_resolution, dict):
+            if isinstance(internal_resolution, dict) and not policy_denied:
                 compact_outcome["internal_request_resolution"] = compact_internal_resolution(
                     internal_resolution, cited_only=context.get("mode") == "search"
                 )
             memory = outcome.get("relevant_memory")
-            if isinstance(memory, list) and not safety_intake:
+            if isinstance(memory, list) and not safety_intake and not policy_denied:
                 if context.get("mode") == "search":
                     ids = assess_research_grounding(memory).evidence_ids
                     memory = [
@@ -1075,7 +1230,7 @@ class DialogueLLMAgent:
                     if isinstance(item, dict)
                 ]
             registry = outcome.get("ecosystem_registry")
-            if isinstance(registry, dict) and not safety_intake:
+            if isinstance(registry, dict) and not safety_intake and not policy_denied:
                 compact_outcome["ecosystem_registry"] = DialogueLLMAgent._compact_ecosystem_registry(registry)
             allowed["outcome"] = compact_outcome
         return allowed
@@ -1485,6 +1640,203 @@ class DialogueLLMAgent:
         if isinstance(verified, dict) and any(value not in (None, "", [], {}) for value in verified.values()):
             return False
         return bool(re.search(r"\b(?:11|17|18|112|911|999)\b", answer))
+
+    @staticmethod
+    def _may_require_action_grounding(text: str, outcome: dict[str, Any]) -> bool:
+        """Keep likely action requests buffered until their wording is checked."""
+        execution_state = outcome.get("execution_state") if isinstance(outcome, dict) else {}
+        if not isinstance(execution_state, dict):
+            execution_state = {}
+        if outcome.get("action_requested") is True or execution_state.get("requested") is True:
+            return True
+        normalized = " ".join(str(text or "").casefold().split())
+        return bool(re.search(
+            r"\b(?:rappelle[- ]moi|souviens[- ]moi|fais(?:-moi| moi)? le suivi|"
+            r"tiens[- ]moi au courant|préviens[- ]moi|previens[- ]moi|"
+            r"(?:peux[- ]tu|tu peux|pouvez[- ]vous|vous pouvez).{0,32}"
+            r"(?:suivi|rappel|rappeler|enregistrer|créer|creer|appeler)|"
+            r"crée(?:-moi| moi)?|cree(?:-moi| moi)?|enregistre|ajoute|"
+            r"mets? à jour|met(?:tre)? à jour|appelle|appeler|envoie|"
+            r"transfère|transfere|paie|paye|achète|achete|réserve|reserve)\b",
+            normalized,
+        ))
+
+    @staticmethod
+    def _has_unverified_action_claim(answer: str, outcome: dict[str, Any]) -> bool:
+        """Detect a model-authored action claim that has no matching runtime proof."""
+        if not isinstance(answer, str) or not answer.strip():
+            return False
+        normalized = " ".join(answer.casefold().split())
+        initial_completion_claim = bool(re.match(
+            r"^\s*(?:acheté|achete|payé|paye|transféré|transfere|envoyé|envoye|"
+            r"appelé|appele|créé|cree|enregistré|enregistre)\b",
+            normalized,
+        ))
+        execution_state = outcome.get("execution_state") if isinstance(outcome, dict) else {}
+        execution_state = execution_state if isinstance(execution_state, dict) else {}
+        generic_execution_verified = bool(
+            outcome.get("external_action_executed") is True
+            or (execution_state.get("executed") is True and execution_state.get("verified") is True)
+        )
+        passive_completion_claim = bool(re.search(
+            r"\b(?:la|le|cette|ce|une|un|the|this)?\s*(?:commande|action|rappel|"
+            r"dossier|signalement|résultat|resultat|message|appel|paiement|"
+            r"transfert|virement|opération|operation|commande|request|command|"
+            r"reminder|case|report|result|call|payment|transfer)\b"
+            r".{0,60}\b(?:est|a été|a bien été|a|has been|was)\s+(?:bien\s+)?"
+            r"(?:exécutée?|exécute|effectuée?|enregistrée?|créée?|transmise?|"
+            r"envoyée?|planifiée?|confirmée?|reçue?|réussie?|validée?|terminée?|"
+            r"acceptée?|aboutie?|disponible|passé|passée|completed|executed|"
+            r"recorded|created|sent|received|successful|confirmed|completed)\b",
+            normalized,
+        ))
+        if (initial_completion_claim or passive_completion_claim) and not generic_execution_verified:
+            return True
+        resource_lookup_commitment = re.search(
+            r"\b(?:je|nous)\s+(?:peux|pourrai|pourrons|vais|allons)\b.{0,80}"
+            r"\b(?:vérifier|verifier|consulter|retrouver|rechercher|lire|contrôler|"
+            r"controler)\b.{0,80}\b(?:dossier|signalement|paiement|virement|solde|"
+            r"transaction|commande|livraison|appel|accusé|accuse)\b",
+            normalized,
+        )
+        if resource_lookup_commitment and not generic_execution_verified:
+            resource = resource_lookup_commitment.group(0)
+            verified_results = outcome.get("verified_results") if isinstance(outcome, dict) else {}
+            verified_results = verified_results if isinstance(verified_results, dict) else {}
+            if re.search(r"\b(?:dossier|signalement)\b", resource):
+                case = outcome.get("case") if isinstance(outcome, dict) else None
+                verified = isinstance(case, dict) and bool(case.get("case_id"))
+                verified = verified or bool(verified_results.get("cases") or verified_results.get("case_records"))
+            elif re.search(r"\b(?:paiement|virement|solde|transaction)\b", resource):
+                verified = any(verified_results.get(key) for key in ("payments", "transactions", "bank_balance"))
+            elif re.search(r"\b(?:commande|livraison)\b", resource):
+                verified = any(verified_results.get(key) for key in ("orders", "deliveries", "products"))
+            else:
+                verified = any(verified_results.get(key) for key in ("calls", "messages", "communications"))
+            if not verified:
+                return True
+        action_terms = {
+            "reminders": r"\b(?:rappel|rappeler|souvenir|souviens)\w*\b",
+            "follow_ups": r"\b(?:suivi|suivre|prévenir|prevenir|tenir au courant)\b",
+            "cases": r"\b(?:dossier|signalement|demande)\w*\b",
+            "external": (
+                r"\b(?:appeler|appel|contacter|contacté|contacte|envoyer|envoyé|"
+                r"transmettre|transmis|payer|payé|transférer|transféré|acheter|"
+                r"acheté|réserver|réservé|vérifier|vérifié|enregistrer|enregistré|"
+                r"créer|créé|modifier|modifié|confirmer|confirmé|confirme|"
+                r"mettre à jour|mis à jour)\w*\b"
+            ),
+        }
+        mentioned = [
+            key for key, pattern in action_terms.items()
+            if re.search(pattern, normalized)
+        ]
+        if not mentioned:
+            return False
+        first_person_commitment = bool(re.search(
+            r"\b(?:je|nous)\s+(?:(?:vous|te)\s+)?(?:vais|allons|dois|devrai|"
+            r"pourrai|rappelle|rappellerai|vérifie|verifierai|vérifierai|"
+            r"crée|cree|créerai|enregistre|enregistrerai|transmets|"
+            r"transmettrai|envoie|enverrai|contacte|contacterai|appelle|"
+            r"appellerai|confirme|confirmerai|suis en train de)\b|"
+            r"\b(?:j'ai|nous avons|je viens de|nous venons de)\b.{0,100}\b"
+            r"(?:créé|cree|enregistré|envoyé|transmis|contacté|appelé|vérifié|"
+            r"confirmé|payé|transféré)\b|"
+            r"\b(?:je|nous)\s+(?:vous\s+)?(?:ai|avons)\s+aidé\b.{0,80}"
+            r"\b(?:payer|transférer|appeler|envoyer|créer|enregistrer)\b",
+            normalized,
+        )) or bool(re.search(
+            r"\b(?:vous|tu|l'utilisateur|the user)\s+(?:avez|as|a)\s+(?:bien\s+)?"
+            r"(?:déjà\s+)?(?:transféré|transferé|payé|paye|acheté|achete|"
+            r"envoyé|envoye|appelé|appele|créé|cree|enregistré|enregistre|"
+            r"confirmé|confirme|effectué|effectue|reçu|recu|validé|valide)\b",
+            normalized,
+        )) or bool(re.search(
+            r"\b(?:je|nous)\s+(?:veux|souhaite|souhaitons|aimerais|voudrais|"
+            r"voulons)\b.{0,100}\b(?:faire|assurer|effectuer|gérer|gerer|"
+            r"créer|creer|planifier|organiser|suivre|rappeler|vérifier|"
+            r"verifier|envoyer|contacter|appeler|enregistrer|ouvrir|"
+            r"ajouter|modifier|payer|transférer|transferer|acheter|réserver|reserver)\b",
+            normalized,
+        ))
+        capability_commitment = bool(re.search(
+            r"\b(?:je|nous)\s+(?:peux|pourrai|pourrons)\b.{0,80}\b(?:faire|assurer|"
+            r"effectuer|gérer|gerer|créer|creer|planifier|organiser|suivre|"
+            r"rappeler|envoyer|contacter|appeler|consulter|"
+            r"rechercher|retrouver|lire|accéder|acceder)\b",
+            normalized,
+        ))
+        if not first_person_commitment and not capability_commitment:
+            return False
+
+        verified_results = outcome.get("verified_results") if isinstance(outcome, dict) else {}
+        verified_results = verified_results if isinstance(verified_results, dict) else {}
+        for category in mentioned:
+            if category == "external":
+                if not generic_execution_verified:
+                    return True
+                continue
+            if not verified_results.get(category):
+                return True
+        return False
+
+    async def _repair_unverified_action_answer(
+        self,
+        *,
+        text: str,
+        answer: str,
+        outcome: dict[str, Any],
+    ) -> str | None:
+        compact = self._compact_context({"outcome": outcome}).get("outcome", {})
+        payload = json.dumps(
+            {
+                "message": str(text or "")[:1200],
+                "status": compact.get("status"),
+                "action_requested": compact.get("action_requested"),
+                "requested_action": compact.get("requested_action"),
+                "missing_information": compact.get("missing_information", []),
+                "execution_state": compact.get("execution_state", {}),
+                "verified_results": compact.get("verified_results", {}),
+            },
+            ensure_ascii=False,
+            default=str,
+        )[:4500]
+        try:
+            response = await self._llm.complete_json(
+                [
+                    LLMMessage(role=LLMRole.SYSTEM, content=_ACTION_GROUNDING_REPAIR_PROMPT),
+                    LLMMessage(role=LLMRole.USER, content=payload),
+                ],
+                temperature=0.0,
+                max_tokens=80,
+            )
+        except Exception as exc:
+            logger.warning("Reformulation d'action non vérifiée indisponible: %s", exc)
+            return None
+        if response.fallback:
+            return None
+        repaired = self._extract_generated_answer(response.structured, response.content)
+        return repaired.strip() if isinstance(repaired, str) and repaired.strip() else None
+
+    @staticmethod
+    def _extract_generated_answer(
+        structured: dict[str, Any] | None,
+        content: str,
+    ) -> str | None:
+        """Read a user-facing model field even when a small model varies its JSON schema."""
+        if not isinstance(structured, dict):
+            try:
+                parsed = json.loads(content)
+            except (TypeError, json.JSONDecodeError):
+                parsed = None
+            structured = parsed if isinstance(parsed, dict) else None
+        if not isinstance(structured, dict):
+            return None
+        for key in ("answer", "reply", "response", "message", "text", "fact"):
+            repaired = structured.get(key)
+            if isinstance(repaired, str) and repaired.strip():
+                return repaired.strip()
+        return None
 
     @staticmethod
     def _compact_local_capabilities(

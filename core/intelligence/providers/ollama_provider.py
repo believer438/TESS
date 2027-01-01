@@ -66,7 +66,11 @@ class OllamaLLMProvider(LLMProvider):
             "keep_alive": "10m",
             "options": options,
         }
-        # Le prompt demande déjà le schéma; TESS parse et valide la sortie.
+        if json_mode:
+            # Ollama supports constrained JSON output natively. Asking only in
+            # the prompt is unreliable with small local models and can make
+            # the classifier silently fall back to a general intent.
+            payload["format"] = "json"
 
         async with httpx.AsyncClient(timeout=self._settings.ollama_timeout_seconds) as client:
             response = await client.post(f"{self._base_url}/api/chat", json=payload)

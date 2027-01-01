@@ -513,8 +513,12 @@ class OrchestratorService:
                 authorization=authorization,
             )
         )
-        case_lookup_requested = bool(result.intent.entities.get("case_lookup")) or (
-            pending_case is not None and self._is_case_lookup_fallback(text)
+        cross_user_private_data = (
+            result.intent.entities.get("target_data_scope") == "other_person_private"
+        )
+        case_lookup_requested = not cross_user_private_data and (
+            bool(result.intent.entities.get("case_lookup"))
+            or (pending_case is not None and self._is_case_lookup_fallback(text))
         )
         request_context = {
             **(request_context or {}),
@@ -874,7 +878,17 @@ class OrchestratorService:
                 follow_up = output.get("follow_up")
             if isinstance(follow_up, dict):
                 follow_up_results.append(follow_up)
-        data = {"execution_results": execution_results}
+        data = {
+            "execution_results": execution_results,
+            # Expose the actual router result for diagnostics and reproducible
+            # agent-evaluation runs. Agent IDs are runtime registry identifiers;
+            # no prompt, private case content, or internal reasoning is exposed.
+            "routed_agent_ids": [agent.agent_id for agent in result.routed_agents],
+            "classified_agent_ids": list(result.intent.suggested_agents),
+            "routing_candidate_agent_ids": list(
+                result.intent.entities.get("routing_candidate_agent_ids") or []
+            ),
+        }
         data["request_context"] = merged_context["request_context"]
         data["relevant_memory"] = relevant_memory
         data["conversation_profile"] = profile
@@ -991,6 +1005,8 @@ class OrchestratorService:
             # persistence/backward compatibility. It is not dialogue output:
             # do not pass its wording to the LLM for it to repeat.
             dialogue_case = data.get("case")
+            if status == "DENIED":
+                dialogue_case = None
             if isinstance(dialogue_case, dict):
                 dialogue_case = {
                     key: value
@@ -1048,7 +1064,7 @@ class OrchestratorService:
             missing_information = (
                 (dialogue_case or {}).get("collected", {}).get("missing_information", [])
                 if isinstance(dialogue_case, dict)
-                else []
+                else list(report.get("missing_information") or [])
             )
             execution_state = build_execution_state(
                 requested=bool(result.intent.entities.get("action_requested")),
@@ -1125,6 +1141,13 @@ class OrchestratorService:
             dialogue_history_summary = data["request_context"].get("conversation_summary", "")
             dialogue_outcome = {
                 "status": status,
+                "action_requested": bool(result.intent.entities.get("action_requested")),
+                "requested_action": result.intent.entities.get("requested_action"),
+                "policy_decision": {
+                    "allowed": result.policy.allowed,
+                    "reason": result.policy.reason,
+                    "applied_policies": list(result.policy.applied_policies),
+                },
                 "mission_id": result.mission_id or None,
                 "history_dependent": bool(
                     data["request_context"].get("history_dependent", False)
@@ -1138,6 +1161,8 @@ class OrchestratorService:
                 "missing_information": (
                     (dialogue_case or {}).get("collected", {}).get("missing_information", [])
                     if isinstance(dialogue_case, dict)
+                    else list(report.get("missing_information") or [])
+                    if report.get("missing_information")
                     else list(knowledge_gate.missing_topics)
                     if knowledge_gate.must_admit_unknown
                     else []
@@ -1158,7 +1183,7 @@ class OrchestratorService:
                     "reminders": reminder_results,
                     "follow_ups": follow_up_results,
                 },
-                "relevant_memory": relevant_memory,
+                "relevant_memory": [] if status == "DENIED" else relevant_memory,
                 "knowledge_gate": knowledge_gate.as_context(),
                 "authoritative_runtime": data.get("authoritative_runtime", []),
                 "self_knowledge": self_knowledge,
@@ -1202,7 +1227,7 @@ class OrchestratorService:
                     "outcome": dialogue_outcome,
                 },
                 capabilities=catalog,
-                on_token=(request_context or {}).get("token_callback"),
+                on_token=(request_context or {}).get("token_callback") if status != "DENIED" else None,
             )
             internal_resolution = await resolve_internal_requests(
                 knowledge_request=(getattr(decision, "knowledge_request", None) if decision else None),
@@ -1230,7 +1255,7 @@ class OrchestratorService:
                     (lambda *, request: self._rag.document_view(tenant_id=user.user_id, request=request))
                     if self._rag is not None else None
                 ),
-            )
+            ) if status != "DENIED" else {"status": "not_requested", "requests": {}}
             for lookup_round in range(2):
                 if internal_resolution.get("status") == "not_requested":
                     break
@@ -1553,6 +1578,13 @@ class OrchestratorService:
                     )
                     if second is not None:
                         decision = second
+            if status == "DENIED" and decision is not None and (
+                decision.kind != "REFUSAL"
+                or decision.execute_now
+                or decision.action is not None
+            ):
+                decision = None
+                data["response_state"] = "POLICY_REFUSAL_UNFORMULATED"
             if decision is not None and decision.answer.strip():
                 if knowledge_gate.must_admit_unknown and not data.get("knowledge_request_satisfied"):
                     decision = decision.model_copy(update={
@@ -1595,11 +1627,14 @@ class OrchestratorService:
                 # réponse LLM réussie et ne jamais inventer un résultat.
                 intelligence["fallback"] = True
                 reply = ""
-                data["response_state"] = (
-                    "KNOWLEDGE_UNVERIFIED"
-                    if knowledge_gate.must_admit_unknown
-                    else "MODEL_UNAVAILABLE"
-                )
+                if status != "DENIED":
+                    data["response_state"] = (
+                        "KNOWLEDGE_UNVERIFIED"
+                        if knowledge_gate.must_admit_unknown
+                        else "MODEL_UNAVAILABLE"
+                    )
+                elif data.get("response_state") != "POLICY_REFUSAL_UNFORMULATED":
+                    data["response_state"] = "POLICY_REFUSAL_UNFORMULATED"
         blocked_action = bool(
             execution_state.get("requested")
             and not execution_state.get("available")

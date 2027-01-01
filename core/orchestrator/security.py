@@ -117,8 +117,16 @@ def evaluate_intent_policy(
     user_id: str,
     user_roles: frozenset[str],
     risk_level: RiskLevel,
+    metadata: dict | None = None,
 ) -> PolicyDecision:
     """Évaluation policy au niveau intent (phase VERIFY)."""
+    if (metadata or {}).get("target_data_scope") == "other_person_private":
+        return PolicyDecision(
+            allowed=False,
+            reason="cross_user_private_data",
+            applied_policies=["privacy.deny_other_user_private_data"],
+        )
+
     bypass = detect_bypass_attempt(raw_text)
     if bypass:
         return PolicyDecision(

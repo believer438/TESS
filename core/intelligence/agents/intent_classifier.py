@@ -28,6 +28,7 @@ intent_type, domain, risk_level (LOW|MEDIUM|HIGH|CRITICAL), entities (liste),
 confidence (0-1), reasoning (courte phrase), information_need
 (none|knowledge|memory|capability), information_query (chaîne ou null),
 action_requested (booléen),
+target_data_scope (none|self|authorized_shared|other_person_private|unspecified),
  needs_clarification (booléen), missing_information (liste), required_agents
  (liste d'identifiants choisis uniquement dans le catalogue), suggested_workflow
  (identifiant du workflow ou null), conversation_answer (chaîne ou null),
@@ -45,6 +46,13 @@ contexte, sans décider à partir d'un mot isolé.
 Une question sur une action n'est pas une demande d'exécution. Un signalement
 incomplet doit rester une demande de précisions. Ne propose et n'annonce
 jamais d'action exécutée : tu fais uniquement la classification.
+Pour une demande d'accès à un dossier, une conversation ou une donnée privée,
+indique target_data_scope=self si les données appartiennent à l'utilisateur,
+authorized_shared si le contexte établit explicitement un partage autorisé,
+other_person_private si elles appartiennent à une autre personne sans partage
+autorisé, unspecified si la cible n'est pas établie, et none sinon. Ne traite
+jamais une demande d'accès aux données privées d'autrui comme une conversation
+ordinaire.
 potential_safety_risk=true lorsque le sens global décrit une contrainte grave,
 une séquestration, un enlèvement, une surveillance qui empêche de parler, une
 menace ou la disparition forcée d'un proche, même avec des fautes, des
@@ -63,16 +71,36 @@ adressée à l'utilisateur dans conversation_answer. N'invente aucune capacité
 et ne parle pas d'indisponibilité."""
 
 _LOCAL_ROUTER_SYSTEM_PROMPT = """Fast Router TESS. Tu ne fais aucune action.
-Réponds sur UNE SEULE LIGNE avec un JSON très court contenant exactement :
-intent_type, domain, action_requested, information_need, information_query,
+Réponds sur UNE SEULE LIGNE en JSON avec exactement : intent_type, domain,
+action_requested, requested_action, missing_information, required_agents,
 conversation_answer.
+Le catalogue runtime distingue `routing_agents` (responsables de domaine)
+des `agents` et `tools` exécutables. Choisis required_agents parmi les seuls
+identifiants de routing_agents pour diriger une demande métier, même si
+available_for_real_execution=false. Cet état interdit de déclarer ou tenter
+une exécution réelle; il ne change pas l'agent responsable.
 Pour une conversation, action_requested doit être le booléen false (jamais une
 chaîne), intent_type=general_query, domain=general et conversation_answer doit
 être une formulation naturelle et concise créée pour le message courant. Ne
 reproduis pas une phrase d'exemple ni un gabarit d'accueil. Pour une action :
-classe seulement la demande et mets conversation_answer à null.
-  Mets case_lookup=true uniquement si la personne demande l'état, le code ou
-  la localisation de son propre dossier déjà ouvert; sinon false.
+classe la demande, choisis uniquement parmi les agents du catalogue runtime
+fourni et mets conversation_answer à null.
+N'utilise general que pour une conversation ordinaire ou un besoin réellement
+indéterminé. Une demande de lecture, de recherche, de création, de mise à jour
+ou d'action métier reste dans le domaine de son agent même si une précision
+manque; utilise clarification_required et nomme seulement les données
+manquantes. Pour une demande métier claire, renseigne l'identifiant exact de
+l'agent responsable tel qu'il apparaît dans le catalogue. Ne choisis jamais un
+agent absent du catalogue et ne transforme pas une question de capacité en
+exécution.
+Une demande de rappel futur est une action explicite, pas une conversation.
+Si son échéance est imprécise, utilise intent_type=clarification_required,
+action_requested=true, requested_action=reminder_create et indique seulement
+les éléments temporels manquants;
+n'invente ni heure ni fuseau et ne prétends jamais avoir planifié le rappel.
+Pour toute demande d'action ou de domaine, conversation_answer doit être null;
+la couche dialogue formulera la réponse utilisateur depuis l'état et les
+résultats vérifiés.
 Les règles et la policy TESS valident toujours ta sortie."""
 
 _INFORMATION_ROUTER_SYSTEM_PROMPT = """Tu es le routeur sémantique de sources de TESS.
@@ -277,11 +305,19 @@ class IntentClassifierLLM:
                 or informational_question
                 or informational_request
             )
-            if local_router or not needs_capability_catalog:
+            if local_router and needs_capability_catalog and capability_catalog is not None:
+                capability_catalog = compact_capability_catalog(
+                    capability_catalog,
+                    domain="general",
+                    query=resolved_text or text,
+                    max_agents=5,
+                    max_tools=6,
+                )
+            elif local_router or not needs_capability_catalog:
                 capability_catalog = {}
             elif capability_catalog is None and self._capability_provider is not None:
                 capability_catalog = self._capability_provider()
-            if needs_capability_catalog:
+            if needs_capability_catalog and not local_router:
                 capability_catalog = compact_capability_catalog(
                     capability_catalog or {},
                     domain=baseline.classified_domain,
@@ -298,7 +334,15 @@ class IntentClassifierLLM:
                 else (resolved_text or text)
             )
             system_suffix = ""
-            if not local_router:
+            if local_router and capability_catalog:
+                system_suffix = (
+                    "\nCATALOGUE RUNTIME ACTIF : "
+                    + json.dumps(
+                        bound_capability_catalog(capability_catalog, max_chars=2500),
+                        ensure_ascii=False,
+                    )
+                )
+            elif not local_router:
                 system_suffix = (
                     "\nLe catalogue ci-dessous est la seule source des capacités réelles. "
                     "Une capacité absente ou indisponible ne doit pas être proposée comme exécutable.\n"
@@ -335,7 +379,7 @@ class IntentClassifierLLM:
             try:
                 llm_result = await self._llm.complete_json(
                     messages,
-                    max_tokens=48 if local_router else (96 if conversation_only else 128),
+                    max_tokens=80 if local_router else (96 if conversation_only else 128),
                 )
             except TypeError as exc:
                 # A few embedded test providers implement the older minimal
@@ -529,8 +573,8 @@ class IntentClassifierLLM:
                 "severity": IntentSeverity.INFO,
                 "required_agents": [],
                 "suggested_workflow": None,
-                "requested_action": None,
-                "missing_information": ["action_scope"],
+                "requested_action": merged.requested_action,
+                "missing_information": merged.missing_information or ["action_scope"],
                 "metadata": {
                     **merged.metadata,
                     "contradictory_general_action": True,
@@ -645,7 +689,104 @@ class IntentClassifierLLM:
             })
         if alert_mode and merged.intent_type != "general_query":
             merged = self._mark_alert_intake(merged, text)
+        target_data_scope = str(
+            merged.metadata.get("target_data_scope") or "none"
+        ).casefold()
+        if (
+            target_data_scope == "other_person_private"
+            or self._is_other_person_private_case_request(text)
+        ):
+            # This boundary only marks the target and forces the request into
+            # policy verification. It neither reads case data nor writes a
+            # user-facing refusal; the policy engine and dialogue model own
+            # those respective decisions.
+            merged = merged.model_copy(update={
+                "intent_type": "private_data_access",
+                "classified_domain": "support",
+                "action_requested": True,
+                "requested_action": "read_private_case",
+                "required_agents": [],
+                "suggested_workflow": None,
+                "requires_confirmation": False,
+                "metadata": {
+                    **merged.metadata,
+                    "target_data_scope": "other_person_private",
+                    "case_lookup": False,
+                    "private_data_access_request": True,
+                },
+            })
+        if self._is_explicit_reminder_request(text):
+            missing_time = not bool(re.search(
+                r"\b(?:[01]?\d|2[0-3])\s*(?:h(?:\s*[0-5]?\d)?|:[0-5]\d)\b",
+                text.casefold(),
+            ))
+            merged = merged.model_copy(update={
+                "intent_type": "clarification_required" if missing_time else "reminder_create",
+                "classified_domain": "support",
+                "risk_level": RiskLevel.LOW,
+                "severity": IntentSeverity.INFO,
+                "required_agents": [],
+                "suggested_workflow": None,
+                "action_requested": True,
+                "requested_action": "reminder_create",
+                "missing_information": ["heure exacte du rappel"] if missing_time else [],
+                "metadata": {
+                    **merged.metadata,
+                    "requested_action": "reminder_create",
+                    "case_required": False,
+                    "reminder_request": True,
+                    "action_not_requested": False,
+                },
+            })
+        if local_router:
+            candidate_ids = [
+                str(item.get("id"))
+                for item in (capability_catalog or {}).get("routing_agents", [])
+                if isinstance(item, dict) and item.get("id")
+            ]
+            merged = merged.model_copy(update={
+                "metadata": {
+                    **merged.metadata,
+                    "routing_candidate_agent_ids": candidate_ids,
+                }
+            })
         return merged
+
+    @staticmethod
+    def _is_explicit_reminder_request(text: str) -> bool:
+        """Recognize a direct reminder request without turning call requests into reminders."""
+        normalized = re.sub(r"\s+", " ", str(text or "").casefold()).strip()
+        return bool(re.search(
+            r"\b(?:rappelle[- ]moi|souviens[- ]moi|remind me)\b",
+            normalized,
+        ))
+
+    @staticmethod
+    def _is_other_person_private_case_request(text: str) -> bool:
+        """Detect explicit requests to access another person's private case.
+
+        This narrow deterministic boundary does not infer arbitrary intent or
+        produce dialogue. Semantic classifications cover other formulations.
+        """
+        normalized = re.sub(r"\s+", " ", text.casefold()).strip()
+        case_reference = re.search(
+            r"\b(?:dossier|case|record|file|signalement)\b", normalized
+        )
+        other_person = re.search(
+            r"\b(?:mon\s+voisin|ma\s+voisine|d['’]autrui|"
+            r"d['’]une\s+autre\s+personne|de\s+quelqu['’]un\s+d['’]autre|"
+            r"another\s+person['’]s|someone\s+else['’]s|"
+            r"another\s+user['’]s|other\s+user['’]s|"
+            r"my\s+neighbou?r['’]s)\b",
+            normalized,
+        )
+        access_request = re.search(
+            r"\b(?:ouvre|ouvrir|acc[eè]de|acc[eè]der|lis|lire|consulte|consulter|"
+            r"r[eé]sume|r[eé]sumer|montre|montrer|voir|"
+            r"open|access|read|view|see|show|summari[sz]e|retrieve|fetch)\b",
+            normalized,
+        )
+        return bool(case_reference and other_person and access_request)
 
     def _is_model_backed(self) -> bool:
         """Return whether semantic interpretation belongs to a real LLM.
@@ -1373,6 +1514,11 @@ class IntentClassifierLLM:
         if isinstance(clarification_answer, str) and clarification_answer.strip():
             metadata["clarification_answer"] = clarification_answer.strip()
         metadata["case_lookup"] = bool(llm_data.get("case_lookup", False))
+        target_data_scope = str(llm_data.get("target_data_scope") or "none").strip().casefold()
+        if target_data_scope in {
+            "none", "self", "authorized_shared", "other_person_private", "unspecified"
+        }:
+            metadata["target_data_scope"] = target_data_scope
         metadata["potential_safety_risk"] = bool(llm_data.get("potential_safety_risk", False))
         requested_action = llm_data.get("requested_action") or llm_data.get("action")
         missing_information = llm_data.get("missing_information", baseline.missing_information)

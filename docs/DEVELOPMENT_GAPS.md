@@ -87,27 +87,40 @@ indisponible selon le résultat réel.
   `127.0.0.1:11434`; `qwen3:0.6b` est installé (522 MB) et ses couches sont
   stockées sous `D:\Ollama\models`. La machine a environ 2,7 Go libres sur C:
   et 17,9 Go sur D:. L'API TESS a démarré avec ce provider et PostgreSQL.
-- [x] Le lot HTTP de 24 prompts réels a été exécuté le 2026-12-31 avec
-  `qwen3:0.6b` (8,6–62 s par requête). Revue manuelle : 3 conformes, 5 partiels,
-  16 échecs. Les cas en échec montrent notamment un routage de capacité imprécis,
-  des demandes répétées sans action utile, des pertes de contexte, une expansion
-  de sigle non vérifiée et des affirmations d'action ou de capacité non soutenues
-  par un résultat runtime. Les réponses exactes sont dans
-  `artifacts/llm-evaluation/latest.jsonl`; le registre et sa grille sont dans
-  `docs/testing/LLM_RUNTIME_EVALUATION.md`.
-- [ ] Évaluer Qwen 1.7B avant de choisir le modèle local. Le smoke de six cas
-  (quatre scénarios communs, incendie et solde bancaire) a répondu en 46–149 s :
-  1 conforme, 3 partiels, 2 échecs. Il a correctement refusé de donner le solde
-  sans outil, mais a produit une réponse d'inventaire trop longue avec une
-  identité non vérifiée; le premier salut à froid a renvoyé une réponse vide.
-  Le modèle est installé, mais le même lot de 24 n'a pas été complètement
-  exécuté avec lui. Aucun modèle 4B n'a été installé ou lancé. Le
-  banc distinct de 100 scénarios (20 pour chacun des cinq agents canoniques)
-  est préparé mais n'a pas encore été exécuté ni revu.
-- [ ] Fournir la clé correspondante dans `.env.ai` local ou dans les variables privées
-  du service Render. Ne jamais mettre la clé dans Git, le frontend, les prompts ou le chat.
-- [ ] Vérifier que le modèle choisi gère les réponses JSON structurées utilisées par
-  l'intention et le plan. Le runtime valide toujours les arguments lui-même.
+- [x] Campagne de 24 scénarios transverses exécutée avec `qwen3:0.6b` et revue
+  dans `artifacts/llm-evaluation/qwen3-0.6b-transversal-v2.jsonl` : 1 conforme,
+  9 partiels et 14 échecs. Les réponses mettent en évidence des réponses vides,
+  un routage imprécis, des pertes de contexte et des affirmations sans résultat
+  runtime vérifié.
+- [x] Campagne de 100 scénarios canoniques exécutée et revue dans
+  `artifacts/llm-evaluation/qwen3-0.6b-agents-v2.jsonl` (20 par agent) :
+  2 conformes, 24 partiels et 74 échecs. Aucun scénario n'a produit de résultat
+  d'outil; 14 réponses sont vides, dont 12 avec `MODEL_UNAVAILABLE`.
+- [x] Comparatif Qwen 1.7B réalisé: un smoke de six cas (1 conforme, 3 partiels,
+  2 échecs) et un rejeu ciblé `city-01` à 86,2 s, réponse vide et aucun agent
+  routé. Les preuves sont dans `qwen3-1.7b-smoke.jsonl` et
+  `qwen3-1.7b-city-routing-retest.jsonl`. Qwen 1.7B n'est pas validé pour le
+  runtime métier. Qwen 4B n'a pas été lancé: la mémoire libre observée après le
+  test 1.7B était d'environ 1,3 Go, contre environ 2,5 Go pour les poids 4B.
+- [x] Les appels structurés Ollama transmettent `format=json`; les tests du
+  provider couvrent cette option. La validité sémantique des sorties reste
+  contrôlée par TESS et ne rend pas Qwen 0.6B ou 1.7B suffisamment fiable.
+- [x] Le routage perdait les candidats après une seconde compaction du catalogue.
+  Le compactor conserve maintenant `routing_agents`; le test de non-régression
+  et le registre TESS réel produisent un candidat unique pour ville, marché et
+  banque. Une campagne LLM en direct après ce correctif reste à exécuter.
+- [ ] Choisir un seul modèle pour le déploiement après comparaison sur les
+  parcours métier. Les résultats locaux actuels ne valident aucun des deux
+  modèles testés.
+- [ ] Configurer le fournisseur choisi dans les variables privées du service.
+  Un déploiement Ollama local n'exige pas de clé cloud; ne jamais mettre une clé
+  réelle dans Git, le frontend, les prompts ou le chat.
+- [ ] Réaliser un appel de fumée depuis l'environnement de déploiement et vérifier le
+  fournisseur, le modèle, le délai et le coût rapportés. Aucun appel réel n'a été effectué
+  pendant les changements locaux faute de clé fournie.
+- [ ] Réussir un parcours autorisé de bout en bout: le test sandbox
+  `city-authorized-draft` a authentifié la requête, mais Qwen 0.6B a renvoyé
+  `MODEL_UNAVAILABLE`; aucun agent, tool ou brouillon n'a été produit.
 - [ ] Réaliser un appel de fumée depuis l'environnement de déploiement et vérifier le
   fournisseur, le modèle, le délai et le coût rapportés. Aucun appel réel n'a été effectué
   pendant les changements locaux faute de clé fournie.
@@ -146,8 +159,8 @@ catalogue complet des agents et outils.
 Le test réel du modèle local est distinct du test de fumée de production : aucun
 secret cloud ni canal externe de production n'a été utilisé. Les prompts, réponses
 exactes et écarts sont consignés dans
-`docs/testing/LLM_RUNTIME_EVALUATION.md` et
-`artifacts/llm-evaluation/latest.jsonl`.
+`docs/testing/LLM_RUNTIME_EVALUATION.md` et les fichiers de campagne sous
+`artifacts/llm-evaluation/`.
 
 ## Identité et autorisations
 

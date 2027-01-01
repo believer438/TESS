@@ -14,7 +14,11 @@ from fastapi.responses import StreamingResponse
 from core.api.dependencies import ChatUserDep, TraceDep
 from core.api.schemas import ChatMessageRequest, ChatMessageResponse, ChatRequest
 from core.intelligence.config import get_ai_settings
-from core.security.input_safety import detect_prompt_injection, sanitize_untrusted_text
+from core.security.input_safety import (
+    detect_prompt_injection,
+    detect_unsafe_system_command_request,
+    sanitize_untrusted_text,
+)
 from core.intelligence.request_budget import request_budget
 from core.intelligence.preprocessor import preprocess_text
 from fastapi import HTTPException
@@ -123,6 +127,8 @@ async def _process_message(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if detect_prompt_injection(text):
         raise HTTPException(status_code=400, detail="Tentative de contournement des politiques détectée")
+    if detect_unsafe_system_command_request(text):
+        raise HTTPException(status_code=400, detail="L'exécution de commandes système arbitraires est refusée")
     input_profile = preprocess_text(text)
     session_id = body.session_id or user.session_id
     conversation_history: list[dict[str, str]] = []

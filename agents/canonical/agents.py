@@ -368,7 +368,10 @@ CITY_AGENT = _agent(
         "collecter les informations utiles à une demande d'urgence",
     ],
     cannot=["confirmer un fait non vérifié", "déclarer un secours contacté sans preuve"],
-    risk_level="CRITICAL", keywords=["ville", "route", "danger", "incendie", "urgence", "signalement"],
+    risk_level="CRITICAL", keywords=[
+        "ville", "route", "nid-de-poule", "voirie", "infrastructure", "danger",
+        "incendie", "urgence", "signalement", "mairie",
+    ],
 )
 
 MARKET_AGENT = _agent(
@@ -382,7 +385,10 @@ MARKET_AGENT = _agent(
         "consulter le détail d'un produit retourné par B-Market",
     ],
     cannot=["inventer un prix ou une disponibilité", "confirmer un achat sans résultat vérifié"],
-    keywords=["produit", "commande", "livraison", "vendeur", "prix", "réclamation"],
+    keywords=[
+        "produit", "produits", "catalogue", "chercher", "rechercher", "achat",
+        "acheter", "achète", "commande", "livraison", "vendeur", "prix", "réclamation",
+    ],
 )
 
 BANK_AGENT = _agent(
@@ -398,7 +404,10 @@ BANK_AGENT = _agent(
         "vérifier le statut d'un paiement fourni par une intégration autorisée",
     ],
     cannot=["inventer un solde ou une transaction", "confirmer un paiement sans preuve"],
-    risk_level="CRITICAL", keywords=["banque", "solde", "paiement", "transaction", "compte"],
+    risk_level="CRITICAL", keywords=[
+        "banque", "solde", "paiement", "transaction", "compte", "transfert",
+        "transfère", "virement", "envoyer", "argent", "payer",
+    ],
 )
 
 CALL_AGENT = _agent(

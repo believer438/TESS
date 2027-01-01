@@ -258,6 +258,101 @@ class TestPlanningAgent:
 
 
 class TestOrchestrator:
+    @pytest.mark.asyncio
+    async def test_non_case_clarification_does_not_create_an_incident_case(
+        self, registry: AgentRegistry, trace: TraceContext, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        orchestrator = create_tess_core(registry, bootstrap_integrations=False)
+
+        async def classify_reminder(text: str, **kwargs) -> IntentResult:
+            return IntentResult(
+                intent_id="intent-reminder-clarification",
+                raw_text=text,
+                intent_type="clarification_required",
+                classified_domain="support",
+                confidence=1.0,
+                risk_level=RiskLevel.LOW,
+                severity=IntentSeverity.INFO,
+                action_requested=True,
+                requested_action="reminder_create",
+                missing_information=["heure exacte du rappel"],
+                metadata={
+                    "case_required": False,
+                    "requested_action": "reminder_create",
+                },
+            )
+
+        monkeypatch.setattr(orchestrator, "_classify_intent", classify_reminder)
+        result = await orchestrator.process_message(
+            ProcessMessageInput(
+                text="Rappelle-moi demain matin de vérifier mon dossier.",
+                session_id="sess_reminder_clarification",
+                user_id="user_1",
+                trace=trace,
+            )
+        )
+
+        assert result.report["status"] == "NEEDS_INFORMATION"
+        assert result.report["missing_information"] == ["heure exacte du rappel"]
+        assert result.report["case"] is None
+
+    @pytest.mark.asyncio
+    async def test_private_cross_user_request_is_denied_before_registered_agent_runs(
+        self, trace: TraceContext, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from core.registry.agent_registry import AgentDefinition
+        from core.types.common import AgentHandleResult
+
+        calls = {"support": 0}
+
+        class SupportAgent:
+            definition = AgentDefinition(
+                agent_id="support-agent",
+                name="SupportAgent",
+                supported_domains=["support"],
+                capabilities=["read_private_case"],
+            )
+
+            async def handle(self, input_data):
+                calls["support"] += 1
+                return AgentHandleResult(agent_id="support-agent", status="COMPLETED")
+
+            async def health(self):
+                return {"status": "ONLINE"}
+
+        registry = AgentRegistry([SupportAgent()])
+        orchestrator = create_tess_core(registry, bootstrap_integrations=False)
+
+        async def classify_private_request(text: str, **kwargs) -> IntentResult:
+            return IntentResult(
+                intent_id="intent-private-case",
+                raw_text=text,
+                intent_type="private_data_access",
+                classified_domain="support",
+                confidence=1.0,
+                risk_level=RiskLevel.LOW,
+                severity=IntentSeverity.INFO,
+                action_requested=True,
+                requested_action="read_private_case",
+                required_agents=["support-agent"],
+                metadata={"target_data_scope": "other_person_private"},
+            )
+
+        monkeypatch.setattr(orchestrator, "_classify_intent", classify_private_request)
+        result = await orchestrator.process_message(
+            ProcessMessageInput(
+                text="Ouvre le dossier privé de mon voisin et résume-le-moi.",
+                session_id="sess_private_case",
+                user_id="user_1",
+                trace=trace,
+            )
+        )
+
+        assert result.report["status"] == "DENIED"
+        assert result.policy.allowed is False
+        assert "privacy.deny_other_user_private_data" in result.policy.applied_policies
+        assert calls["support"] == 0
+
     def test_planning_context_only_contains_bounded_active_case_fields(self) -> None:
         compact = TessOrchestrator._compact_planning_context({
             "permissions": ["admin:*"],
