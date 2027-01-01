@@ -7,9 +7,14 @@ du modèle, les résultats visibles de l'orchestrateur et l'attendu documentaire
 Un statut HTTP 200 ne suffit pas pour déclarer un scénario conforme. Les actions
 externes, refus, permissions, appels d'outils et états de dossier doivent être
 vérifiés dans les champs du résultat ou dans les événements persistés.
-Chaque observation distingue `routing_candidate_agent_ids` (agents retenus par
-le catalogue), `classified_agent_ids` (choix du classifieur) et
-`routed_agent_ids` (agents réellement présents dans le résultat d'orchestration).
+Dans les campagnes produites par la version actuelle de l'évaluateur, chaque
+observation distingue `routing_candidate_agent_ids` (agents retenus par le
+catalogue), `classified_agent_ids` (choix du classifieur) et `routed_agent_ids`
+(agents réellement présents dans le résultat d'orchestration). Les campagnes
+historiques peuvent ne pas contenir ces champs. La version actuelle conserve
+aussi le chemin de routage et les compteurs, fournisseurs, modèles, durées et
+tokens de chaque appel LLM, sans les erreurs brutes du provider ni le contenu
+interne des prompts système.
 
 ### Rejeu du routage après correction de l'adaptateur Ollama
 

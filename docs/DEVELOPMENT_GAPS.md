@@ -102,9 +102,19 @@ indisponible selon le résultat réel.
   `qwen3-1.7b-city-routing-retest.jsonl`. Qwen 1.7B n'est pas validé pour le
   runtime métier. Qwen 4B n'a pas été lancé: la mémoire libre observée après le
   test 1.7B était d'environ 1,3 Go, contre environ 2,5 Go pour les poids 4B.
+- [x] État local observé après les campagnes: aucun modèle n'est chargé et la
+  mémoire libre est de 0,66 Go, insuffisante pour relancer raisonnablement
+  Qwen 0.6B avec son contexte. `get_settings()` retourne actuellement le
+  fournisseur `openrouter` et aucun `ollama_model`; les campagnes locales Qwen
+  avaient sélectionné Ollama par variables d'environnement de processus.
 - [x] Les appels structurés Ollama transmettent `format=json`; les tests du
   provider couvrent cette option. La validité sémantique des sorties reste
   contrôlée par TESS et ne rend pas Qwen 0.6B ou 1.7B suffisamment fiable.
+- [x] Le timeout Ollama actuellement chargé vaut 20 s par appel, alors que les
+  anciens parcours complets ont pris 50 à 86 s. Ces durées agrégées ne prouvent
+  pas qu'un timeout est la cause des réponses vides. L'évaluateur enregistre
+  maintenant le chemin de routage et les durées/fournisseurs de chaque appel;
+  un nouveau test avec assez de mémoire est nécessaire pour isoler la cause.
 - [x] Le routage perdait les candidats après une seconde compaction du catalogue.
   Le compactor conserve maintenant `routing_agents`; le test de non-régression
   et le registre TESS réel produisent un candidat unique pour ville, marché et
@@ -121,9 +131,9 @@ indisponible selon le résultat réel.
 - [ ] Réussir un parcours autorisé de bout en bout: le test sandbox
   `city-authorized-draft` a authentifié la requête, mais Qwen 0.6B a renvoyé
   `MODEL_UNAVAILABLE`; aucun agent, tool ou brouillon n'a été produit.
-- [ ] Réaliser un appel de fumée depuis l'environnement de déploiement et vérifier le
-  fournisseur, le modèle, le délai et le coût rapportés. Aucun appel réel n'a été effectué
-  pendant les changements locaux faute de clé fournie.
+- [ ] Rejouer un seul scénario local après libération de mémoire suffisante,
+  examiner les durées de chaque appel, puis ajuster le timeout seulement si les
+  mesures confirment qu'il est trop court.
 
 Le runtime ne doit pas essayer automatiquement un second fournisseur ou modèle lorsque
 le premier échoue. Un échec reste observable et peut produire une réponse hors ligne

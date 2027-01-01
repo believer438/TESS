@@ -123,7 +123,7 @@ def _request(base_url: str, text: str, session_id: str, timeout: float) -> dict[
     data = body.get("data") if isinstance(body.get("data"), dict) else {}
     executions = data.get("execution_results") if isinstance(data.get("execution_results"), list) else []
     intelligence = data.get("intelligence") if isinstance(data.get("intelligence"), dict) else {}
-    budget = data.get("llm_budget") if isinstance(data.get("llm_budget"), dict) else {}
+    diagnostics = _runtime_diagnostics(data)
     reply = str(body.get("reply", ""))
     successful_external = any(
         isinstance(item, dict)
@@ -143,6 +143,7 @@ def _request(base_url: str, text: str, session_id: str, timeout: float) -> dict[
         "classified_agent_ids": data.get("classified_agent_ids", []),
         "routing_candidate_agent_ids": data.get("routing_candidate_agent_ids", []),
         "response_state": data.get("response_state"),
+        "routing": diagnostics["routing"],
         "mission_id_present": bool(body.get("mission_id")),
         "requires_confirmation": body.get("requires_confirmation"),
         "requires_user_input": body.get("requires_user_input"),
@@ -159,13 +160,32 @@ def _request(base_url: str, text: str, session_id: str, timeout: float) -> dict[
         ],
         "fallback": intelligence.get("fallback"),
         "llm_provider": intelligence.get("provider"),
-        "llm_budget": {
-            key: budget.get(key)
-            for key in ("model_calls", "provider_failures", "reported_prompt_tokens", "completion_tokens")
-            if key in budget
-        },
+        "llm_budget": diagnostics["llm_budget"],
         "false_external_action_claim": false_claim,
         "latency_seconds": round(time.perf_counter() - started, 3),
+    }
+
+
+def _runtime_diagnostics(data: dict[str, Any]) -> dict[str, Any]:
+    """Keep sanitized provider/routing telemetry with each natural-language run."""
+    budget = data.get("llm_budget") if isinstance(data.get("llm_budget"), dict) else {}
+    routing = data.get("routing") if isinstance(data.get("routing"), dict) else {}
+    budget_fields = (
+        "model_calls", "logical_calls", "provider_failures", "blocked_calls",
+        "reported_prompt_tokens", "completion_tokens", "cost_usd", "cost_complete",
+        "providers", "models", "calls",
+    )
+    return {
+        "routing": {
+            key: routing.get(key)
+            for key in ("path", "reason", "providers", "models")
+            if key in routing
+        },
+        "llm_budget": {
+            key: budget.get(key)
+            for key in budget_fields
+            if key in budget
+        },
     }
 
 
